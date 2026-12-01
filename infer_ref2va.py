@@ -140,9 +140,38 @@ def build_references(args, pipe, num_frames):
     return refs
 
 
+def save_latents_each_step(pipe, path):
+    """Wrap pipe.step so the denoised video+audio latents are written to disk after every step.
+    A crash in VAE decode (or a Colab disconnect) then doesn't lose the sampling work."""
+    orig_step = pipe.step
+    state = {}
+
+    def step(scheduler, latents, progress_id, *a, **k):
+        out = orig_step(scheduler, latents, progress_id, *a, **k)
+        key = "audio_latents" if scheduler is pipe.scheduler_audio else "video_latents"
+        state[key] = out.detach().cpu()
+        state["step"] = progress_id
+        if key == "audio_latents":
+            torch.save(state, path)
+        return out
+
+    pipe.step = step
+
+
+def decode_latents(pipe, latents, args):
+    pipe.load_models_to_device(["video_vae"])
+    frames = pipe.video_vae.decode_video(
+        latents["video_latents"].to(pipe.device), dtype=pipe.torch_dtype, tiled=True,
+        tile_size=args.tile_size, tile_overlap=64, tile_decode_batch_size=args.tile_decode_batch)
+    video = pipe.vae_output_to_video(frames, min_value=0, max_value=1)
+    pipe.load_models_to_device(["audio_vae"])
+    waveform = pipe.audio_vae.decode_audio(latents["audio_latents"].to(pipe.device), dtype=pipe.torch_dtype)
+    return video, pipe.output_audio_format_check(waveform)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--prompt", required=True)
+    p.add_argument("--prompt")
     p.add_argument("--negative-prompt", default=" ")
     p.add_argument("--image", action="append", default=[], help="Reference image (repeatable)")
     p.add_argument("--video", help="Reference video (silent)")
@@ -154,9 +183,10 @@ def main():
     p.add_argument("--steps", type=int, default=None, help="Sampling steps (default: turbo steps, or 50)")
     p.add_argument("--cfg", type=float, default=None, help="CFG scale (default 1.0; turbo LoRAs expect 1.0)")
     p.add_argument("--flow-shift", type=float, default=None, help="Default 6.0 with turbo, 12.0 without")
-    p.add_argument("--height", type=int, default=320)
-    p.add_argument("--width", type=int, default=576)
-    p.add_argument("--frames", type=int, default=56, help="Snapped up to 17k+5; 56 = ~2.3 s at 24 fps")
+    p.add_argument("--height", type=int, default=480,
+                   help="Total downsample is 32x (VAE 16 x patch 2); 320x576 gave structureless output")
+    p.add_argument("--width", type=int, default=832)
+    p.add_argument("--frames", type=int, default=22, help="Snapped up to 17k+5; 22 = ~0.9 s, 56 = ~2.3 s at 24 fps")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--ref-short-edge", type=int, default=512,
                    help="Reference images are resized to this short edge (DiffSynth default 2048 OOMs on a T4: "
@@ -170,6 +200,10 @@ def main():
                    help="T4 has no native bf16 (emulated, slower); fp16 is faster but may overflow -> NaN/black output")
     p.add_argument("--attention", default=None,
                    help="Attention backend override (torch, xformers, sage_attention...). T4 can't use flash-attn 2/3.")
+    p.add_argument("--tile-decode-batch", type=int, default=4,
+                   help="VAE decode tiles per batch (DiffSynth default 32 OOMs on a T4 at 480x832)")
+    p.add_argument("--tile-size", type=int, default=256)
+    p.add_argument("--from-latents", help="Skip sampling; decode a saved *.latents.pt (e.g. after a decode crash)")
     p.add_argument("--output", default="outputs/ref2va.mp4")
     args = p.parse_args()
 
@@ -195,9 +229,23 @@ def main():
     pipe = build_pipeline(args)
     print(f"Pipeline ready in {time.time() - t0:.0f}s")
 
+    base = os.path.splitext(args.output)[0]
+    if args.from_latents:
+        video, audio = decode_latents(pipe, torch.load(args.from_latents), args)
+        write_video_audio(video=video, audio=audio, output_path=args.output, fps=24, audio_sample_rate=32000)
+        print(f"Saved {args.output}")
+        return
+    if not args.prompt:
+        raise SystemExit("--prompt is required (unless --from-latents)")
+
+    latents_path = base + ".latents.pt"
+    save_latents_each_step(pipe, latents_path)
+    print(f"Latents will be saved after each step to {latents_path}")
+
     refs = build_references(args, pipe, num_frames)
     t0 = time.time()
     video, audio = pipe(
+        tiled=True, tile_size=args.tile_size, tile_decode_batch_size=args.tile_decode_batch,
         prompt=args.prompt,
         negative_prompt=args.negative_prompt,
         height=args.height, width=args.width, num_frames=num_frames,
@@ -210,7 +258,7 @@ def main():
     print(f"Generated in {time.time() - t0:.0f}s")
 
     # Save the raw result first so a failing video writer never loses a long generation.
-    raw_path = os.path.splitext(args.output)[0] + ".raw.pt"
+    raw_path = base + ".raw.pt"
     torch.save({"video": video, "audio": audio}, raw_path)
     print(f"Saved raw result {raw_path}")
     write_video_audio(video=video, audio=audio, output_path=args.output, fps=24, audio_sample_rate=32000)
