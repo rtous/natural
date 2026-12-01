@@ -57,6 +57,24 @@ Video(OUT, embed=True)
   !python infer_ref2va.py --from-latents "{OUT[:-4]}.latents.pt" --output "{OUT}"
   ```
 
+## Preparing the input image: `prep_image.py`
+
+The video is rendered on a fixed canvas (`--height/--width`, default 480×832 landscape). If the reference image has a different shape, for example a portrait photo, the model has to reframe it and may show only part of it. Make the reference the same shape as the output, and pick an output orientation that matches the image:
+
+```python
+!python prep_image.py "/content/drive/MyDrive/natural_work/my_image.jpg" -o /content/my_image_prep.png
+# -> prints e.g. "Use with: --height 832 --width 480"
+!python infer_ref2va.py --image /content/my_image_prep.png --height 832 --width 480 --prompt "..." ...
+```
+
+| option | default | effect |
+|---|---|---|
+| `--mode crop\|pad\|stretch` | crop | crop: center-crop to the canvas aspect; pad: keep the whole image with blurred (or `--fill black`) borders; stretch: distort |
+| `--size HxW` | auto | auto picks 480×832 landscape, 832×480 portrait or 640×640 square from the image's shape |
+| `--anchor` | center | the part to keep when cropping: `top` (e.g. faces), `bottom`, `left` or `right` |
+
+Several images can be passed at once (`-o` is then a directory). The portrait (832×480) and square (640×640) canvases haven't been tested in the pipeline yet; only 480×832 has.
+
 ## Writing prompts
 
 References are numbered in the order they are passed: `--image a.jpg --image b.jpg` gives image 1 and image 2. There are two styles, both used in MiniMax/DiffSynth's official Ref2VA examples.
