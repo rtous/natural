@@ -41,6 +41,25 @@ OUT    = "/content/drive/MyDrive/natural_work/outputs/my_test.mp4"
     --frames 22 --output "{OUT}"
 ```
 
+Cell 2 (alternative): fit the image to the canvas first, recommended when it isn't landscape:
+```python
+%cd /content/natural
+IMAGE  = "/content/drive/MyDrive/natural_work/my_image.jpg"
+PREP   = "/content/my_image_prep.png"
+PROMPT = "The subject in image 1 ..."
+OUT    = "/content/drive/MyDrive/natural_work/outputs/my_test.mp4"
+
+# crop to the canvas that matches the image's orientation; read the printed size
+out = !python prep_image.py "{IMAGE}" -o "{PREP}"
+print("\n".join(out))
+H, W = out[-1].split("--height ")[1].split(" --width ")      # e.g. "Use with: --height 832 --width 480"
+
+!python infer_ref2va.py --image "{PREP}" --height {H} --width {W} --prompt "{PROMPT}" \
+    --lora loras/lora1.safetensors:1.0 \
+    --frames 22 --output "{OUT}"
+```
+Use `--mode pad` in `prep_image.py` to keep the whole image (blurred borders) instead of cropping it.
+
 Cell 3, watch:
 ```python
 from IPython.display import Video
