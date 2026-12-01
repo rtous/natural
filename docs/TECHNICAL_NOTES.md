@@ -88,6 +88,8 @@ LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is 
 - With no alpha, the scale is 1.0 (the strength you pass).
 - Because the DiT is NF4, the LoRA is **hot-loaded**, i.e. applied at runtime next to the quantized layer rather than fused into it. The log shows `210 tensors are patched by LoRA`.
 
+**Verified (run 9, via `run_batch.py jobs/example.yaml --only rocket`):** `lora1` + turbo, rocket image, 22 frames gives a coherent lift-off (flame, smoke, a loud roar in the audio) in 643 s. That shows `lora1` loads and doesn't break generation. It does *not* show what `lora1` changes: that needs the same job without `lora1` (see the `coffee_sweep` example) and a prompt that uses its intended trigger or content.
+
 **Stacking with the turbo LoRA:** `--lora loras/lora1.safetensors:1.0` with turbo on loads both (208 + 210 layers) and adds ~6% per step (≈123 s vs ≈116 s at 22 frames). Whether `lora1` behaves as intended at 4 steps is an open question. A LoRA trained for full-step sampling can be weakened or altered by a distillation LoRA. If in doubt, compare with `no_turbo: true, steps: 30` (≈40 min on a T4).
 
 ## 8. Performance on a T4 (480×832, bf16 emulated, disk offload)
