@@ -57,7 +57,7 @@ def build_parser():
     p.add_argument("--cfg", type=float, default=1.0, help="CFG scale (turbo LoRAs expect 1.0)")
     p.add_argument("--flow-shift", type=float, default=12.0, help="LightX2V's ref2av 4-step config uses 12")
     p.add_argument("--height", type=int, default=480,
-                   help="Total downsample is 32x (VAE 16 x patch 2); keep >= 480")
+                   help="Total downsample is 32x (VAE 16 x patch 2); lower values untested since the LoRA alpha fix")
     p.add_argument("--width", type=int, default=832)
     p.add_argument("--frames", type=int, default=22,
                    help="Snapped up to 17k+5: 22 (~0.9 s, minimum), 39, 56 (~2.3 s), ... at 24 fps")

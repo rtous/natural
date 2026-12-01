@@ -1,0 +1,102 @@
+# Technical notes: what differs from a straightforward run
+
+A "straightforward" MiniMax H3 Ref2VA + LoRA run would be one of these:
+- the official BF16 weights (`MiniMaxAI/MiniMax-H3`) on a 48–80 GB GPU;
+- DiffSynth-Studio's example scripts with their defaults, loading a LoRA with `pipe.load_lora(pipe.dit, path)`.
+
+Neither works on a Colab T4 (15 GB VRAM, 12 GB RAM, Turing, no native bf16). This file lists every change needed to make it work, why each one is needed, and how it was verified. The dated story is in `natural_work/PROGRESS.md` on Drive.
+
+Everything below is applied automatically by `infer_ref2va.py` / `run_batch.py`.
+
+---
+
+## 1. Fitting a 33B model + 32B text encoder into 15 GB VRAM / 12 GB RAM
+
+| change | straightforward | here | why |
+|---|---|---|---|
+| Weights | official BF16 (~130 GB) | `DiffSynth-Studio/MiniMax-H3-NF4` (DiT 17 GB, text encoder 15 GB, VAEs ~1.9 GB) | 4-bit NF4 is the only published variant small enough. |
+| Offload | weights in VRAM or CPU RAM | every `*_device`/`*_dtype` = `"disk"`, `vram_limit=0` | Even NF4 (~34 GB) doesn't fit in 12 GB RAM. Weights are streamed layer by layer from the local disk straight to the GPU. |
+| Extra packages | `pip install -e DiffSynth-Studio` | plus `bitsandbytes` and `av` | NF4 loading needs `bitsandbytes`, which DiffSynth's base install doesn't include. Writing the mp4 needs `av`. Both failures only show up late, after loading, or after a 10-min generation. The script now imports the writer at startup so a missing `av` fails in seconds. |
+| Download source | ModelScope (DiffSynth default) | `DIFFSYNTH_DOWNLOAD_SOURCE=huggingface` | Faster from Colab. |
+| Allocator | default | `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` | Reduces fragmentation-related OOMs. |
+
+**Verification:** a pure-PyTorch NF4 decoder was compared with bitsandbytes' CUDA kernel on the T4 (relative difference 0.0016). An NF4 layer under disk offload was compared with a direct reference (error 0.0024, the same as a plain bf16 matmul). Quantization, offload and emulated bf16 are therefore numerically fine.
+
+## 2. Out-of-memory fixes specific to the T4
+
+| change | DiffSynth default | here | why |
+|---|---|---|---|
+| Reference image size (`--ref-short-edge`) | 2048 px short edge | 512 | References are upscaled to 2048² (~16k patches). The Qwen3-VL vision encoder's attention then needs a 16k×16k matrix, a 16 GB allocation, because the T4 has no flash or memory-efficient SDPA kernel for bf16 and falls back to the math kernel. Use ~1024 on bigger GPUs. |
+| Reference video size (`--ref-video-short-edge`) | 768 | 384 | Same reason, untested at 768. |
+| VAE decode batch (`--tile-decode-batch`) | 32 tiles | 4 | At 480×832, decoding 32 tiles at once ran out of memory in the VAE's attention after a full 8-minute sampling run. |
+
+## 3. The key fix for the turbo LoRA: alpha stored in metadata (16× too strong)
+
+**Symptom:** the pipeline ran end to end, but every video was grey, low-contrast mush. The generated latents had a per-channel std of ≈0.13, versus ≈1.0 for real images: the sampler collapsed to the "average" latent.
+
+**Cause:** the lightx2v turbo LoRA (`minimax_h3_ref2v_turbo_4step_v1.0_768p_bf16.safetensors`, rank 128) stores `alpha = 8` in the **safetensors metadata**, not as `*.alpha` tensors.
+- LightX2V, the LoRA's authors, merge it as `W + (alpha/rank) · strength · B·A`, i.e. a scale of **8/128 = 0.0625** (`lightx2v/models/networks/minimax_h3/lora.py`).
+- DiffSynth's `GeneralLoRALoader` only honours alpha **tensors**. It ignores metadata and applies `B·A` at scale 1.0, which is **16× too strong**.
+
+**Fix:** `lora_metadata_scale()` reads `alpha` from the metadata, divides by the rank, and passes `alpha = strength × alpha/rank` to `pipe.load_lora`. The log shows it:
+```
+Loading LoRA minimax_h3_ref2v_turbo_4step_v1.0_768p_bf16.safetensors: strength=1.0, metadata alpha/rank scale=0.0625 -> 0.0625
+```
+LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is DiffSynth's normal behaviour. `--no-lora-alpha` restores DiffSynth's original behaviour for comparison.
+
+**Sampler settings:** these come from LightX2V's official Ref2VA 4-step config (`configs/minimax_h3/distill/4steps/minimax_h3_ref2av_4step.json`):
+- `video_flow_shift = 12.0`, `audio_flow_shift = 3.0`, no CFG (`cfg = 1.0`), 4 steps.
+- DiffSynth's turbo example (for FL2VA) uses `flow_shift = 6.0`; that is not what the Ref2VA LoRA was trained for.
+
+**Verification:** after the fix, run 7 produced a recognisable, talking astronaut with latent std ≈0.9.
+
+**Ruled out along the way:**
+- the video VAE (an encode/decode round-trip of a real image is clean);
+- NF4 and offload (see §1);
+- the attention backend (plain torch SDPA);
+- DiffSynth's q/k/v LoRA re-interleaving for the fused `qkv_proj`, which was checked and is correct.
+
+## 4. Frame count: 22 is the real minimum
+
+- H3 accepts 17k+5 frames, so 5 looks like the minimum. 5 frames **samples** fine.
+- However, the video VAE's chunked temporal decoder needs ≥3 latent frames (`tokens_chunk_size − token_drop + 1`), and 5 frames gives only 2.
+- With 2 latent frames, `decode_temporal` computes zero chunks and returns `None` (`AttributeError: 'NoneType' object has no attribute 'float'`).
+- The script now raises the count to **22**.
+- `--from-latents` pads short latents by repeating the last latent frame, so an existing 5-frame sample can still be decoded.
+
+## 5. Resolution
+
+- 480×832 is used; the model and the turbo LoRA were trained at 768p.
+- The total spatial downsample is 32× (VAE 16 × DiT patch 2), so 480×832 is a 15×26 token grid.
+- 320×576 was tried *before* the LoRA alpha fix and gave mush, but that was caused by the alpha bug. Low resolution **has not been retested since**.
+
+## 6. Not losing work on Colab
+
+- **Per-step latents:** after every sampling step, `pipe.step` is wrapped to save the video and audio latents to `<output>.latents.pt`. `--from-latents` re-runs only the VAE decode, which saved run 8 after its decode crashed.
+- **Raw fallback:** if writing the mp4 fails, the raw frames and audio are saved to `<output>.raw.pt`.
+- **Drive sync:** `run_batch.py` copies every finished job to Drive and skips jobs that already have an mp4, so re-running the same command resumes a batch.
+
+## 7. Using `lora1.safetensors` (the user's LoRA)
+
+**What it is:**
+- Native MiniMax/ComfyUI key layout (`diffusion_model.blocks.N.attn.qkv_proj`, `attn.out_proj`, `mlp.fc1/fc2`, plus `audio_patch_proj` and `final_layer.audio_out`), 420 tensors, rank 16.
+- It has no alpha (tensor or metadata) and no metadata at all, so the trigger word and base variant are unknown. It is assumed to be **Ref2VA**.
+
+**What was needed:** nothing special beyond §1–§6.
+- DiffSynth's `GeneralLoRALoader` strips the `diffusion_model.` prefix.
+- The keys already target the fused `qkv_proj`, so no q/k/v conversion is involved.
+- With no alpha, the scale is 1.0 (the strength you pass).
+- Because the DiT is NF4, the LoRA is **hot-loaded**, i.e. applied at runtime next to the quantized layer rather than fused into it. The log shows `210 tensors are patched by LoRA`.
+
+**Stacking with the turbo LoRA:** `--lora loras/lora1.safetensors:1.0` with turbo on loads both (208 + 210 layers) and adds ~6% per step (≈123 s vs ≈116 s at 22 frames). Whether `lora1` behaves as intended at 4 steps is an open question. A LoRA trained for full-step sampling can be weakened or altered by a distillation LoRA. If in doubt, compare with `no_turbo: true, steps: 30` (≈40 min on a T4).
+
+## 8. Performance on a T4 (480×832, bf16 emulated, disk offload)
+
+| setup | per step | clip |
+|---|---|---|
+| turbo 4-step, 22 frames | ~116 s | ~10 min |
+| turbo + lora1, 22 frames | ~123 s | ~11 min |
+| no LoRA, 5 frames, 30 steps | ~76 s | ~40 min |
+
+- The step time is mostly fixed cost (streaming and dequantizing the 17 GB DiT), so fewer frames help little.
+- On an L4, A100 or G4 with a High-RAM runtime, use `--offload cpu`, a larger `--tile-decode-batch`, and `--ref-short-edge 1024`.

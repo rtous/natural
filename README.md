@@ -7,6 +7,8 @@ It uses [DiffSynth-Studio](https://github.com/modelscope/DiffSynth-Studio)'s `Mi
 - disk offload, which streams weights from disk to the GPU so they never need to fit in RAM
 - by default, the [lightx2v Ref2VA turbo LoRA](https://huggingface.co/lightx2v/Minimax-h3-Turbo) for 4-step sampling, plus any LoRAs you add. LoRAs are hot-loaded on top of the NF4 weights. A LoRA's `alpha` stored in safetensors metadata is applied as `alpha/rank`; DiffSynth ignores it, which made the turbo LoRA 16× too strong.
 
+**What is non-standard and why** (T4 workarounds, the turbo-LoRA alpha fix, how `lora1` is loaded): see [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md).
+
 ## Setup (Colab, once per runtime)
 
 ```python
@@ -61,7 +63,7 @@ Video("outputs/example/rocket.mp4", embed=True)
 | `--lora SPEC[:strength]` | none | local `.safetensors` or `repo_id:file.safetensors`; can be repeated |
 | `--no-turbo`, `--turbo-steps 4\|8`, `--turbo-strength` | turbo, 4 steps, 1.0 | without turbo the default is 30 steps |
 | `--steps`, `--cfg`, `--flow-shift` | auto, 1.0, 12.0 | the values follow LightX2V's Ref2VA 4-step config |
-| `--height/--width` | 480×832 | the model downsamples 32×, and 320×576 gave structureless output |
+| `--height/--width` | 480×832 | the model downsamples 32×; lower resolutions are untested since the LoRA alpha fix |
 | `--frames` | 22 | snaps up to 17k+5 (5, 22, 39, 56, …) at 24 fps |
 | `--ref-short-edge` / `--ref-video-short-edge` | 512 / 384 | reference resize; DiffSynth's defaults (2048/768) run out of memory on a T4 |
 | `--tile-decode-batch` | 4 | VAE decode batch; DiffSynth's 32 runs out of memory on a T4 |
