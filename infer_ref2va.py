@@ -235,11 +235,12 @@ def build_pipeline(args):
 
 
 def build_references(args, pipe, num_frames):
-    from PIL import Image
+    from PIL import Image, ImageOps
 
     refs = []
     for img in args.image:
-        refs.append({"type": "image", "image": Image.open(img).convert("RGB")})
+        # exif_transpose: phone photos are often stored sideways with an EXIF rotation tag
+        refs.append({"type": "image", "image": ImageOps.exif_transpose(Image.open(img)).convert("RGB")})
     if args.video:
         from diffsynth.utils.data import VideoData
         video = VideoData(args.video, height=args.height, width=args.width)

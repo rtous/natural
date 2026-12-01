@@ -18,7 +18,7 @@ It prints the matching --height/--width to pass to infer_ref2va.py / run_batch.p
 import argparse
 import os
 
-from PIL import Image, ImageFilter
+from PIL import Image, ImageFilter, ImageOps
 
 # Canvases (height, width): all multiples of 32, ~400k pixels like the tested 480x832.
 CANVASES = {"landscape": (480, 832), "portrait": (832, 480), "square": (640, 640)}
@@ -59,7 +59,7 @@ def pad_to_aspect(img, tw, th, fill="blur"):
 
 def prepare(path, size=None, mode="crop", anchor="center", fill="blur"):
     img = Image.open(path)
-    img = img.convert("RGB")
+    img = ImageOps.exif_transpose(img).convert("RGB")  # phone photos: apply the EXIF rotation
     th, tw = size or pick_canvas(*img.size)
     if mode == "crop":
         out = crop_to_aspect(img, tw, th, anchor).resize((tw, th), Image.LANCZOS)
