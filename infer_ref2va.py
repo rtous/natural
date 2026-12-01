@@ -100,15 +100,42 @@ def build_pipeline(args):
     )
 
     # LoRAs on an NF4 DiT are hot-loaded (applied at runtime, not fused).
+    def load(cfg, strength, label):
+        path = cfg if isinstance(cfg, str) else _resolve(cfg)
+        scale = 1.0 if args.no_lora_alpha else lora_metadata_scale(path)
+        print(f"Loading LoRA {label}: strength={strength}, metadata alpha/rank scale={scale:g} -> {strength * scale:g}")
+        pipe.load_lora(pipe.dit, path, alpha=strength * scale)
+
     if not args.no_turbo:
-        print(f"Loading turbo LoRA: {TURBO_FILES[args.turbo_steps]}")
-        pipe.load_lora(pipe.dit, ModelConfig(model_id=TURBO_REPO, origin_file_pattern=TURBO_FILES[args.turbo_steps]))
+        load(ModelConfig(model_id=TURBO_REPO, origin_file_pattern=TURBO_FILES[args.turbo_steps]),
+             args.turbo_strength, TURBO_FILES[args.turbo_steps])
     for spec in args.lora:
         path, repo_file, alpha = parse_lora(spec)
         cfg = path if path else ModelConfig(model_id=repo_file[0], origin_file_pattern=repo_file[1])
-        print(f"Loading LoRA {spec} (alpha={alpha})")
-        pipe.load_lora(pipe.dit, cfg, alpha=alpha)
+        load(cfg, alpha, spec)
     return pipe
+
+
+def _resolve(cfg):
+    cfg.download_if_necessary()
+    return cfg.path[0] if isinstance(cfg.path, (list, tuple)) else cfg.path
+
+
+def lora_metadata_scale(path):
+    """alpha/rank from the safetensors *metadata* (e.g. lightx2v turbo LoRAs: alpha=8, rank=128).
+
+    LightX2V merges W + (alpha/rank)*B@A, but DiffSynth only honours alpha stored as a *tensor*
+    and otherwise applies B@A unscaled, which is 16x too strong for the turbo LoRAs."""
+    from safetensors import safe_open
+    with safe_open(path, "pt") as f:
+        keys = list(f.keys())
+        if any(k.endswith(".alpha") for k in keys):
+            return 1.0  # DiffSynth applies tensor alphas itself
+        alpha = (f.metadata() or {}).get("alpha")
+        down = next((k for k in keys if ".lora_A." in k or ".lora_down." in k), None)
+        if alpha is None or down is None:
+            return 1.0
+        return float(alpha) / f.get_slice(down).get_shape()[0]
 
 
 def build_references(args, pipe, num_frames):
@@ -180,9 +207,12 @@ def main():
                    help="Extra LoRA: local.safetensors[:alpha] or repo_id:file.safetensors[:alpha] (repeatable)")
     p.add_argument("--no-turbo", action="store_true", help="Don't load the lightx2v Ref2VA turbo LoRA")
     p.add_argument("--turbo-steps", type=int, choices=[4, 8], default=4)
+    p.add_argument("--turbo-strength", type=float, default=1.0)
+    p.add_argument("--no-lora-alpha", action="store_true",
+                   help="Ignore alpha in LoRA metadata (DiffSynth's behaviour; 16x too strong for lightx2v turbo)")
     p.add_argument("--steps", type=int, default=None, help="Sampling steps (default: turbo steps, or 50)")
     p.add_argument("--cfg", type=float, default=None, help="CFG scale (default 1.0; turbo LoRAs expect 1.0)")
-    p.add_argument("--flow-shift", type=float, default=None, help="Default 6.0 with turbo, 12.0 without")
+    p.add_argument("--flow-shift", type=float, default=None, help="Default 12.0 (LightX2V's ref2av 4-step config uses 12)")
     p.add_argument("--height", type=int, default=480,
                    help="Total downsample is 32x (VAE 16 x patch 2); 320x576 gave structureless output")
     p.add_argument("--width", type=int, default=832)
@@ -214,7 +244,7 @@ def main():
         os.environ["DIFFSYNTH_ATTENTION_IMPLEMENTATION"] = args.attention
     turbo = not args.no_turbo
     steps = args.steps or (args.turbo_steps if turbo else 50)
-    flow_shift = args.flow_shift if args.flow_shift is not None else (6.0 if turbo else 12.0)
+    flow_shift = args.flow_shift if args.flow_shift is not None else 12.0
     cfg = args.cfg if args.cfg is not None else 1.0
     num_frames = align_frame_count(args.frames)
     assert args.height % 16 == 0 and args.width % 16 == 0, "height/width must be multiples of 16"
