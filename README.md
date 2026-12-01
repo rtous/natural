@@ -12,7 +12,7 @@ It uses [DiffSynth-Studio](https://github.com/modelscope/DiffSynth-Studio)'s `Mi
 ```python
 # 1. Install (once per runtime)
 !git clone --depth 1 https://github.com/modelscope/DiffSynth-Studio.git /content/DiffSynth-Studio
-!pip install -q -e /content/DiffSynth-Studio bitsandbytes
+!pip install -q -e /content/DiffSynth-Studio bitsandbytes av
 !git clone <this repo> /content/natural
 %cd /content/natural
 

@@ -185,6 +185,10 @@ def main():
     num_frames = align_frame_count(args.frames)
     assert args.height % 16 == 0 and args.width % 16 == 0, "height/width must be multiples of 16"
 
+    # Import the writer (needs `av`) up front: fail in seconds, not after a 10-minute generation.
+    from diffsynth.utils.data.audio_video import write_video_audio
+    os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
+
     print(f"GPU: {torch.cuda.get_device_name(0)}, "
           f"{torch.cuda.mem_get_info()[1] / 1024**3:.1f} GB VRAM, dtype={args.dtype}, offload={args.offload}")
     t0 = time.time()
@@ -205,8 +209,10 @@ def main():
     )
     print(f"Generated in {time.time() - t0:.0f}s")
 
-    from diffsynth.utils.data.audio_video import write_video_audio
-    os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
+    # Save the raw result first so a failing video writer never loses a long generation.
+    raw_path = os.path.splitext(args.output)[0] + ".raw.pt"
+    torch.save({"video": video, "audio": audio}, raw_path)
+    print(f"Saved raw result {raw_path}")
     write_video_audio(video=video, audio=audio, output_path=args.output, fps=24, audio_sample_rate=32000)
     print(f"Saved {args.output}")
 
