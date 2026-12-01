@@ -158,6 +158,11 @@ def main():
     p.add_argument("--width", type=int, default=576)
     p.add_argument("--frames", type=int, default=56, help="Snapped up to 17k+5; 56 = ~2.3 s at 24 fps")
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--ref-short-edge", type=int, default=512,
+                   help="Reference images are resized to this short edge (DiffSynth default 2048 OOMs on a T4: "
+                        "the vision encoder's attention is O(patches^2) without flash/mem-efficient kernels)")
+    p.add_argument("--ref-video-short-edge", type=int, default=384,
+                   help="Reference video short edge (DiffSynth default 768)")
     p.add_argument("--pruned", action="store_true", help="Use the ~20B AdaLN-pruned DiT (smaller download)")
     p.add_argument("--offload", choices=["disk", "cpu"], default="disk",
                    help="disk: fits 12 GB RAM (default). cpu: faster, needs a High-RAM runtime")
@@ -170,6 +175,7 @@ def main():
 
     # DiffSynth downloads from ModelScope by default; Hugging Face is faster from Colab.
     os.environ.setdefault("DIFFSYNTH_DOWNLOAD_SOURCE", "huggingface")
+    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
     if args.attention:
         os.environ["DIFFSYNTH_ATTENTION_IMPLEMENTATION"] = args.attention
     turbo = not args.no_turbo
@@ -193,6 +199,9 @@ def main():
         height=args.height, width=args.width, num_frames=num_frames,
         num_inference_steps=steps, cfg_scale=cfg, flow_shift=flow_shift,
         seed=args.seed, references=refs,
+        ref_image_short_edge=args.ref_short_edge,
+        ref_video_short_edge=args.ref_video_short_edge,
+        ref_video_max_pixels=args.ref_video_short_edge * args.ref_video_short_edge * 16 // 9,
     )
     print(f"Generated in {time.time() - t0:.0f}s")
 

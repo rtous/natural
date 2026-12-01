@@ -40,6 +40,7 @@ from IPython.display import Video; Video("outputs/test.mp4", embed=True)
 | `--lora SPEC[:alpha]` | none | local `.safetensors` or `repo_id:file.safetensors`; can be repeated |
 | `--no-turbo`, `--turbo-steps 4\|8` | turbo, 4 steps | without turbo the default is 50 steps, which is very slow on a T4 |
 | `--height/--width/--frames` | 320×576, 56 frames | frame count snaps up to 17k+5; start small |
+| `--ref-short-edge` / `--ref-video-short-edge` | 512 / 384 | reference resize; DiffSynth's defaults (2048/768) run out of memory on a T4 in the text encoder's vision attention |
 | `--pruned` | off | ~20B AdaLN-pruned DiT, a smaller download |
 | `--offload disk\|cpu` | disk | `cpu` is faster but needs ~35 GB RAM (High-RAM runtime) |
 | `--dtype bf16\|fp16` | bf16 | the T4 has no native bf16, so it is emulated and slow; fp16 is faster but may produce NaN/black frames |
