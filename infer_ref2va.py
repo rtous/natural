@@ -60,7 +60,7 @@ def build_parser():
                    help="Total downsample is 32x (VAE 16 x patch 2); keep >= 480")
     p.add_argument("--width", type=int, default=832)
     p.add_argument("--frames", type=int, default=22,
-                   help="Snapped up to 17k+5: 5, 22 (~0.9 s), 39, 56 (~2.3 s), ... at 24 fps")
+                   help="Snapped up to 17k+5: 22 (~0.9 s, minimum), 39, 56 (~2.3 s), ... at 24 fps")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--ref-short-edge", type=int, default=512,
                    help="Reference images are resized to this short edge (DiffSynth default 2048 OOMs on a T4)")
@@ -115,9 +115,14 @@ def _is_float(s):
         return False
 
 
+MIN_FRAMES = 22  # 5 frames samples fine, but the video VAE's chunked decoder needs >= 3 latent frames
+
+
 def align_frame_count(n):
-    """MiniMax H3 needs 17k+5 frames (5, 22, 39, 56, ..., 124)."""
-    n = max(int(n), 1)
+    """MiniMax H3 needs 17k+5 frames (22, 39, 56, ..., 124); 5 can't be decoded by the video VAE."""
+    if int(n) < MIN_FRAMES:
+        print(f"Note: {n} frames can't be decoded by the H3 video VAE; using {MIN_FRAMES}")
+    n = max(int(n), MIN_FRAMES)
     while n % 17 != 5:
         n += 1
     return n
@@ -277,9 +282,15 @@ def _install_latent_saver(pipe):
 
 
 def decode_latents(pipe, latents, args):
+    z = latents["video_latents"]
+    vae = pipe.video_vae
+    min_t = vae.tokens_chunk_size - vae.token_drop + 1  # = 3: fewer latent frames -> decoder returns None
+    if z.shape[2] < min_t:  # e.g. latents sampled with 5 frames: pad by repeating the last latent frame
+        print(f"Padding {z.shape[2]} latent frames to {min_t} so the VAE can decode them (extra frames at the end)")
+        z = torch.cat([z, z[:, :, -1:].repeat(1, 1, min_t - z.shape[2], 1, 1)], dim=2)
     pipe.load_models_to_device(["video_vae"])
     frames = pipe.video_vae.decode_video(
-        latents["video_latents"].to(pipe.device), dtype=pipe.torch_dtype, tiled=True,
+        z.to(pipe.device), dtype=pipe.torch_dtype, tiled=True,
         tile_size=args.tile_size, tile_overlap=64, tile_decode_batch_size=args.tile_decode_batch)
     video = pipe.vae_output_to_video(frames, min_value=0, max_value=1)
     pipe.load_models_to_device(["audio_vae"])
