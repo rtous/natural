@@ -4,21 +4,24 @@ Backend: DiffSynth-Studio's MiniMaxH3Pipeline with the NF4 checkpoints from
 DiffSynth-Studio/MiniMax-H3-NF4. Weights stream from disk to the GPU on demand,
 so the 12 GB system RAM / 15 GB VRAM of a free Colab T4 is enough (slowly).
 
+For many images/prompts in one go, use run_batch.py (loads the model once).
+
 Examples
 --------
 # Reference image + prompt, with the lightx2v 4-step Ref2VA turbo LoRA (default)
 python infer_ref2va.py --image ref.png --prompt "The woman in image 1 waves and says 'hello!'"
 
 # Add your own LoRA (local file or hf repo:file), with a strength
-python infer_ref2va.py --image ref.png --prompt "..." \
-    --lora my_style.safetensors:0.8
+python infer_ref2va.py --image ref.png --prompt "..." --lora my_lora.safetensors:0.8
 
-# No turbo LoRA (full 50-step sampling -- very slow on a T4)
-python infer_ref2va.py --image ref.png --prompt "..." --no-turbo --steps 50
+# No turbo LoRA (full-step sampling -- ~76 s/step on a T4)
+python infer_ref2va.py --image ref.png --prompt "..." --no-turbo --steps 30
 """
 
 import argparse
+import json
 import os
+import subprocess
 import time
 
 import torch
@@ -30,19 +33,77 @@ TURBO_FILES = {
     8: "minimax_h3_ref2v_turbo_8step_v1.1_768p_bf16.safetensors",
 }
 NF4_REPO = "DiffSynth-Studio/MiniMax-H3-NF4"
+# Options fixed when the models are loaded; everything else can change per generation.
+PIPELINE_OPTIONS = ("pruned", "offload", "dtype", "attention")
 
+
+# ----------------------------------------------------------------------------- CLI
+
+def build_parser():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--prompt")
+    p.add_argument("--negative-prompt", default=" ")
+    p.add_argument("--image", action="append", default=[], help="Reference image (repeatable)")
+    p.add_argument("--video", help="Reference video (silent)")
+    p.add_argument("--audio", help="Reference audio / voice")
+    p.add_argument("--lora", action="append", default=[],
+                   help="Extra LoRA: local.safetensors[:strength] or repo_id:file.safetensors[:strength] (repeatable)")
+    p.add_argument("--no-turbo", action="store_true", help="Don't load the lightx2v Ref2VA turbo LoRA")
+    p.add_argument("--turbo-steps", type=int, choices=[4, 8], default=4)
+    p.add_argument("--turbo-strength", type=float, default=1.0)
+    p.add_argument("--no-lora-alpha", action="store_true",
+                   help="Ignore alpha in LoRA metadata (DiffSynth's behaviour; 16x too strong for lightx2v turbo)")
+    p.add_argument("--steps", type=int, default=None, help="Sampling steps (default: turbo steps, or 30)")
+    p.add_argument("--cfg", type=float, default=1.0, help="CFG scale (turbo LoRAs expect 1.0)")
+    p.add_argument("--flow-shift", type=float, default=12.0, help="LightX2V's ref2av 4-step config uses 12")
+    p.add_argument("--height", type=int, default=480,
+                   help="Total downsample is 32x (VAE 16 x patch 2); keep >= 480")
+    p.add_argument("--width", type=int, default=832)
+    p.add_argument("--frames", type=int, default=22,
+                   help="Snapped up to 17k+5: 5, 22 (~0.9 s), 39, 56 (~2.3 s), ... at 24 fps")
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--ref-short-edge", type=int, default=512,
+                   help="Reference images are resized to this short edge (DiffSynth default 2048 OOMs on a T4)")
+    p.add_argument("--ref-video-short-edge", type=int, default=384,
+                   help="Reference video short edge (DiffSynth default 768)")
+    p.add_argument("--pruned", action="store_true", help="Use the ~20B AdaLN-pruned DiT (smaller download)")
+    p.add_argument("--offload", choices=["disk", "cpu"], default="disk",
+                   help="disk: fits 12 GB RAM (default). cpu: faster, needs a High-RAM runtime")
+    p.add_argument("--dtype", choices=["bf16", "fp16"], default="bf16",
+                   help="T4 has no native bf16 (emulated); fp16 may overflow -> NaN/black output")
+    p.add_argument("--attention", default=None,
+                   help="Attention backend override (torch, xformers, sage_attention...)")
+    p.add_argument("--tile-decode-batch", type=int, default=4,
+                   help="VAE decode tiles per batch (DiffSynth default 32 OOMs on a T4 at 480x832)")
+    p.add_argument("--tile-size", type=int, default=256)
+    p.add_argument("--from-latents", help="Skip sampling; decode a saved *.latents.pt (e.g. after a decode crash)")
+    p.add_argument("--output", default="outputs/ref2va.mp4")
+    return p
+
+
+def setup_env(args):
+    # DiffSynth downloads from ModelScope by default; Hugging Face is faster from Colab.
+    os.environ.setdefault("DIFFSYNTH_DOWNLOAD_SOURCE", "huggingface")
+    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+    if args.attention:
+        os.environ["DIFFSYNTH_ATTENTION_IMPLEMENTATION"] = args.attention
+    # Import the writer (needs `av`) up front: fail in seconds, not after a long generation.
+    from diffsynth.utils.data.audio_video import write_video_audio  # noqa: F401
+
+
+# ----------------------------------------------------------------------------- helpers
 
 def parse_lora(spec):
-    """`path[:alpha]` or `hf_repo/name:file.safetensors[:alpha]`."""
-    alpha = 1.0
+    """`path[:strength]` or `hf_repo/name:file.safetensors[:strength]`."""
+    strength = 1.0
     head, _, tail = spec.rpartition(":")
     if head and _is_float(tail):
-        spec, alpha = head, float(tail)
+        spec, strength = head, float(tail)
     if os.path.exists(spec):
-        return spec, None, alpha
+        return spec, None, strength
     if ":" in spec:  # repo:file
         repo, file = spec.split(":", 1)
-        return None, (repo, file), alpha
+        return None, (repo, file), strength
     raise ValueError(f"LoRA '{spec}' is neither a local file nor 'repo_id:filename'")
 
 
@@ -55,14 +116,38 @@ def _is_float(s):
 
 
 def align_frame_count(n):
-    """MiniMax H3 needs 17k+5 frames (e.g. 22, 39, 56, ..., 124)."""
+    """MiniMax H3 needs 17k+5 frames (5, 22, 39, 56, ..., 124)."""
     n = max(int(n), 1)
     while n % 17 != 5:
         n += 1
     return n
 
 
-def build_pipeline(args):
+def _resolve(cfg):
+    cfg.download_if_necessary()
+    return cfg.path[0] if isinstance(cfg.path, (list, tuple)) else cfg.path
+
+
+def lora_metadata_scale(path):
+    """alpha/rank from the safetensors *metadata* (e.g. lightx2v turbo LoRAs: alpha=8, rank=128).
+
+    LightX2V merges W + (alpha/rank)*B@A, but DiffSynth only honours alpha stored as a *tensor*
+    and otherwise applies B@A unscaled, which is 16x too strong for the turbo LoRAs."""
+    from safetensors import safe_open
+    with safe_open(path, "pt") as f:
+        keys = list(f.keys())
+        if any(k.endswith(".alpha") for k in keys):
+            return 1.0  # DiffSynth applies tensor alphas itself
+        alpha = (f.metadata() or {}).get("alpha")
+        down = next((k for k in keys if ".lora_A." in k or ".lora_down." in k), None)
+        if alpha is None or down is None:
+            return 1.0
+        return float(alpha) / f.get_slice(down).get_shape()[0]
+
+
+# ----------------------------------------------------------------------------- pipeline
+
+def load_models(args):
     from diffsynth.pipelines.minimax_h3_audio_video import MiniMaxH3Pipeline, ModelConfig
 
     dtype = torch.float16 if args.dtype == "fp16" else torch.bfloat16
@@ -86,6 +171,9 @@ def build_pipeline(args):
         vram_limit = torch.cuda.mem_get_info("cuda")[1] / 1024**3 - 5
 
     dit_file = "minimax-h3-ref2va-pruned-nf4.safetensors" if args.pruned else "minimax-h3-ref2va-nf4.safetensors"
+    print(f"GPU: {torch.cuda.get_device_name(0)}, "
+          f"{torch.cuda.mem_get_info()[1] / 1024**3:.1f} GB VRAM, dtype={args.dtype}, offload={args.offload}")
+    t0 = time.time()
     pipe = MiniMaxH3Pipeline.from_pretrained(
         torch_dtype=dtype,
         device="cuda",
@@ -98,8 +186,27 @@ def build_pipeline(args):
         processor_config=ModelConfig(model_id="MiniMax/MiniMax-H3", origin_file_pattern="Ref2VA/processor/"),
         vram_limit=vram_limit,
     )
+    _install_latent_saver(pipe)
+    pipe._lora_signature = ()
+    print(f"Models loaded in {time.time() - t0:.0f}s")
+    return pipe
 
-    # LoRAs on an NF4 DiT are hot-loaded (applied at runtime, not fused).
+
+def lora_signature(args):
+    turbo = () if args.no_turbo else (("turbo", args.turbo_steps, args.turbo_strength),)
+    return turbo + tuple(args.lora) + (("no_alpha",) if args.no_lora_alpha else ())
+
+
+def apply_loras(pipe, args):
+    """Hot-load the LoRAs `args` asks for; does nothing if they are already loaded."""
+    from diffsynth.pipelines.minimax_h3_audio_video import ModelConfig
+
+    sig = lora_signature(args)
+    if sig == pipe._lora_signature:
+        return
+    if pipe._lora_signature:
+        pipe.clear_lora()
+
     def load(cfg, strength, label):
         path = cfg if isinstance(cfg, str) else _resolve(cfg)
         scale = 1.0 if args.no_lora_alpha else lora_metadata_scale(path)
@@ -110,32 +217,16 @@ def build_pipeline(args):
         load(ModelConfig(model_id=TURBO_REPO, origin_file_pattern=TURBO_FILES[args.turbo_steps]),
              args.turbo_strength, TURBO_FILES[args.turbo_steps])
     for spec in args.lora:
-        path, repo_file, alpha = parse_lora(spec)
+        path, repo_file, strength = parse_lora(spec)
         cfg = path if path else ModelConfig(model_id=repo_file[0], origin_file_pattern=repo_file[1])
-        load(cfg, alpha, spec)
+        load(cfg, strength, spec)
+    pipe._lora_signature = sig
+
+
+def build_pipeline(args):
+    pipe = load_models(args)
+    apply_loras(pipe, args)
     return pipe
-
-
-def _resolve(cfg):
-    cfg.download_if_necessary()
-    return cfg.path[0] if isinstance(cfg.path, (list, tuple)) else cfg.path
-
-
-def lora_metadata_scale(path):
-    """alpha/rank from the safetensors *metadata* (e.g. lightx2v turbo LoRAs: alpha=8, rank=128).
-
-    LightX2V merges W + (alpha/rank)*B@A, but DiffSynth only honours alpha stored as a *tensor*
-    and otherwise applies B@A unscaled, which is 16x too strong for the turbo LoRAs."""
-    from safetensors import safe_open
-    with safe_open(path, "pt") as f:
-        keys = list(f.keys())
-        if any(k.endswith(".alpha") for k in keys):
-            return 1.0  # DiffSynth applies tensor alphas itself
-        alpha = (f.metadata() or {}).get("alpha")
-        down = next((k for k in keys if ".lora_A." in k or ".lora_down." in k), None)
-        if alpha is None or down is None:
-            return 1.0
-        return float(alpha) / f.get_slice(down).get_shape()[0]
 
 
 def build_references(args, pipe, num_frames):
@@ -163,13 +254,13 @@ def build_references(args, pipe, num_frames):
                                resample_rate=pipe.audio_vae.sample_rate)
         refs.append({"type": "audio", "audio": audio, "sample_rate": sr})
     if not refs:
-        raise SystemExit("Give at least one reference: --image, --video or --audio")
+        raise ValueError("Give at least one reference: image, video or audio")
     return refs
 
 
-def save_latents_each_step(pipe, path):
-    """Wrap pipe.step so the denoised video+audio latents are written to disk after every step.
-    A crash in VAE decode (or a Colab disconnect) then doesn't lose the sampling work."""
+def _install_latent_saver(pipe):
+    """Wrap pipe.step so the denoised video+audio latents are written to `pipe._latents_path`
+    after every step. A crash in VAE decode (or a Colab disconnect) then doesn't lose the sampling."""
     orig_step = pipe.step
     state = {}
 
@@ -178,8 +269,8 @@ def save_latents_each_step(pipe, path):
         key = "audio_latents" if scheduler is pipe.scheduler_audio else "video_latents"
         state[key] = out.detach().cpu()
         state["step"] = progress_id
-        if key == "audio_latents":
-            torch.save(state, path)
+        if key == "audio_latents" and getattr(pipe, "_latents_path", None):
+            torch.save(state, pipe._latents_path)
         return out
 
     pipe.step = step
@@ -196,81 +287,53 @@ def decode_latents(pipe, latents, args):
     return video, pipe.output_audio_format_check(waveform)
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--prompt")
-    p.add_argument("--negative-prompt", default=" ")
-    p.add_argument("--image", action="append", default=[], help="Reference image (repeatable)")
-    p.add_argument("--video", help="Reference video (silent)")
-    p.add_argument("--audio", help="Reference audio / voice")
-    p.add_argument("--lora", action="append", default=[],
-                   help="Extra LoRA: local.safetensors[:alpha] or repo_id:file.safetensors[:alpha] (repeatable)")
-    p.add_argument("--no-turbo", action="store_true", help="Don't load the lightx2v Ref2VA turbo LoRA")
-    p.add_argument("--turbo-steps", type=int, choices=[4, 8], default=4)
-    p.add_argument("--turbo-strength", type=float, default=1.0)
-    p.add_argument("--no-lora-alpha", action="store_true",
-                   help="Ignore alpha in LoRA metadata (DiffSynth's behaviour; 16x too strong for lightx2v turbo)")
-    p.add_argument("--steps", type=int, default=None, help="Sampling steps (default: turbo steps, or 50)")
-    p.add_argument("--cfg", type=float, default=None, help="CFG scale (default 1.0; turbo LoRAs expect 1.0)")
-    p.add_argument("--flow-shift", type=float, default=None, help="Default 12.0 (LightX2V's ref2av 4-step config uses 12)")
-    p.add_argument("--height", type=int, default=480,
-                   help="Total downsample is 32x (VAE 16 x patch 2); 320x576 gave structureless output")
-    p.add_argument("--width", type=int, default=832)
-    p.add_argument("--frames", type=int, default=22, help="Snapped up to 17k+5; 22 = ~0.9 s, 56 = ~2.3 s at 24 fps")
-    p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--ref-short-edge", type=int, default=512,
-                   help="Reference images are resized to this short edge (DiffSynth default 2048 OOMs on a T4: "
-                        "the vision encoder's attention is O(patches^2) without flash/mem-efficient kernels)")
-    p.add_argument("--ref-video-short-edge", type=int, default=384,
-                   help="Reference video short edge (DiffSynth default 768)")
-    p.add_argument("--pruned", action="store_true", help="Use the ~20B AdaLN-pruned DiT (smaller download)")
-    p.add_argument("--offload", choices=["disk", "cpu"], default="disk",
-                   help="disk: fits 12 GB RAM (default). cpu: faster, needs a High-RAM runtime")
-    p.add_argument("--dtype", choices=["bf16", "fp16"], default="bf16",
-                   help="T4 has no native bf16 (emulated, slower); fp16 is faster but may overflow -> NaN/black output")
-    p.add_argument("--attention", default=None,
-                   help="Attention backend override (torch, xformers, sage_attention...). T4 can't use flash-attn 2/3.")
-    p.add_argument("--tile-decode-batch", type=int, default=4,
-                   help="VAE decode tiles per batch (DiffSynth default 32 OOMs on a T4 at 480x832)")
-    p.add_argument("--tile-size", type=int, default=256)
-    p.add_argument("--from-latents", help="Skip sampling; decode a saved *.latents.pt (e.g. after a decode crash)")
-    p.add_argument("--output", default="outputs/ref2va.mp4")
-    args = p.parse_args()
+def save_preview(video, path, n=3, width=320):
+    """First / middle / last frame side by side, for a quick look without playing the mp4."""
+    from PIL import Image
+    idx = sorted({0, len(video) // 2, len(video) - 1})[:n]
+    frames = [video[i].resize((width, round(video[i].height * width / video[i].width))) for i in idx]
+    sheet = Image.new("RGB", (sum(f.width for f in frames), frames[0].height))
+    x = 0
+    for f in frames:
+        sheet.paste(f, (x, 0))
+        x += f.width
+    sheet.save(path)
 
-    # DiffSynth downloads from ModelScope by default; Hugging Face is faster from Colab.
-    os.environ.setdefault("DIFFSYNTH_DOWNLOAD_SOURCE", "huggingface")
-    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
-    if args.attention:
-        os.environ["DIFFSYNTH_ATTENTION_IMPLEMENTATION"] = args.attention
-    turbo = not args.no_turbo
-    steps = args.steps or (args.turbo_steps if turbo else 50)
-    flow_shift = args.flow_shift if args.flow_shift is not None else 12.0
-    cfg = args.cfg if args.cfg is not None else 1.0
-    num_frames = align_frame_count(args.frames)
-    assert args.height % 16 == 0 and args.width % 16 == 0, "height/width must be multiples of 16"
 
-    # Import the writer (needs `av`) up front: fail in seconds, not after a 10-minute generation.
+def write_outputs(video, audio, output):
     from diffsynth.utils.data.audio_video import write_video_audio
-    os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
+    base = os.path.splitext(output)[0]
+    try:
+        write_video_audio(video=video, audio=audio, output_path=output, fps=24, audio_sample_rate=32000)
+    except Exception:
+        torch.save({"video": video, "audio": audio}, base + ".raw.pt")
+        print(f"Writing {output} failed; raw frames/audio saved to {base}.raw.pt")
+        raise
+    save_preview(video, base + ".png")
+    print(f"Saved {output} (+ preview {base}.png)")
 
-    print(f"GPU: {torch.cuda.get_device_name(0)}, "
-          f"{torch.cuda.mem_get_info()[1] / 1024**3:.1f} GB VRAM, dtype={args.dtype}, offload={args.offload}")
-    t0 = time.time()
-    pipe = build_pipeline(args)
-    print(f"Pipeline ready in {time.time() - t0:.0f}s")
 
-    base = os.path.splitext(args.output)[0]
-    if args.from_latents:
-        video, audio = decode_latents(pipe, torch.load(args.from_latents), args)
-        write_video_audio(video=video, audio=audio, output_path=args.output, fps=24, audio_sample_rate=32000)
-        print(f"Saved {args.output}")
-        return
+def _git_rev():
+    try:
+        return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True,
+                                       cwd=os.path.dirname(os.path.abspath(__file__))).strip()
+    except Exception:
+        return None
+
+
+def generate(pipe, args):
+    """Run one generation described by `args`; writes <output>.mp4/.png/.json/.latents.pt.
+    Returns the metadata dict (also saved as <output>.json)."""
     if not args.prompt:
-        raise SystemExit("--prompt is required (unless --from-latents)")
+        raise ValueError("prompt is required")
+    assert args.height % 16 == 0 and args.width % 16 == 0, "height/width must be multiples of 16"
+    os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
+    apply_loras(pipe, args)
 
-    latents_path = base + ".latents.pt"
-    save_latents_each_step(pipe, latents_path)
-    print(f"Latents will be saved after each step to {latents_path}")
+    steps = args.steps or (args.turbo_steps if not args.no_turbo else 30)
+    num_frames = align_frame_count(args.frames)
+    base = os.path.splitext(args.output)[0]
+    pipe._latents_path = base + ".latents.pt"
 
     refs = build_references(args, pipe, num_frames)
     t0 = time.time()
@@ -279,20 +342,36 @@ def main():
         prompt=args.prompt,
         negative_prompt=args.negative_prompt,
         height=args.height, width=args.width, num_frames=num_frames,
-        num_inference_steps=steps, cfg_scale=cfg, flow_shift=flow_shift,
+        num_inference_steps=steps, cfg_scale=args.cfg, flow_shift=args.flow_shift,
         seed=args.seed, references=refs,
         ref_image_short_edge=args.ref_short_edge,
         ref_video_short_edge=args.ref_video_short_edge,
         ref_video_max_pixels=args.ref_video_short_edge * args.ref_video_short_edge * 16 // 9,
     )
-    print(f"Generated in {time.time() - t0:.0f}s")
+    seconds = time.time() - t0
+    print(f"Generated in {seconds:.0f}s")
+    write_outputs(video, audio, args.output)
 
-    # Save the raw result first so a failing video writer never loses a long generation.
-    raw_path = base + ".raw.pt"
-    torch.save({"video": video, "audio": audio}, raw_path)
-    print(f"Saved raw result {raw_path}")
-    write_video_audio(video=video, audio=audio, output_path=args.output, fps=24, audio_sample_rate=32000)
-    print(f"Saved {args.output}")
+    meta = {k: v for k, v in vars(args).items() if k != "from_latents"}
+    meta.update(steps_used=steps, frames_used=num_frames, seconds=round(seconds, 1),
+                gpu=torch.cuda.get_device_name(0), git=_git_rev(),
+                finished=time.strftime("%Y-%m-%d %H:%M:%S"))
+    with open(base + ".json", "w") as f:
+        json.dump(meta, f, indent=2)
+    return meta
+
+
+def main():
+    args = build_parser().parse_args()
+    setup_env(args)
+    pipe = load_models(args)
+    if args.from_latents:
+        video, audio = decode_latents(pipe, torch.load(args.from_latents), args)
+        write_outputs(video, audio, args.output)
+        return
+    if not args.prompt:
+        raise SystemExit("--prompt is required (unless --from-latents)")
+    generate(pipe, args)
 
 
 if __name__ == "__main__":

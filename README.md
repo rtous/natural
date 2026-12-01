@@ -1,55 +1,85 @@
 # natural
 
-MiniMax H3 **Ref2VA** (reference image/video/audio → video + audio) inference with LoRAs, set up to run on a free Colab **T4** (15 GB VRAM, 12 GB RAM).
+MiniMax H3 **Ref2VA** (reference image/video/audio → video + audio) inference with LoRAs. It is set up to run on a free Colab **T4** (15 GB VRAM, 12 GB RAM) and works unchanged on bigger GPUs.
 
 It uses [DiffSynth-Studio](https://github.com/modelscope/DiffSynth-Studio)'s `MiniMaxH3Pipeline` with:
 - the NF4-quantized checkpoints from [`DiffSynth-Studio/MiniMax-H3-NF4`](https://huggingface.co/DiffSynth-Studio/MiniMax-H3-NF4): Ref2VA DiT (17 GB, or 10.5 GB pruned), text encoder (15 GB), and the video and audio VAEs
 - disk offload, which streams weights from disk to the GPU so they never need to fit in RAM
-- by default, the [lightx2v Ref2VA turbo LoRA](https://huggingface.co/lightx2v/Minimax-h3-Turbo) for 4-step sampling, plus any LoRAs you add. LoRAs are hot-loaded on top of the NF4 weights.
+- by default, the [lightx2v Ref2VA turbo LoRA](https://huggingface.co/lightx2v/Minimax-h3-Turbo) for 4-step sampling, plus any LoRAs you add. LoRAs are hot-loaded on top of the NF4 weights. A LoRA's `alpha` stored in safetensors metadata is applied as `alpha/rank`; DiffSynth ignores it, which made the turbo LoRA 16× too strong.
 
-## Colab
+## Setup (Colab, once per runtime)
 
 ```python
-# 1. Install (once per runtime)
+from google.colab import drive; drive.mount('/content/drive')
 !git clone --depth 1 https://github.com/modelscope/DiffSynth-Studio.git /content/DiffSynth-Studio
 !pip install -q -e /content/DiffSynth-Studio bitsandbytes av
-!git clone <this repo> /content/natural
+!git clone https://github.com/rtous/natural.git /content/natural
 %cd /content/natural
-
-# 2. Optional: faster HF downloads / gated access
-# from huggingface_hub import login; login()
-
-# 3. Run (first run downloads ~35 GB)
-!python infer_ref2va.py --image ref.png \
-    --prompt "The woman in image 1 smiles and says: 'Hello from Colab!'" \
-    --lora my_lora.safetensors:0.8 \
-    --output outputs/test.mp4
+!mkdir -p loras && cp /content/drive/MyDrive/natural_work/lora1.safetensors loras/
 ```
 
-Show the result:
+The first generation downloads about 35 GB of weights into `./models`, which takes a few minutes.
+
+## Many tests: `run_batch.py` (recommended)
+
+Write a jobs file (start from [`jobs/example.yaml`](jobs/example.yaml)), then run it:
 
 ```python
-from IPython.display import Video; Video("outputs/test.mp4", embed=True)
+!python run_batch.py jobs/example.yaml --dry-run   # list the jobs
+!python run_batch.py jobs/example.yaml             # run them
+!python run_batch.py jobs/example.yaml --only coffee
+```
+
+- **One model load** serves the whole batch, and LoRAs are switched between jobs as needed.
+- **Output files:** each job writes `outputs/<batch>/<job>.mp4`, a `.png` preview (first, middle and last frames), a `.json` with the settings and timing, and a `.latents.pt`. Each finished job is copied to Drive at `natural_work/outputs/<batch>/` and logged in `results.md`.
+- **Resume after a crash:** run the same command again. Jobs that already have an mp4 are skipped; `--force` re-runs them.
+- **Sweeps:** `sweep:` runs every combination of the listed values, for example LoRA strengths × seeds.
+- **Per-job options:** any `infer_ref2va.py` option works as a job key. The model-load options `--offload`, `--pruned`, `--dtype` and `--attention` go on the `run_batch.py` command line.
+
+Show a result in Colab:
+
+```python
+from IPython.display import Video, Image
+Video("outputs/example/rocket.mp4", embed=True)
+```
+
+## Single run: `infer_ref2va.py`
+
+```python
+!python infer_ref2va.py --image ref.png \
+    --prompt "The rocket in image 1 lifts off with a roar." \
+    --lora loras/lora1.safetensors:1.0 --frames 5 --output outputs/test.mp4
+# re-decode after a crash during VAE decode:
+!python infer_ref2va.py --from-latents outputs/test.latents.pt --output outputs/test.mp4
 ```
 
 ## Options
 
 | flag | default | notes |
 |---|---|---|
-| `--image / --video / --audio` | none | references; `--image` can be repeated |
-| `--lora SPEC[:alpha]` | none | local `.safetensors` or `repo_id:file.safetensors`; can be repeated |
-| `--no-turbo`, `--turbo-steps 4\|8` | turbo, 4 steps | without turbo the default is 50 steps, which is very slow on a T4 |
-| `--height/--width/--frames` | 320×576, 56 frames | frame count snaps up to 17k+5; start small |
-| `--ref-short-edge` / `--ref-video-short-edge` | 512 / 384 | reference resize; DiffSynth's defaults (2048/768) run out of memory on a T4 in the text encoder's vision attention |
+| `--image / --video / --audio` | none | references; `--image` can be repeated, and the prompt calls them "image 1", "image 2", … |
+| `--lora SPEC[:strength]` | none | local `.safetensors` or `repo_id:file.safetensors`; can be repeated |
+| `--no-turbo`, `--turbo-steps 4\|8`, `--turbo-strength` | turbo, 4 steps, 1.0 | without turbo the default is 30 steps |
+| `--steps`, `--cfg`, `--flow-shift` | auto, 1.0, 12.0 | the values follow LightX2V's Ref2VA 4-step config |
+| `--height/--width` | 480×832 | the model downsamples 32×, and 320×576 gave structureless output |
+| `--frames` | 22 | snaps up to 17k+5 (5, 22, 39, 56, …) at 24 fps |
+| `--ref-short-edge` / `--ref-video-short-edge` | 512 / 384 | reference resize; DiffSynth's defaults (2048/768) run out of memory on a T4 |
+| `--tile-decode-batch` | 4 | VAE decode batch; DiffSynth's 32 runs out of memory on a T4 |
 | `--pruned` | off | ~20B AdaLN-pruned DiT, a smaller download |
 | `--offload disk\|cpu` | disk | `cpu` is faster but needs ~35 GB RAM (High-RAM runtime) |
-| `--dtype bf16\|fp16` | bf16 | the T4 has no native bf16, so it is emulated and slow; fp16 is faster but may produce NaN/black frames |
-| `--attention` | auto → torch SDPA | flash-attn 2/3 does not run on a T4 (Turing) |
+| `--dtype bf16\|fp16` | bf16 | the T4 has no native bf16; fp16 may produce NaN/black frames |
 
-## Will it work on a T4? Caveats
+## Measured on a Colab T4 (480×832)
 
-- **Memory:** this should fit. NF4 with disk offload is documented to run with about 8 GB VRAM and 8 GB RAM.
-- **Speed:** generation will be slow. Every step streams roughly 17 GB of weights from disk, and the T4 lacks bf16 tensor cores. Expect minutes per step, even at the small default resolution. The turbo LoRA (4 steps) is what makes it practical.
-- **Disk:** you need about 40 GB free, which a standard Colab runtime has.
-- **LoRA compatibility:** your LoRA must be trained for **Ref2VA**. FL2VA LoRAs don't match. Formats that DiffSynth's `MiniMaxH3LoRALoader` reads are DiffSynth/PEFT and the lightx2v `transformer_blocks.*` format. If a LoRA reports `0 tensors are patched`, its key format isn't recognized. ComfyUI-format files (`*_comfyui_*.safetensors`) may be one cause.
-- On a T4, an L4 or A100 Colab runtime is much faster with the same script. On those GPUs, use `--offload cpu` with a High-RAM runtime.
+| setup | per step | total |
+|---|---|---|
+| turbo 4-step, 22 frames | ~116 s | ~10 min |
+| no LoRA, 5 frames | ~76 s | 30 steps ≈ 40 min |
+
+Most of the per-step time is fixed: streaming and dequantizing the 17 GB DiT. Fewer frames therefore saves little. A GPU with more VRAM and RAM (L4, A100, G4) can keep the weights resident with `--offload cpu` and is much faster.
+
+## LoRA compatibility
+
+- The LoRA must be trained for **Ref2VA**. FL2VA LoRAs don't match.
+- **Supported key formats:** native/ComfyUI (`diffusion_model.blocks.N.…`), DiffSynth/PEFT, and lightx2v diffusers (`transformer_blocks.N.attn.to_q…`).
+- **Check the log:** it should show `N tensors are patched by LoRA`. `0` means the key format isn't recognized.

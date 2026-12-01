@@ -1,0 +1,26 @@
+# Example batch: python run_batch.py jobs/example.yaml   (add --dry-run to just list the jobs)
+# Copy this file, edit images/prompts, and run it. Image paths can point into Google Drive,
+# e.g. /content/drive/MyDrive/natural_work/inputs/my_image.jpg
+name: example
+
+defaults:              # applied to every job; any infer_ref2va.py option works here
+  frames: 5            # 5 = minimum; 22 = ~0.9 s; 56 = ~2.3 s (T4: ~76 s/step at 5 frames, ~116 s at 22)
+  lora: [loras/lora1.safetensors:1.0]   # path[:strength]; [] = no extra LoRA
+  # turbo (lightx2v 4-step LoRA) is on by default; set `no_turbo: true` + `steps: 30` for full sampling
+
+jobs:
+  - name: rocket
+    image: /usr/local/lib/python3.13/dist-packages/skimage/data/rocket.jpg
+    prompt: "The rocket in image 1 lifts off from the launch pad at dusk, engines firing, smoke billowing, with a deep roaring sound."
+
+  - name: coffee
+    image: /usr/local/lib/python3.13/dist-packages/skimage/data/coffee.png
+    prompt: "Steam rises slowly from the cup of coffee in image 1 as a spoon stirs it, with soft clinking sounds."
+
+  # Same input, several LoRA strengths and seeds -> 4 jobs (coffee_sweep__lora-..._seed-...)
+  - name: coffee_sweep
+    image: /usr/local/lib/python3.13/dist-packages/skimage/data/coffee.png
+    prompt: "Steam rises slowly from the cup of coffee in image 1 as a spoon stirs it, with soft clinking sounds."
+    sweep:
+      lora: [[], [loras/lora1.safetensors:1.0]]
+      seed: [1, 2]
