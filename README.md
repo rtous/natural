@@ -48,10 +48,45 @@ Video(OUT, embed=True)
 - **LoRA strength:** the number after the path, e.g. `loras/lora1.safetensors:0.8`.
 - **Clip length:** `--frames` takes 22 (minimum, ≈0.9 s), 39, 56 (≈2.3 s), … Longer clips are slower.
 - **Output files:** writing to Drive means the result survives a Colab crash. A `.png` (3 frames) and a `.json` (settings and timing) are saved next to the mp4.
+- **Prompts:** see [Writing prompts](#writing-prompts) below for how to refer to the image.
 - **If it crashes during the final decode:** decode the saved latents without re-sampling:
   ```python
   !python infer_ref2va.py --from-latents "{OUT[:-4]}.latents.pt" --output "{OUT}"
   ```
+
+## Writing prompts
+
+References are numbered in the order they are passed: `--image a.jpg --image b.jpg` gives image 1 and image 2. There are two styles, both used in MiniMax/DiffSynth's official Ref2VA examples.
+
+**Simple:** free text that mentions "image 1":
+```
+The woman in image 1 walks along a beach at sunset, smiles at the camera and says "What a beautiful evening." Waves crash softly in the background.
+```
+
+**Structured:** the official format, which gives stronger control.
+- References are tags: `<Image 1>`, `<Video 1>`, `<Audio 1>`.
+- People and objects are defined as `<Subject N>`.
+- Spoken lines go in `<d>[English] … </d>`.
+```
+subject_definitions:
+<Subject 1> is the woman with long dark hair wearing a red coat in <Image 1>.
+
+summary:
+<Subject 1> walks along a beach at sunset and speaks to the camera.
+
+detailed_description:
+The target video is in realistic photographic style.
+[Shot 1] <Subject 1>, keeping her identity, hair and red coat from <Image 1>, walks slowly along the wet sand at sunset as the camera tracks beside her. She turns to the camera and (S1) says, <d>[English] What a beautiful evening.</d> As she finishes, she smiles and looks out at the sea.
+
+overall_soundscape:
+Soft waves crashing, light wind, and her calm voice.
+```
+In Colab, put a multi-line prompt in triple quotes: `PROMPT = """..."""`. A fuller official example, with video and audio references, `retention_analysis` and `non_diegetic_music`, is in `DiffSynth-Studio/examples/minimax_h3/model_inference/MiniMax-H3-Ref2VA.py`.
+
+Tips:
+- **Describe the subject:** match the appearance in the image, which helps preserve identity.
+- **Clip length:** 22 frames (≈0.9 s) only fits a very short line or action. Use `--frames 56`+ for a sentence.
+- **Trigger word:** if your LoRA has one, include it.
 
 ## Many tests: `run_batch.py` (recommended)
 
