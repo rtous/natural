@@ -1,0 +1,6 @@
+.claude/settings.local.json
+__pycache__/
+models/
+data/
+outputs/
+*.log

@@ -1,0 +1,206 @@
+"""MiniMax H3 Ref2VA (reference -> video + audio) inference with LoRA, sized for a Colab T4.
+
+Backend: DiffSynth-Studio's MiniMaxH3Pipeline with the NF4 checkpoints from
+DiffSynth-Studio/MiniMax-H3-NF4. Weights stream from disk to the GPU on demand,
+so the 12 GB system RAM / 15 GB VRAM of a free Colab T4 is enough (slowly).
+
+Examples
+--------
+# Reference image + prompt, with the lightx2v 4-step Ref2VA turbo LoRA (default)
+python infer_ref2va.py --image ref.png --prompt "The woman in image 1 waves and says 'hello!'"
+
+# Add your own LoRA (local file or hf repo:file), with a strength
+python infer_ref2va.py --image ref.png --prompt "..." \
+    --lora my_style.safetensors:0.8
+
+# No turbo LoRA (full 50-step sampling -- very slow on a T4)
+python infer_ref2va.py --image ref.png --prompt "..." --no-turbo --steps 50
+"""
+
+import argparse
+import os
+import time
+
+import torch
+
+
+TURBO_REPO = "lightx2v/Minimax-h3-Turbo"
+TURBO_FILES = {
+    4: "minimax_h3_ref2v_turbo_4step_v1.0_768p_bf16.safetensors",
+    8: "minimax_h3_ref2v_turbo_8step_v1.1_768p_bf16.safetensors",
+}
+NF4_REPO = "DiffSynth-Studio/MiniMax-H3-NF4"
+
+
+def parse_lora(spec):
+    """`path[:alpha]` or `hf_repo/name:file.safetensors[:alpha]`."""
+    alpha = 1.0
+    head, _, tail = spec.rpartition(":")
+    if head and _is_float(tail):
+        spec, alpha = head, float(tail)
+    if os.path.exists(spec):
+        return spec, None, alpha
+    if ":" in spec:  # repo:file
+        repo, file = spec.split(":", 1)
+        return None, (repo, file), alpha
+    raise ValueError(f"LoRA '{spec}' is neither a local file nor 'repo_id:filename'")
+
+
+def _is_float(s):
+    try:
+        float(s)
+        return True
+    except ValueError:
+        return False
+
+
+def align_frame_count(n):
+    """MiniMax H3 needs 17k+5 frames (e.g. 22, 39, 56, ..., 124)."""
+    n = max(int(n), 1)
+    while n % 17 != 5:
+        n += 1
+    return n
+
+
+def build_pipeline(args):
+    from diffsynth.pipelines.minimax_h3_audio_video import MiniMaxH3Pipeline, ModelConfig
+
+    dtype = torch.float16 if args.dtype == "fp16" else torch.bfloat16
+    if args.offload == "disk":
+        # Weights stay on disk and are streamed straight to the GPU: needed for 12 GB system RAM.
+        vram_config = dict(
+            offload_dtype="disk", offload_device="disk",
+            onload_dtype="disk", onload_device="disk",
+            preparing_dtype="disk", preparing_device="disk",
+            computation_dtype=dtype, computation_device="cuda",
+        )
+        vram_limit = 0
+    else:
+        # Keep weights in CPU RAM (needs ~35 GB system RAM, e.g. Colab High-RAM).
+        vram_config = dict(
+            offload_dtype=dtype, offload_device="cpu",
+            onload_dtype=dtype, onload_device="cpu",
+            preparing_dtype=dtype, preparing_device="cuda",
+            computation_dtype=dtype, computation_device="cuda",
+        )
+        vram_limit = torch.cuda.mem_get_info("cuda")[1] / 1024**3 - 5
+
+    dit_file = "minimax-h3-ref2va-pruned-nf4.safetensors" if args.pruned else "minimax-h3-ref2va-nf4.safetensors"
+    pipe = MiniMaxH3Pipeline.from_pretrained(
+        torch_dtype=dtype,
+        device="cuda",
+        model_configs=[
+            ModelConfig(model_id=NF4_REPO, origin_file_pattern=dit_file, **vram_config),
+            ModelConfig(model_id=NF4_REPO, origin_file_pattern="minimax-h3-text-encoder-nf4.safetensors", **vram_config),
+            ModelConfig(model_id=NF4_REPO, origin_file_pattern="video_vae_nf4.safetensors", **vram_config),
+            ModelConfig(model_id=NF4_REPO, origin_file_pattern="audio_vae_nf4.safetensors", **vram_config),
+        ],
+        processor_config=ModelConfig(model_id="MiniMax/MiniMax-H3", origin_file_pattern="Ref2VA/processor/"),
+        vram_limit=vram_limit,
+    )
+
+    # LoRAs on an NF4 DiT are hot-loaded (applied at runtime, not fused).
+    if not args.no_turbo:
+        print(f"Loading turbo LoRA: {TURBO_FILES[args.turbo_steps]}")
+        pipe.load_lora(pipe.dit, ModelConfig(model_id=TURBO_REPO, origin_file_pattern=TURBO_FILES[args.turbo_steps]))
+    for spec in args.lora:
+        path, repo_file, alpha = parse_lora(spec)
+        cfg = path if path else ModelConfig(model_id=repo_file[0], origin_file_pattern=repo_file[1])
+        print(f"Loading LoRA {spec} (alpha={alpha})")
+        pipe.load_lora(pipe.dit, cfg, alpha=alpha)
+    return pipe
+
+
+def build_references(args, pipe, num_frames):
+    from PIL import Image
+
+    refs = []
+    for img in args.image:
+        refs.append({"type": "image", "image": Image.open(img).convert("RGB")})
+    if args.video:
+        from diffsynth.utils.data import VideoData
+        video = VideoData(args.video, height=args.height, width=args.width)
+        frames = video.raw_data()
+        src_fps = float(video.data.reader.get_meta_data()["fps"])
+        # The pipeline expects 24 fps frames; resample.
+        out = []
+        for k in range(num_frames):
+            idx = int(round(k * src_fps / 24))
+            if idx >= len(frames):
+                break
+            out.append(frames[idx])
+        refs.append({"type": "video", "video": out})
+    if args.audio:
+        from diffsynth.utils.data.audio import read_audio
+        audio, sr = read_audio(args.audio, duration=num_frames / 24, resample=True,
+                               resample_rate=pipe.audio_vae.sample_rate)
+        refs.append({"type": "audio", "audio": audio, "sample_rate": sr})
+    if not refs:
+        raise SystemExit("Give at least one reference: --image, --video or --audio")
+    return refs
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--prompt", required=True)
+    p.add_argument("--negative-prompt", default=" ")
+    p.add_argument("--image", action="append", default=[], help="Reference image (repeatable)")
+    p.add_argument("--video", help="Reference video (silent)")
+    p.add_argument("--audio", help="Reference audio / voice")
+    p.add_argument("--lora", action="append", default=[],
+                   help="Extra LoRA: local.safetensors[:alpha] or repo_id:file.safetensors[:alpha] (repeatable)")
+    p.add_argument("--no-turbo", action="store_true", help="Don't load the lightx2v Ref2VA turbo LoRA")
+    p.add_argument("--turbo-steps", type=int, choices=[4, 8], default=4)
+    p.add_argument("--steps", type=int, default=None, help="Sampling steps (default: turbo steps, or 50)")
+    p.add_argument("--cfg", type=float, default=None, help="CFG scale (default 1.0; turbo LoRAs expect 1.0)")
+    p.add_argument("--flow-shift", type=float, default=None, help="Default 6.0 with turbo, 12.0 without")
+    p.add_argument("--height", type=int, default=320)
+    p.add_argument("--width", type=int, default=576)
+    p.add_argument("--frames", type=int, default=56, help="Snapped up to 17k+5; 56 = ~2.3 s at 24 fps")
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--pruned", action="store_true", help="Use the ~20B AdaLN-pruned DiT (smaller download)")
+    p.add_argument("--offload", choices=["disk", "cpu"], default="disk",
+                   help="disk: fits 12 GB RAM (default). cpu: faster, needs a High-RAM runtime")
+    p.add_argument("--dtype", choices=["bf16", "fp16"], default="bf16",
+                   help="T4 has no native bf16 (emulated, slower); fp16 is faster but may overflow -> NaN/black output")
+    p.add_argument("--attention", default=None,
+                   help="Attention backend override (torch, xformers, sage_attention...). T4 can't use flash-attn 2/3.")
+    p.add_argument("--output", default="outputs/ref2va.mp4")
+    args = p.parse_args()
+
+    # DiffSynth downloads from ModelScope by default; Hugging Face is faster from Colab.
+    os.environ.setdefault("DIFFSYNTH_DOWNLOAD_SOURCE", "huggingface")
+    if args.attention:
+        os.environ["DIFFSYNTH_ATTENTION_IMPLEMENTATION"] = args.attention
+    turbo = not args.no_turbo
+    steps = args.steps or (args.turbo_steps if turbo else 50)
+    flow_shift = args.flow_shift if args.flow_shift is not None else (6.0 if turbo else 12.0)
+    cfg = args.cfg if args.cfg is not None else 1.0
+    num_frames = align_frame_count(args.frames)
+    assert args.height % 16 == 0 and args.width % 16 == 0, "height/width must be multiples of 16"
+
+    print(f"GPU: {torch.cuda.get_device_name(0)}, "
+          f"{torch.cuda.mem_get_info()[1] / 1024**3:.1f} GB VRAM, dtype={args.dtype}, offload={args.offload}")
+    t0 = time.time()
+    pipe = build_pipeline(args)
+    print(f"Pipeline ready in {time.time() - t0:.0f}s")
+
+    refs = build_references(args, pipe, num_frames)
+    t0 = time.time()
+    video, audio = pipe(
+        prompt=args.prompt,
+        negative_prompt=args.negative_prompt,
+        height=args.height, width=args.width, num_frames=num_frames,
+        num_inference_steps=steps, cfg_scale=cfg, flow_shift=flow_shift,
+        seed=args.seed, references=refs,
+    )
+    print(f"Generated in {time.time() - t0:.0f}s")
+
+    from diffsynth.utils.data.audio_video import write_video_audio
+    os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
+    write_video_audio(video=video, audio=audio, output_path=args.output, fps=24, audio_sample_rate=32000)
+    print(f"Saved {args.output}")
+
+
+if __name__ == "__main__":
+    main()
