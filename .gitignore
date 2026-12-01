@@ -5,3 +5,4 @@ data/
 outputs/
 *.log
 loras/
+inputs/
