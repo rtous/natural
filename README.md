@@ -17,8 +17,11 @@ from google.colab import drive; drive.mount('/content/drive')
 !pip install -q -e /content/DiffSynth-Studio bitsandbytes av
 !git clone https://github.com/rtous/natural.git /content/natural
 %cd /content/natural
-!mkdir -p loras && cp /content/drive/MyDrive/natural_work/lora1.safetensors loras/
+# lora1 from its public Google Drive link (620 MB, ~15 s); gdown is preinstalled in Colab
+!mkdir -p loras && gdown 1_puBlcsTmIACrbOb9BpRd8BnqYoI3YsV -O loras/lora1.safetensors
 ```
+
+Drive only needs to be mounted to read inputs from it or save outputs to it. The `lora1` download above doesn't need the mount. If you prefer the mounted copy, use `cp /content/drive/MyDrive/natural_work/lora1.safetensors loras/` instead of `gdown`.
 
 The first generation downloads about 35 GB of weights into `./models`, which takes a few minutes.
 
