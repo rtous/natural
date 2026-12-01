@@ -4,3 +4,4 @@ models/
 data/
 outputs/
 *.log
+loras/
