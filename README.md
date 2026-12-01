@@ -22,6 +22,37 @@ from google.colab import drive; drive.mount('/content/drive')
 
 The first generation downloads about 35 GB of weights into `./models`, which takes a few minutes.
 
+## Quick start in Colab: `lora1` + an image from Drive + a prompt
+
+Cell 1, setup: run the [Setup](#setup-colab-once-per-runtime) cell above once per runtime. Skip it if the session is still alive.
+
+Cell 2, generate:
+```python
+%cd /content/natural
+IMAGE  = "/content/drive/MyDrive/natural_work/my_image.jpg"   # your image in Drive
+PROMPT = "The subject in image 1 ..."                          # refer to the image as "image 1"
+OUT    = "/content/drive/MyDrive/natural_work/outputs/my_test.mp4"
+
+!python infer_ref2va.py --image "{IMAGE}" --prompt "{PROMPT}" \
+    --lora loras/lora1.safetensors:1.0 \
+    --frames 22 --output "{OUT}"
+```
+
+Cell 3, watch:
+```python
+from IPython.display import Video
+Video(OUT, embed=True)
+```
+
+- **Speed:** the 4-step turbo LoRA is on by default, ≈11 min per clip on a T4. For full-quality sampling add `--no-turbo --steps 30`, ≈40 min on a T4.
+- **LoRA strength:** the number after the path, e.g. `loras/lora1.safetensors:0.8`.
+- **Clip length:** `--frames` takes 22 (minimum, ≈0.9 s), 39, 56 (≈2.3 s), … Longer clips are slower.
+- **Output files:** writing to Drive means the result survives a Colab crash. A `.png` (3 frames) and a `.json` (settings and timing) are saved next to the mp4.
+- **If it crashes during the final decode:** decode the saved latents without re-sampling:
+  ```python
+  !python infer_ref2va.py --from-latents "{OUT[:-4]}.latents.pt" --output "{OUT}"
+  ```
+
 ## Many tests: `run_batch.py` (recommended)
 
 Write a jobs file (start from [`jobs/example.yaml`](jobs/example.yaml)), then run it:
