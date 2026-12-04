@@ -101,4 +101,9 @@ LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is 
 | no LoRA, 5 frames, 30 steps | ~76 s | ~40 min |
 
 - The step time is mostly fixed cost (streaming and dequantizing the 17 GB DiT), so fewer frames help little.
-- On an L4, A100 or G4 with a High-RAM runtime, use `--offload cpu`, a larger `--tile-decode-batch`, and `--ref-short-edge 1024`.
+- On an L4, A100 or G4 with a High-RAM runtime, use `--profile big`: it sets `--offload cpu`, `--ref-short-edge 1024`, `--ref-video-short-edge 768` and `--tile-decode-batch 32`. Explicit options override the profile. Not yet tested on such a GPU.
+- **T4 compromises `--profile big` does not undo:**
+  - **NF4 weights (4-bit):** the full-precision `MiniMaxAI/MiniMax-H3` weights (~130 GB) would need a new loading option. NF4 was checked to compute correctly, but its output hasn't been compared with full precision.
+  - **Resolution:** 480×832 is used, while the model and turbo LoRA were trained at 768p.
+  - **Turbo LoRA:** on by default for speed; `--no-turbo --steps 30` is affordable on a fast GPU (see §7 on stacking with `lora1`).
+  - **bf16 emulation:** a T4 limitation only; newer GPUs run bf16 natively with no setting change.

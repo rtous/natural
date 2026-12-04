@@ -184,10 +184,11 @@ Video("outputs/example/rocket.mp4", embed=True)
 | `--steps`, `--cfg`, `--flow-shift` | auto, 1.0, 12.0 | the values follow LightX2V's Ref2VA 4-step config |
 | `--height/--width` | 480×832 | the model downsamples 32×; lower resolutions are untested since the LoRA alpha fix |
 | `--frames` | 22 | snaps up to 17k+5 (5, 22, 39, 56, …) at 24 fps |
-| `--ref-short-edge` / `--ref-video-short-edge` | 512 / 384 | reference resize; DiffSynth's defaults (2048/768) run out of memory on a T4 |
-| `--tile-decode-batch` | 4 | VAE decode batch; DiffSynth's 32 runs out of memory on a T4 |
+| `--profile t4\|big` | t4 | sets the defaults of the next three rows and `--offload`; see [Running on a bigger GPU](#running-on-a-bigger-gpu---profile-big) |
+| `--ref-short-edge` / `--ref-video-short-edge` | t4: 512 / 384, big: 1024 / 768 | reference resize; DiffSynth's defaults (2048/768) run out of memory on a T4 |
+| `--tile-decode-batch` | t4: 4, big: 32 | VAE decode batch; DiffSynth's 32 runs out of memory on a T4 |
 | `--pruned` | off | ~20B AdaLN-pruned DiT, a smaller download |
-| `--offload disk\|cpu` | disk | `cpu` is faster but needs ~35 GB RAM (High-RAM runtime) |
+| `--offload disk\|cpu` | t4: disk, big: cpu | `cpu` is faster but needs ~35 GB RAM (High-RAM runtime) |
 | `--dtype bf16\|fp16` | bf16 | the T4 has no native bf16; fp16 may produce NaN/black frames |
 
 ## Measured on a Colab T4 (480×832)
@@ -198,6 +199,26 @@ Video("outputs/example/rocket.mp4", embed=True)
 | no LoRA, 5 frames | ~76 s | 30 steps ≈ 40 min |
 
 Most of the per-step time is fixed: streaming and dequantizing the 17 GB DiT. Fewer frames therefore saves little. A GPU with more VRAM and RAM (L4, A100, G4) can keep the weights resident with `--offload cpu` and is much faster.
+
+## Running on a bigger GPU: `--profile big`
+
+The defaults (`--profile t4`) include several compromises made to fit a free Colab T4. `--profile big` undoes the ones that are plain options:
+
+| option | `t4` (default) | `big` | effect |
+|---|---|---|---|
+| `--offload` | disk | cpu | weights stay in system RAM instead of being re-read from disk every step: much faster, needs ~35 GB RAM |
+| `--ref-short-edge` | 512 | 1024 | the model sees reference images at higher resolution, which helps identity |
+| `--ref-video-short-edge` | 384 | 768 | same for a reference video (DiffSynth's default) |
+| `--tile-decode-batch` | 4 | 32 | faster final VAE decode (DiffSynth's default); no quality change |
+
+```python
+!python infer_ref2va.py --profile big --image ref.png --prompt "..." --lora loras/lora1.safetensors:1.0
+!python run_batch.py jobs/example.yaml --profile big
+```
+
+- **Overrides:** an option given explicitly always wins, e.g. `--profile big --ref-short-edge 2048`. In `run_batch.py`, `--profile` goes on the command line, and jobs can still set `ref_short_edge` etc.
+- **Untested:** the `big` settings (`--offload cpu` in particular) haven't been run yet; test one short clip first. `--offload cpu` leaves 5 GB of VRAM headroom for activations.
+- **Not covered by the profile:** the weights are still the 4-bit NF4 ones; resolution (480×832; the model was trained at 768p) and the turbo LoRA (`--no-turbo --steps 30` for full sampling) are separate choices. See [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) §8.
 
 ## LoRA compatibility
 

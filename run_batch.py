@@ -142,7 +142,7 @@ def main():
         else:
             kw.update(choices=a.choices, type=a.type)
         ap.add_argument(a.option_strings[0], **kw)
-    cli = ap.parse_args()
+    cli = ir.apply_profile(ap.parse_args())
 
     spec = load_jobs_file(cli.jobs_file)
     batch = spec.get("name") or os.path.splitext(os.path.basename(cli.jobs_file))[0]
@@ -153,6 +153,8 @@ def main():
     plan = []
     for name, overrides in jobs:
         args = job_args(parser, overrides, os.path.join(outdir, name + ".mp4"))
+        args.profile = cli.profile
+        ir.apply_profile(args)  # job keys (e.g. ref_short_edge) override the profile
         done = os.path.exists(args.output) and not cli.force
         plan.append((name, args, done))
         steps = args.steps or (args.turbo_steps if not args.no_turbo else 30)
