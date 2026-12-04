@@ -29,7 +29,7 @@ import sys
 
 # Same repos/files as infer_ref2va.py (kept in sync by hand: importing it would pull in torch).
 NF4_REPO = "DiffSynth-Studio/MiniMax-H3-NF4"
-# DiffSynth redirects "MiniMax/MiniMax-H3" to this repo when downloading from Hugging Face.
+# Same repo as infer_ref2va.py uses for the processor (DiffSynth calls it "MiniMax/MiniMax-H3").
 PROCESSOR_REPO = "MiniMaxAI/MiniMax-H3"
 PROCESSOR_PATTERN = "Ref2VA/processor/*"
 DIT_FILES = {False: "minimax-h3-ref2va-nf4.safetensors", True: "minimax-h3-ref2va-pruned-nf4.safetensors"}

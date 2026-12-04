@@ -68,7 +68,19 @@ LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is 
 
 - 480×832 is used; the model and the turbo LoRA were trained at 768p.
 - The total spatial downsample is 32× (VAE 16 × DiT patch 2), so 480×832 is a 15×26 token grid.
-- 320×576 was tried *before* the LoRA alpha fix and gave mush, but that was caused by the alpha bug. Low resolution **has not been retested since**.
+- 320×576 was tried *before* the LoRA alpha fix and gave mush, but that was caused by the alpha bug.
+- **`--preset tiny` test (after the fix), 2026-12-04:** robot reference (`example_image_prep.png`), prompt "robot moves", seed 42, turbo + `lora1`, 22 frames, T4.
+
+  | canvas | refs | time | result |
+  |---|---|---|---|
+  | 832×480 (normal) | 512 px | 743 s | sharp, faithful to the reference |
+  | 544×320 (tiny) | 384 px | 482 s (−35%) | coherent, no mush; the chest panel is silver in the first and middle frames and blue (as in the reference) in the last; logos and small text garbled |
+  | 288×160 (nano) | 384 px | 391 s (−47%) | recognisably the blue robot with the right colours, but the shapes are mangled (helmet, arms, legs), the neighbouring silver robot dissolves, and there is almost no motion |
+
+  Per sampling step: ~123 s (normal), ~91 s (tiny), ~75 s (nano). On a T4 most of a step is the fixed cost of streaming the DiT from disk, so going below nano would save little there.
+
+  Conclusion: small canvases work technically, but fidelity to the reference drops, sharply at nano. One seed only; not yet tested whether `--ref-short-edge 512` with the tiny canvas recovers fidelity.
+- **Speed on big GPUs:** with `--offload cpu`, DiffSynth moves each layer to the GPU on first use and keeps it there while VRAM use is under `vram_limit` (GPU size − 5 GB; `diffsynth/core/vram/layers.py`, `AutoWrappedModule.forward`). On a 48 GB+ GPU the whole NF4 model therefore ends up resident, so no separate "everything on the GPU" option is needed.
 
 ## 6. Not losing work on Colab
 

@@ -9,6 +9,8 @@ It uses [DiffSynth-Studio](https://github.com/modelscope/DiffSynth-Studio)'s `Mi
 
 **What is non-standard and why** (T4 workarounds, the turbo-LoRA alpha fix, how `lora1` is loaded): see [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md).
 
+**Serverless API on RunPod:** see [`runpod/README.md`](runpod/README.md).
+
 ## Setup (Colab, once per runtime)
 
 ```python
@@ -195,7 +197,8 @@ Video("outputs/example/rocket.mp4", embed=True)
 | `--lora SPEC[:strength]` | none | local `.safetensors` or `repo_id:file.safetensors`; can be repeated |
 | `--no-turbo`, `--turbo-steps 4\|8`, `--turbo-strength` | turbo, 4 steps, 1.0 | without turbo the default is 30 steps |
 | `--steps`, `--cfg`, `--flow-shift` | auto, 1.0, 12.0 | the values follow LightX2V's Ref2VA 4-step config |
-| `--height/--width` | 480×832 | the model downsamples 32×; lower resolutions are untested since the LoRA alpha fix |
+| `--preset normal\|tiny\|nano` | normal | shrink the canvas to a 320-px (tiny) or 160-px (nano) short side; see [Smaller, faster videos](#smaller-faster-videos---preset-tiny--nano-experimental) |
+| `--height/--width` | 480×832 | the model downsamples 32×, so use multiples of 32 |
 | `--frames` | 22 | snaps up to 17k+5 (5, 22, 39, 56, …) at 24 fps |
 | `--profile t4\|big` | t4 | sets the defaults of the next three rows and `--offload`; see [Running on a bigger GPU](#running-on-a-bigger-gpu---profile-big) |
 | `--ref-short-edge` / `--ref-video-short-edge` | t4: 512 / 384, big: 1024 / 768 | reference resize; DiffSynth's defaults (2048/768) run out of memory on a T4 |
@@ -219,7 +222,7 @@ The defaults (`--profile t4`) include several compromises made to fit a free Col
 
 | option | `t4` (default) | `big` | effect |
 |---|---|---|---|
-| `--offload` | disk | cpu | weights stay in system RAM instead of being re-read from disk every step: much faster, needs ~35 GB RAM |
+| `--offload` | disk | cpu | weights load into system RAM (~35 GB needed) and move to the GPU as they're used, staying there while VRAM use is under the GPU's size minus 5 GB. On a 48 GB+ GPU the whole model ends up resident after the first step, so nothing is re-read per step |
 | `--ref-short-edge` | 512 | 1024 | the model sees reference images at higher resolution, which helps identity |
 | `--ref-video-short-edge` | 384 | 768 | same for a reference video (DiffSynth's default) |
 | `--tile-decode-batch` | 4 | 32 | faster final VAE decode (DiffSynth's default); no quality change |
@@ -231,6 +234,25 @@ The defaults (`--profile t4`) include several compromises made to fit a free Col
 
 - **Overrides:** an option given explicitly always wins, e.g. `--profile big --ref-short-edge 2048`. In `run_batch.py`, `--profile` goes on the command line, and jobs can still set `ref_short_edge` etc.
 - **Untested:** the `big` settings (`--offload cpu` in particular) haven't been run yet; test one short clip first. `--offload cpu` leaves 5 GB of VRAM headroom for activations.
+
+## Smaller, faster videos: `--preset tiny` / `nano` (experimental)
+
+`--preset tiny` rescales the canvas so its short side is 320 px, keeping orientation and aspect ratio; `--preset nano` halves that to 160 px. Both resize reference images to 384 px:
+
+| canvas given | `--preset tiny` | `--preset nano` |
+|---|---|---|
+| 480×832 (default) | 320×544 | 160×288 |
+| 832×480 (portrait, from `prep_image.py`) | 544×320 | 288×160 |
+| 640×640 | 320×320 | 160×160 |
+
+```python
+!python infer_ref2va.py --preset tiny --image ref.png --prompt "..." --lora loras/lora1.safetensors:1.0
+!python infer_ref2va.py --profile big --preset tiny ...      # on a big GPU
+```
+
+- **Combining:** `--preset` is independent of `--profile`. Explicit options win over both, e.g. `--preset tiny --ref-short-edge 512`. In `run_batch.py`, set `preset: tiny` per job.
+- **Speed:** on a T4, one 22-frame clip took 743 s normal, 482 s tiny (−35%) and 391 s nano (−47%). On a big GPU with the model resident (`--profile big`), compute grows with the canvas area, so the gain should be larger; the text encoder, reference encoding and video decode are fixed costs it doesn't shrink.
+- **Quality:** tiny is coherent but drifted from the reference in the one test so far (the robot's blue chest turned silver in some frames; small text garbled). nano keeps the colours but mangles shapes and barely moves. The model and the turbo LoRA were trained at 768p. For small final videos where fidelity matters, generating at the normal size and downscaling afterwards is safer. Details in [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) §5.
 - **Not covered by the profile:** the weights are still the 4-bit NF4 ones; resolution (480×832; the model was trained at 768p) and the turbo LoRA (`--no-turbo --steps 30` for full sampling) are separate choices. See [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) §8.
 
 ## LoRA compatibility

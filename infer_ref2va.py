@@ -43,6 +43,14 @@ PROFILES = {
     "t4": dict(offload="disk", ref_short_edge=512, ref_video_short_edge=384, tile_decode_batch=4),
     "big": dict(offload="cpu", ref_short_edge=1024, ref_video_short_edge=768, tile_decode_batch=32),
 }
+# Size presets (per generation, independent of the hardware profile). `short_side` rescales the
+# canvas (--height/--width, default or given) to that short side, keeping orientation and aspect.
+# Other keys are defaults that win over the profile's; explicit options still win over both.
+PRESETS = {
+    "normal": dict(),
+    "tiny": dict(short_side=320, ref_short_edge=384),  # 480x832 -> 320x544; experimental
+    "nano": dict(short_side=160, ref_short_edge=384),  # 480x832 -> 160x288; experimental
+}
 
 
 # ----------------------------------------------------------------------------- CLI
@@ -64,6 +72,10 @@ def build_parser():
     p.add_argument("--steps", type=int, default=None, help="Sampling steps (default: turbo steps, or 30)")
     p.add_argument("--cfg", type=float, default=1.0, help="CFG scale (turbo LoRAs expect 1.0)")
     p.add_argument("--flow-shift", type=float, default=12.0, help="LightX2V's ref2av 4-step config uses 12")
+    p.add_argument("--preset", choices=list(PRESETS), default="normal",
+                   help="Size preset. tiny: canvas short side 320 (480x832 -> 320x544, 832x480 -> 544x320); "
+                        "nano: short side 160 (480x832 -> 160x288). Both use 384-px reference images. "
+                        "Experimental: the model was trained at 768p")
     p.add_argument("--height", type=int, default=480,
                    help="Total downsample is 32x (VAE 16 x patch 2); lower values untested since the LoRA alpha fix")
     p.add_argument("--width", type=int, default=832)
@@ -94,10 +106,17 @@ def build_parser():
 
 
 def apply_profile(args):
-    """Fill options left unset (None) from the hardware profile."""
-    for k, v in PROFILES[args.profile].items():
-        if getattr(args, k, None) is None:
-            setattr(args, k, v)
+    """Fill options left unset (None) from the size preset, then the hardware profile; apply the
+    preset's canvas size. Safe to call more than once."""
+    preset = dict(PRESETS[getattr(args, "preset", "normal")])
+    short = preset.pop("short_side", None)
+    for defaults in (preset, PROFILES[args.profile]):
+        for k, v in defaults.items():
+            if getattr(args, k, None) is None:
+                setattr(args, k, v)
+    if short and min(args.height, args.width) != short:
+        f = short / min(args.height, args.width)
+        args.height, args.width = (max(32, round(x * f / 32) * 32) for x in (args.height, args.width))
     return args
 
 
@@ -208,7 +227,9 @@ def load_models(args):
             ModelConfig(model_id=NF4_REPO, origin_file_pattern="video_vae_nf4.safetensors", **vram_config),
             ModelConfig(model_id=NF4_REPO, origin_file_pattern="audio_vae_nf4.safetensors", **vram_config),
         ],
-        processor_config=ModelConfig(model_id="MiniMax/MiniMax-H3", origin_file_pattern="Ref2VA/processor/"),
+        # The Hugging Face repo name. DiffSynth's examples use "MiniMax/MiniMax-H3" and redirect it when
+        # downloading, but not with DIFFSYNTH_SKIP_DOWNLOAD=true, so the files wouldn't be found.
+        processor_config=ModelConfig(model_id="MiniMaxAI/MiniMax-H3", origin_file_pattern="Ref2VA/processor/"),
         vram_limit=vram_limit,
     )
     _install_latent_saver(pipe)

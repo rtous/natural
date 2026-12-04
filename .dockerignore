@@ -1,0 +1,9 @@
+# Keep the Docker build context small: the weights live on the network volume, not in the image.
+models/
+loras/
+outputs/
+.git/
+**/__pycache__/
+*.mp4
+*.pt
+*.safetensors
