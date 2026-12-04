@@ -38,6 +38,19 @@ Generation downloads missing weights by itself. To fetch everything beforehand (
 - **Re-running:** files already present are skipped, so it resumes after an interruption.
 - **Token:** a Hugging Face token is optional because the repos are public, but it avoids rate limits. Store it as a Colab secret named `HF_TOKEN` (key icon in the sidebar, with notebook access on) or set the `HF_TOKEN` environment variable. Don't paste it into notebook code.
 
+### Downloading to your own computer (Mac or Linux): `download_local.sh`
+
+To keep a copy of all model files on your own machine, e.g. so you don't depend on the original repos, run this in a terminal on that machine (not in Colab):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rtous/natural/main/download_local.sh | bash
+```
+
+- **What it does:** creates `~/dev/natural_local_model_files`, sets up a small Python environment there (`.venv`, with `huggingface_hub` and `gdown`), fetches `download_models.py` and runs it. You need ~40 GB free and `python3`, which macOS offers to install if it's missing. On Debian/Ubuntu, also install `python3-venv` (`sudo apt install python3-venv`).
+- **Result:** `models/` with the same layout as `./models` in Colab, and `loras/lora1.safetensors`. To use them, set `DIFFSYNTH_MODEL_BASE_PATH` to that `models/` folder.
+- **Options:** if you've cloned the repo, run `bash download_local.sh` instead. Set `DEST=/other/dir` to change the folder and `HF_TOKEN=hf_...` to use a token. Extra arguments go to `download_models.py`, e.g. `bash download_local.sh --dry-run` or `--pruned`.
+- **Interruptions:** on a Mac, the script keeps the computer awake (`caffeinate`) until it finishes. If the download stops anyway, run it again; finished files are skipped.
+
 ## Quick start in Colab: `lora1` + an image from Drive + a prompt
 
 Cell 1, setup: run the [Setup](#setup-colab-once-per-runtime) cell above once per runtime. Skip it if the session is still alive.
