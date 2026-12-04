@@ -195,9 +195,9 @@ Video("outputs/example/rocket.mp4", embed=True)
 |---|---|---|
 | `--image / --video / --audio` | none | references; `--image` can be repeated, and the prompt calls them "image 1", "image 2", … |
 | `--lora SPEC[:strength]` | none | local `.safetensors` or `repo_id:file.safetensors`; can be repeated |
-| `--no-turbo`, `--turbo-steps 4\|8`, `--turbo-strength` | turbo, 4 steps, 1.0 | without turbo the default is 30 steps |
+| `--no-turbo`, `--turbo-steps 4\|8`, `--turbo-strength` | turbo, 4 steps, 1.0 | without turbo the default is 30 steps; see [Quality tiers](#quality-tiers-sampling-steps) |
 | `--steps`, `--cfg`, `--flow-shift` | auto, 1.0, 12.0 | the values follow LightX2V's Ref2VA 4-step config |
-| `--preset normal\|tiny\|nano` | normal | shrink the canvas to a 320-px (tiny) or 160-px (nano) short side; see [Smaller, faster videos](#smaller-faster-videos---preset-tiny--nano-experimental) |
+| `--preset hd\|normal\|tiny\|nano` | normal | set the canvas short side to 768 px (hd, native; big GPU only), 320 px (tiny) or 160 px (nano); see [Canvas size presets](#canvas-size-presets---preset-hd--tiny--nano) |
 | `--height/--width` | 480×832 | the model downsamples 32×, so use multiples of 32 |
 | `--frames` | 22 | snaps up to 17k+5 (5, 22, 39, 56, …) at 24 fps |
 | `--profile t4\|big` | t4 | sets the defaults of the next three rows and `--offload`; see [Running on a bigger GPU](#running-on-a-bigger-gpu---profile-big) |
@@ -235,19 +235,38 @@ The defaults (`--profile t4`) include several compromises made to fit a free Col
 - **Overrides:** an option given explicitly always wins, e.g. `--profile big --ref-short-edge 2048`. In `run_batch.py`, `--profile` goes on the command line, and jobs can still set `ref_short_edge` etc.
 - **Untested:** the `big` settings (`--offload cpu` in particular) haven't been run yet; test one short clip first. `--offload cpu` leaves 5 GB of VRAM headroom for activations.
 
-## Smaller, faster videos: `--preset tiny` / `nano` (experimental)
+## Quality tiers: sampling steps
 
-`--preset tiny` rescales the canvas so its short side is 320 px, keeping orientation and aspect ratio; `--preset nano` halves that to 160 px. Both resize reference images to 384 px:
+Each sampling step runs the whole model once over the video, so the step count is the main cost lever: more steps means slower, usually better. Four tiers make sense:
 
-| canvas given | `--preset tiny` | `--preset nano` |
-|---|---|---|
-| 480×832 (default) | 320×544 | 160×288 |
-| 832×480 (portrait, from `prep_image.py`) | 544×320 | 288×160 |
-| 640×640 | 320×320 | 160×160 |
+| tier | options (CLI) | request (RunPod) | steps | sampling time vs 4-step |
+|---|---|---|---|---|
+| Turbo 4 | default | default | 4 | 1× |
+| Turbo 8 | `--turbo-steps 8` | `"turbo_steps": 8` | 8 | ~2× |
+| Full 30 | `--no-turbo --steps 30` | `"no_turbo": true, "steps": 30` | 30 | ~7× |
+| Full 50 | `--no-turbo --steps 50` | `"no_turbo": true, "steps": 50` | 50 | ~12× |
+
+- **4 and 8 are fixed by the turbo LoRA files.** The [lightx2v turbo LoRAs](https://huggingface.co/lightx2v/Minimax-h3-Turbo) are distilled to finish a video in exactly 4 steps (`…_4step_v1.0…`) or 8 steps (`…_8step_v1.1…`); there are no others. `--turbo-steps` picks the file, and the step count follows from it. Any other count with turbo on is outside what the LoRA was trained for, so don't combine turbo with `--steps`. The 8-step file is not downloaded by default: `download_models.py --turbo-steps 4 8`.
+- **Without turbo the step count is free.** The base model accepts any number of steps; quality rises gradually and levels off. **50 is the optimum**: DiffSynth-Studio's default and what all its Ref2VA examples use (MiniMax's own docs don't state a number). **30 is a cheaper choice** with slightly less quality, often hard to tell from 50. These are reference points, not hard values: `--steps 40` or `--steps 25` work just as well. Below ~20 quality drops quickly, and very few steps without turbo (e.g. 4) give blurry, broken video.
+- The released weights are CFG-distilled, so `--cfg 1.0` (the default) is right for every tier: one model pass per step.
+- **Not yet compared:** only Turbo 4 has been tested with `lora1` and judged visually. Before offering the tiers, compare them with the same image and seed (is 8 better than 4? is 50 visibly better than 30?) and check `lora1` at each. Real costs include fixed per-job time (text encoder, reference encoding, video decode), so measure `meta.worker_seconds` on the target GPU instead of scaling by step count.
+
+## Canvas size presets: `--preset hd` / `tiny` / `nano`
+
+`--preset hd` rescales the canvas so its short side is 768 px, the model's native resolution (MiniMax's own Ref2VA example uses 768). It keeps the profile's reference-image size. It needs a big GPU (`--profile big`): it is 2.6× the pixels of `normal` and won't fit a T4. Not tested yet.
+
+The other two are experimental and go smaller: `--preset tiny` rescales the canvas so its short side is 320 px, keeping orientation and aspect ratio; `--preset nano` halves that to 160 px. Both resize reference images to 384 px:
+
+| canvas given | `--preset hd` | `--preset tiny` | `--preset nano` |
+|---|---|---|---|
+| 480×832 (default) | 768×1344 | 320×544 | 160×288 |
+| 832×480 (portrait, from `prep_image.py`) | 1344×768 | 544×320 | 288×160 |
+| 640×640 | 768×768 | 320×320 | 160×160 |
 
 ```python
 !python infer_ref2va.py --preset tiny --image ref.png --prompt "..." --lora loras/lora1.safetensors:1.0
 !python infer_ref2va.py --profile big --preset tiny ...      # on a big GPU
+!python infer_ref2va.py --profile big --preset hd ...        # native 768p, big GPU only
 ```
 
 - **Combining:** `--preset` is independent of `--profile`. Explicit options win over both, e.g. `--preset tiny --ref-short-edge 512`. In `run_batch.py`, set `preset: tiny` per job.

@@ -27,9 +27,9 @@ The 35 GB of weights don't go in the image: a huge image makes every cold start 
    ```bash
    git clone https://github.com/rtous/natural.git && cd natural
    pip install huggingface_hub gdown
-   python download_models.py --models-dir /workspace/models --lora1-path /workspace/loras/lora1.safetensors
+   python download_models.py --models-dir /workspace/models --lora1-path /workspace/loras/lora1.safetensors --turbo-steps 4 8
    ```
-   Add `--pruned` if you want to use `PRUNED=1` (step 3).
+   `--turbo-steps 4 8` gets both turbo LoRAs (for the 4- and 8-step tiers). Add `--pruned` if you want to use `PRUNED=1` (step 3).
 4. Put any other LoRAs in `/workspace/loras/`. Then stop the pod; the volume keeps the files.
 
 ## 2. Build and push the image
@@ -116,7 +116,8 @@ else:
 | `images` | `["https://…/ref.jpg"]` | URL, `data:image/…;base64,…` or plain base64; numbered "image 1", "image 2", … in order |
 | `video`, `audio` | `"https://…/clip.mp4"` | optional references, same forms |
 | `lora` | `["lora1.safetensors:0.8"]` | file names in `LORA_DIR`, with optional strength; `repo_id:file` only works if that file is already on the volume |
-| `preset` | `"tiny"` | `normal`, `tiny`, `nano` (see the main README) |
+| `preset` | `"hd"` | `hd` (768p, native), `normal` (480p), `tiny`, `nano` (see the main README) |
+| `turbo_steps`, `no_turbo`, `steps` | `"no_turbo": true, "steps": 50` | the quality tiers: turbo 4 (default), `"turbo_steps": 8`, or no turbo with a free step count (50 optimum, 30 cheaper); see [Quality tiers](../README.md#quality-tiers-sampling-steps). `turbo_steps: 8` needs the 8-step file on the volume (`download_models.py --turbo-steps 4 8`) |
 | anything else | `"frames": 56`, `"seed": 7`, `"height": 832, "width": 480`, `"no_turbo": true, "steps": 30` | any `infer_ref2va.py` option, by its long name with `_` |
 
 Model-load options (`profile`, `pruned`, `offload`, `dtype`, `attention`) are per worker (environment variables), not per request.

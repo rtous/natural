@@ -47,6 +47,7 @@ PROFILES = {
 # canvas (--height/--width, default or given) to that short side, keeping orientation and aspect.
 # Other keys are defaults that win over the profile's; explicit options still win over both.
 PRESETS = {
+    "hd": dict(short_side=768),  # 480x832 -> 768x1344: the model's native 768p; needs a big GPU
     "normal": dict(),
     "tiny": dict(short_side=320, ref_short_edge=384),  # 480x832 -> 320x544; experimental
     "nano": dict(short_side=160, ref_short_edge=384),  # 480x832 -> 160x288; experimental
@@ -73,9 +74,10 @@ def build_parser():
     p.add_argument("--cfg", type=float, default=1.0, help="CFG scale (turbo LoRAs expect 1.0)")
     p.add_argument("--flow-shift", type=float, default=12.0, help="LightX2V's ref2av 4-step config uses 12")
     p.add_argument("--preset", choices=list(PRESETS), default="normal",
-                   help="Size preset. tiny: canvas short side 320 (480x832 -> 320x544, 832x480 -> 544x320); "
-                        "nano: short side 160 (480x832 -> 160x288). Both use 384-px reference images. "
-                        "Experimental: the model was trained at 768p")
+                   help="Size preset. hd: canvas short side 768, the model's native resolution (480x832 -> 768x1344; "
+                        "needs a big GPU, not a T4). tiny: canvas short side 320 (480x832 -> 320x544, 832x480 -> 544x320); "
+                        "nano: short side 160 (480x832 -> 160x288). tiny and nano use 384-px reference images "
+                        "and are experimental: the model was trained at 768p")
     p.add_argument("--height", type=int, default=480,
                    help="Total downsample is 32x (VAE 16 x patch 2); lower values untested since the LoRA alpha fix")
     p.add_argument("--width", type=int, default=832)
