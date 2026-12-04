@@ -25,6 +25,19 @@ Drive only needs to be mounted to read inputs from it or save outputs to it. The
 
 The first generation downloads about 35 GB of weights into `./models`, which takes a few minutes.
 
+### Downloading the models up front: `download_models.py`
+
+Generation downloads missing weights by itself. To fetch everything beforehand (base model, turbo LoRA and `lora1`) into the same places, run:
+
+```python
+!python download_models.py              # ~35 GB into ./models, plus loras/lora1.safetensors
+!python download_models.py --dry-run    # only list the files
+```
+
+- **Options:** `--pruned` gets the smaller DiT (then generate with `--pruned`). `--turbo-steps 4 8` gets both turbo LoRAs. `--no-turbo` and `--no-lora1` skip those.
+- **Re-running:** files already present are skipped, so it resumes after an interruption.
+- **Token:** a Hugging Face token is optional because the repos are public, but it avoids rate limits. Store it as a Colab secret named `HF_TOKEN` (key icon in the sidebar, with notebook access on) or set the `HF_TOKEN` environment variable. Don't paste it into notebook code.
+
 ## Quick start in Colab: `lora1` + an image from Drive + a prompt
 
 Cell 1, setup: run the [Setup](#setup-colab-once-per-runtime) cell above once per runtime. Skip it if the session is still alive.
