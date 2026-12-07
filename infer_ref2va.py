@@ -1,8 +1,9 @@
 """MiniMax H3 Ref2VA (reference -> video + audio) inference with LoRA, sized for a Colab T4.
 
-Backend: DiffSynth-Studio's MiniMaxH3Pipeline with the NF4 checkpoints from
+Backend: DiffSynth-Studio's MiniMaxH3Pipeline, by default with the NF4 checkpoints from
 DiffSynth-Studio/MiniMax-H3-NF4. Weights stream from disk to the GPU on demand,
 so the 12 GB system RAM / 15 GB VRAM of a free Colab T4 is enough (slowly).
+--precision int8|fp8|bf16 loads larger, more precise weights instead (for bigger servers).
 
 For many images/prompts in one go, use run_batch.py (loads the model once).
 
@@ -17,6 +18,9 @@ python infer_ref2va.py --image ref.png --prompt "..." --lora my_lora.safetensors
 # Portrait output at native 768p (big GPU only)
 python infer_ref2va.py --image ref.png --prompt "..." --gpu-type big --size large --aspect-ratio portrait
 
+# 8-bit weights on a big server (download first: download_models.py --precision int8)
+python infer_ref2va.py --image ref.png --prompt "..." --gpu-type big --precision int8
+
 # No turbo LoRA (full-step sampling -- ~76 s/step on a T4)
 python infer_ref2va.py --image ref.png --prompt "..." --no-turbo --steps 30
 """
@@ -29,15 +33,15 @@ import time
 
 import torch
 
+from download_models import OFFICIAL_REPO, PRECISIONS, PROCESSOR_PATTERN, model_files
 
 TURBO_REPO = "lightx2v/Minimax-h3-Turbo"
 TURBO_FILES = {
     4: "minimax_h3_ref2v_turbo_4step_v1.0_768p_bf16.safetensors",
     8: "minimax_h3_ref2v_turbo_8step_v1.1_768p_bf16.safetensors",
 }
-NF4_REPO = "DiffSynth-Studio/MiniMax-H3-NF4"
 # Options fixed when the models are loaded; everything else can change per generation.
-PIPELINE_OPTIONS = ("gpu_type", "pruned", "offload", "dtype", "attention")
+PIPELINE_OPTIONS = ("gpu_type", "precision", "pruned", "offload", "dtype", "attention")
 
 # GPU types: defaults for the options below. An option given explicitly always wins.
 #   t4:  free Colab T4 (15 GB VRAM, 12 GB RAM); see docs/TECHNICAL_NOTES.md sections 1-2.
@@ -106,9 +110,16 @@ def build_parser():
                         "DiffSynth default 2048 OOMs on a T4)")
     p.add_argument("--ref-video-short-edge", type=int, default=None,
                    help="Reference video short edge (gpu-type t4: 384, big 768; DiffSynth default 768)")
+    p.add_argument("--precision", choices=list(PRECISIONS), default="nf4",
+                   help="Which weights to load (the file table is in download_models.py). nf4: 4-bit, ~34 GB, "
+                        "the only one that fits a T4. int8: 8-bit integer, ~72 GB. fp8: 8-bit float, pruned DiT "
+                        "only, ~98 GB, fast only on Ada/Hopper (L4, L40S, H100). bf16: full precision, ~144 GB. "
+                        "int8 and fp8 need `pip install comfy-kitchen`. Not to be confused with --dtype, the "
+                        "computation dtype")
     p.add_argument("--pruned", action="store_true", help="Use the ~20B AdaLN-pruned DiT (smaller download)")
     p.add_argument("--offload", choices=["disk", "cpu"], default=None,
-                   help="disk: fits 12 GB RAM (gpu-type t4). cpu: faster, needs ~35 GB system RAM (gpu-type big)")
+                   help="disk: fits 12 GB RAM (gpu-type t4). cpu: faster, needs system RAM for all the weights "
+                        "(gpu-type big): ~35 GB with nf4, more with --precision int8/fp8/bf16")
     p.add_argument("--dtype", choices=["bf16", "fp16"], default="bf16",
                    help="T4 has no native bf16 (emulated); fp16 may overflow -> NaN/black output")
     p.add_argument("--attention", default=None,
@@ -141,6 +152,7 @@ def apply_defaults(args):
         raise ValueError("height and width must be given together (or neither: use size/aspect_ratio)")
     if height is None:
         args.height, args.width = dims[aspect]
+    model_files(getattr(args, "precision", "nf4"), getattr(args, "pruned", False))  # fail early on e.g. fp8 without --pruned
     return args
 
 
@@ -150,6 +162,11 @@ def setup_env(args):
     os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
     if args.attention:
         os.environ["DIFFSYNTH_ATTENTION_IMPLEMENTATION"] = args.attention
+    if args.precision in ("int8", "fp8"):
+        try:  # DiffSynth would only say so after starting to load
+            import comfy_kitchen  # noqa: F401
+        except ImportError:
+            raise SystemExit(f"--precision {args.precision} needs comfy-kitchen: pip install comfy-kitchen")
     # Import the writer (needs `av`) up front: fail in seconds, not after a long generation.
     from diffsynth.utils.data.audio_video import write_video_audio  # noqa: F401
 
@@ -229,7 +246,7 @@ def load_models(args):
         )
         vram_limit = 0
     else:
-        # Keep weights in CPU RAM (needs ~35 GB system RAM, e.g. Colab High-RAM).
+        # Keep weights in CPU RAM (needs system RAM for all of them: ~35 GB with nf4, more otherwise).
         vram_config = dict(
             offload_dtype=dtype, offload_device="cpu",
             onload_dtype=dtype, onload_device="cpu",
@@ -238,22 +255,20 @@ def load_models(args):
         )
         vram_limit = torch.cuda.mem_get_info("cuda")[1] / 1024**3 - 5
 
-    dit_file = "minimax-h3-ref2va-pruned-nf4.safetensors" if args.pruned else "minimax-h3-ref2va-nf4.safetensors"
+    files = model_files(args.precision, args.pruned)  # DiT, text encoder, video VAE, audio VAE
+    if args.precision != "nf4" and args.gpu_type == "t4":
+        print(f"Warning: --precision {args.precision} on --gpu-type t4: the weights are much larger than NF4, "
+              "so streaming them from disk will be far slower; meant for bigger servers")
     print(f"GPU: {torch.cuda.get_device_name(0)}, "
-          f"{torch.cuda.mem_get_info()[1] / 1024**3:.1f} GB VRAM, dtype={args.dtype}, offload={args.offload}")
+          f"{torch.cuda.mem_get_info()[1] / 1024**3:.1f} GB VRAM, precision={args.precision}"
+          f"{' (pruned)' if args.pruned else ''}, dtype={args.dtype}, offload={args.offload}")
     t0 = time.time()
     pipe = MiniMaxH3Pipeline.from_pretrained(
         torch_dtype=dtype,
         device="cuda",
-        model_configs=[
-            ModelConfig(model_id=NF4_REPO, origin_file_pattern=dit_file, **vram_config),
-            ModelConfig(model_id=NF4_REPO, origin_file_pattern="minimax-h3-text-encoder-nf4.safetensors", **vram_config),
-            ModelConfig(model_id=NF4_REPO, origin_file_pattern="video_vae_nf4.safetensors", **vram_config),
-            ModelConfig(model_id=NF4_REPO, origin_file_pattern="audio_vae_nf4.safetensors", **vram_config),
-        ],
-        # The Hugging Face repo name. DiffSynth's examples use "MiniMax/MiniMax-H3" and redirect it when
-        # downloading, but not with DIFFSYNTH_SKIP_DOWNLOAD=true, so the files wouldn't be found.
-        processor_config=ModelConfig(model_id="MiniMaxAI/MiniMax-H3", origin_file_pattern="Ref2VA/processor/"),
+        model_configs=[ModelConfig(model_id=repo, origin_file_pattern=pattern, **vram_config)
+                       for repo, pattern in files],
+        processor_config=ModelConfig(model_id=OFFICIAL_REPO, origin_file_pattern=PROCESSOR_PATTERN),
         vram_limit=vram_limit,
     )
     _install_latent_saver(pipe)

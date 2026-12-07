@@ -12,8 +12,8 @@ Job input (JSON), all keys optional except prompt and at least one reference:
   "fit": "crop"     # fit reference images to the output's shape: crop (default), pad or none
 }
 Any other infer_ref2va.py option can be given by its long name with '_' (e.g. "no_turbo": true,
-"steps": 30, "ref_short_edge": 1024). Model-load options (gpu_type, pruned, offload, dtype,
-attention) are set per worker with environment variables instead.
+"steps": 30, "ref_short_edge": 1024). Model-load options (gpu_type, precision, pruned, offload,
+dtype, attention) are set per worker with environment variables instead.
 
 Output: {"video": <URL or base64 mp4>, "preview": <URL or base64 png>, "encoding": "url"|"base64",
          "meta": {...settings and timing...}}
@@ -22,7 +22,8 @@ Environment variables (defaults in brackets):
   VOLUME [/runpod-volume]                      network volume mount point
   DIFFSYNTH_MODEL_BASE_PATH [$VOLUME/models]   where download_models.py put the weights
   LORA_DIR [$VOLUME/loras]                     where LoRA names in "lora" are looked up
-  GPU_TYPE [big], PRUNED [0], OFFLOAD, DTYPE, ATTENTION   model-load options (see infer_ref2va.py)
+  GPU_TYPE [big], PRECISION [nf4], PRUNED [0], OFFLOAD, DTYPE, ATTENTION
+                                               model-load options (see infer_ref2va.py)
   BUCKET_ENDPOINT_URL, BUCKET_ACCESS_KEY_ID, BUCKET_SECRET_ACCESS_KEY, BUCKET_NAME
                                                if set, results are uploaded and returned as URLs
 """
@@ -63,7 +64,8 @@ def worker_args():
     argv = ["--gpu-type", os.environ.get("GPU_TYPE", "big")]
     if os.environ.get("PRUNED", "0").lower() in ("1", "true", "yes"):
         argv.append("--pruned")
-    for env, flag in (("OFFLOAD", "--offload"), ("DTYPE", "--dtype"), ("ATTENTION", "--attention")):
+    for env, flag in (("PRECISION", "--precision"), ("OFFLOAD", "--offload"), ("DTYPE", "--dtype"),
+                      ("ATTENTION", "--attention")):
         if os.environ.get(env):
             argv += [flag, os.environ[env]]
     return ir.apply_defaults(PARSER.parse_args(argv))

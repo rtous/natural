@@ -15,10 +15,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
     && rm -rf /var/lib/apt/lists/*
 
 # DiffSynth-Studio pinned to the commit this repo was tested with (Colab, 2026-12-04).
+# comfy-kitchen loads the int8/fp8 weights (PRECISION=int8|fp8); NF4 doesn't need it.
 ARG DIFFSYNTH_COMMIT=59e064d
 RUN git clone https://github.com/modelscope/DiffSynth-Studio.git /opt/DiffSynth-Studio \
     && git -C /opt/DiffSynth-Studio checkout ${DIFFSYNTH_COMMIT} \
-    && pip install -e /opt/DiffSynth-Studio bitsandbytes av runpod huggingface_hub gdown
+    && pip install -e /opt/DiffSynth-Studio bitsandbytes comfy-kitchen av runpod huggingface_hub gdown
 
 WORKDIR /app
 COPY infer_ref2va.py prep_image.py download_models.py /app/

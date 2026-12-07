@@ -29,7 +29,7 @@ The 35 GB of weights don't go in the image: a huge image makes every cold start 
    pip install huggingface_hub gdown
    python download_models.py --models-dir /workspace/models --lora1-path /workspace/loras/lora1.safetensors --turbo-steps 4 8
    ```
-   `--turbo-steps 4 8` gets both turbo LoRAs (for the 4- and 8-step tiers). Add `--pruned` if you want to use `PRUNED=1` (step 3).
+   `--turbo-steps 4 8` gets both turbo LoRAs (for the 4- and 8-step tiers). Add `--pruned` if you want to use `PRUNED=1`, and `--precision int8|fp8|bf16` for `PRECISION` (step 3). The other precisions are much larger: make the volume at least 90 GB for int8 and 160 GB for bf16 (see [Model precision](../README.md#model-precision---precision)).
 4. Put any other LoRAs in `/workspace/loras/`. Then stop the pod; the volume keeps the files.
 
 ## 2. Build and push the image
@@ -64,6 +64,7 @@ Environment variables (all optional):
 | variable | default | meaning |
 |---|---|---|
 | `GPU_TYPE` | `big` | GPU type (`big` or `t4`), see the main README |
+| `PRECISION` | `nf4` | `nf4`, `int8`, `fp8` (needs `PRUNED=1`) or `bf16`; the weights must be on the volume. With `OFFLOAD=cpu` (the `big` default) system RAM must hold all of them: ~35 GB nf4, ~75 GB int8, ~100 GB fp8, ~145 GB bf16 |
 | `PRUNED` | `0` | `1` uses the pruned DiT (it must be on the volume) |
 | `OFFLOAD`, `DTYPE`, `ATTENTION` | from the GPU type | override `--offload`, `--dtype`, `--attention` |
 | `LORA_DIR` | `/runpod-volume/loras` | where LoRA names in a request are looked up |
@@ -122,7 +123,7 @@ else:
 | `turbo_steps`, `no_turbo`, `steps` | `"no_turbo": true, "steps": 50` | the quality tiers: turbo 4 (default), `"turbo_steps": 8`, or no turbo with a free step count (50 optimum, 30 cheaper); see [Quality tiers](../README.md#quality-tiers-sampling-steps). `turbo_steps: 8` needs the 8-step file on the volume (`download_models.py --turbo-steps 4 8`) |
 | anything else | `"frames": 56`, `"seed": 7`, `"no_turbo": true, "steps": 30` | any `infer_ref2va.py` option, by its long name with `_` |
 
-Model-load options (`gpu_type`, `pruned`, `offload`, `dtype`, `attention`) are per worker (environment variables), not per request.
+Model-load options (`gpu_type`, `precision`, `pruned`, `offload`, `dtype`, `attention`) are per worker (environment variables), not per request.
 
 Reference images are fitted to the output's shape automatically (`fit`, same code as `prep_image.py`, keeping their resolution), so send photos as they are and pick the `aspect_ratio` that matches them. A reference video's frames are always center-cropped to the output's shape. `height` and `width` (both together) set exact dimensions instead of `size` and `aspect_ratio`.
 
