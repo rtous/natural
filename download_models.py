@@ -138,7 +138,7 @@ def main():
                         "nf4 ~34 GB, int8 ~72 GB, fp8 ~98 GB (pruned only), bf16 ~144 GB")
     p.add_argument("--pruned", action="store_true", help="Download the pruned DiT (use with --pruned when generating)")
     p.add_argument("--turbo-steps", type=int, nargs="+", choices=[4, 8], default=[4],
-                   help="Which turbo LoRAs to fetch (default 4)")
+                   help="Which turbo LoRAs to fetch (default 4): 4 for --quality turbo4, 8 for turbo8")
     p.add_argument("--no-turbo", action="store_true", help="Skip the turbo LoRA")
     p.add_argument("--no-lora1", action="store_true", help="Skip lora1")
     p.add_argument("--lora1-path", default="loras/lora1.safetensors")

@@ -1,6 +1,8 @@
 # Size, aspect-ratio and reference tests (Colab T4, 2026-12-07)
 
-These tests check every output shape (`--aspect-ratio landscape|portrait|square`) at the tiny, small and medium sizes. They also cover reference images of different shapes and sizes, and two references in one job. Large (768p) needs a big GPU and wasn't tested.
+These tests check every output shape (`--aspect-ratio landscape|portrait|square`) at the tiny, small and medium sizes.
+
+> **The `tiny` size (160p) was removed after these tests** because of findings 1, 2 and 5. Its results are kept here as the reason. The jobs files now give those jobs explicit `height`/`width`, so they can still be rerun. They also cover reference images of different shapes and sizes, and two references in one job. Large (768p) needs a big GPU and wasn't tested.
 
 - **Setup:** repo at commit `56a84eb`, Colab T4, `--gpu-type t4` (disk offload), turbo 4 steps, 22 frames, seed 42, no extra LoRA.
 - **Jobs files:** [`jobs/tests/part1_fixedref.yaml`](../jobs/tests/part1_fixedref.yaml) and [`jobs/tests/part2_refs.yaml`](../jobs/tests/part2_refs.yaml), run with `run_batch.py`. The reference images live on Drive in `natural_work/tests/inputs/`. To rerun, change the paths.
@@ -29,7 +31,7 @@ These tests check every output shape (`--aspect-ratio landscape|portrait|square`
 
 ## Findings
 
-1. **Tiny square (160×160) is broken** with any reference: the frames fill with blocks and colour patches. The same dog reference works at every other size and shape, so the problem is the size, not the reference. Avoid `--size tiny --aspect-ratio square`.
+1. **Tiny square (160×160) is broken** with any reference: the frames fill with blocks and colour patches. The same dog reference works at every other size and shape, so the problem is the size, not the reference. This is why `tiny` was removed.
 2. **Tiny portrait shows faint vertical seams** in 3 out of 3 runs. Tiny landscape had none.
 3. **Small and medium are clean in all 3 shapes** (landscape, portrait, square). Every size and shape combination from tiny to medium has now been tested.
 4. **The reference's shape and file size barely matter.** A very tall 3840×5723 image, a 500-px image and a panorama all work. Two references combine well in one video.

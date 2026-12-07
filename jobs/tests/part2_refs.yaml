@@ -6,8 +6,9 @@ defaults:
   seed: 42
 jobs:
   - name: p2_A_tall_to_tiny_portrait
-    size: tiny
-    aspect_ratio: portrait
+    height: 288   # was size: tiny (removed)
+    width: 160
+    ref_short_edge: 384
     image: /content/drive/MyDrive/natural_work/tests/inputs/A_monalisa_tall.jpg
     prompt: "The woman in image 1 slowly smiles and turns her head slightly toward the camera, soft ambient room sound."
   - name: p2_A_tall_to_small_landscape
@@ -16,13 +17,15 @@ jobs:
     image: /content/drive/MyDrive/natural_work/tests/inputs/A_monalisa_tall.jpg
     prompt: "The woman in image 1 slowly smiles and turns her head slightly toward the camera, soft ambient room sound."
   - name: p2_B_smallwide_to_tiny_portrait
-    size: tiny
-    aspect_ratio: portrait
+    height: 288   # was size: tiny (removed)
+    width: 160
+    ref_short_edge: 384
     image: /content/drive/MyDrive/natural_work/tests/inputs/B_labrador_small_wide.jpg
     prompt: "The dog in image 1 wags its tail and barks happily on the grass."
   - name: p2_C_panorama_to_tiny_square
-    size: tiny
-    aspect_ratio: square
+    height: 160   # was size: tiny (removed)
+    width: 160
+    ref_short_edge: 384
     image: /content/drive/MyDrive/natural_work/tests/inputs/C_manhattan_panorama.jpg
     prompt: "The city skyline in image 1 seen from the water as clouds drift by and boats pass, sound of waves and distant horns."
   - name: p2_AB_two_refs_to_medium_landscape

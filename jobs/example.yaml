@@ -6,7 +6,7 @@ name: example
 defaults:              # applied to every job; any infer_ref2va.py option works here
   frames: 22           # 22 = minimum (~0.9 s); 56 = ~2.3 s. T4: ~116 s/step at 22 frames
   lora: [loras/lora1.safetensors:1.0]   # path[:strength]; [] = no extra LoRA
-  # turbo (lightx2v 4-step LoRA) is on by default; set `no_turbo: true` + `steps: 30` for full sampling
+  # quality: turbo4 (default, lightx2v 4-step LoRA), turbo8, or full (no turbo, 30 steps; add steps: 50 for more)
 
 jobs:
   - name: rocket

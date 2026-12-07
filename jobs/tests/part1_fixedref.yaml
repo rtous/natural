@@ -6,9 +6,9 @@ defaults:
   image: /content/drive/MyDrive/natural_work/tests/inputs/B_labrador_small_wide.jpg
   prompt: "The dog in image 1 wags its tail and barks happily on the grass."
 jobs:
-  - {name: p1f_tiny_landscape,  size: tiny,   aspect_ratio: landscape}
-  - {name: p1f_tiny_portrait,   size: tiny,   aspect_ratio: portrait}
-  - {name: p1f_tiny_square,     size: tiny,   aspect_ratio: square}
+  - {name: p1f_tiny_landscape,  height: 160, width: 288, ref_short_edge: 384}  # was size: tiny (removed)
+  - {name: p1f_tiny_portrait,   height: 288, width: 160, ref_short_edge: 384}  # was size: tiny (removed)
+  - {name: p1f_tiny_square,     height: 160, width: 160, ref_short_edge: 384}  # was size: tiny (removed)
   - {name: p1f_small_portrait,  size: small,  aspect_ratio: portrait}
   - {name: p1f_medium_square,   size: medium, aspect_ratio: square}
   # added 2026-12-07 to complete the size x aspect-ratio table

@@ -21,8 +21,8 @@ python infer_ref2va.py --image ref.png --prompt "..." --gpu-type big --size larg
 # 8-bit weights on a big server (download first: download_models.py --precision int8)
 python infer_ref2va.py --image ref.png --prompt "..." --gpu-type big --precision int8
 
-# No turbo LoRA (full-step sampling -- ~76 s/step on a T4)
-python infer_ref2va.py --image ref.png --prompt "..." --no-turbo --steps 30
+# Full sampling without the turbo LoRA (30 steps -- ~76 s/step on a T4); --steps 50 for more
+python infer_ref2va.py --image ref.png --prompt "..." --quality full
 """
 
 import argparse
@@ -40,6 +40,13 @@ TURBO_FILES = {
     4: "minimax_h3_ref2v_turbo_4step_v1.0_768p_bf16.safetensors",
     8: "minimax_h3_ref2v_turbo_8step_v1.1_768p_bf16.safetensors",
 }
+# --quality: the turbo LoRA file and step count. turbo4/turbo8 always run 4/8 steps (the turbo LoRA
+# files are distilled for exactly that); full runs without turbo, 30 steps unless --steps is given.
+QUALITIES = {
+    "turbo4": dict(no_turbo=False, turbo_steps=4, steps=4),
+    "turbo8": dict(no_turbo=False, turbo_steps=8, steps=8),
+    "full": dict(no_turbo=True, turbo_steps=None, steps=30),
+}
 # Options fixed when the models are loaded; everything else can change per generation.
 PIPELINE_OPTIONS = ("gpu_type", "precision", "pruned", "offload", "dtype", "attention")
 
@@ -54,9 +61,9 @@ GPU_TYPES = {
 # picks (height, width) from this table. All values are multiples of 32, the model's total
 # downsample (VAE 16 x DiT patch 2). Other keys are defaults that win over the GPU type's;
 # explicit options still win over both. --height/--width, given together, override the table.
-# Every aspect ratio of a size shares the same short side (768, 480, 320, 160 px).
-# Tested on a T4 (docs/TESTS.md): small and medium are clean in all 3 shapes;
-# tiny square (160x160) is broken (blocky patches) and tiny portrait shows faint seams.
+# Every aspect ratio of a size shares the same short side (768, 480, 320 px).
+# Tested on a T4 (docs/TESTS.md): small and medium are clean in all 3 shapes. A 160p "tiny" size was
+# removed after those tests: its square came out blocky, its portrait had seams, and it saved little time.
 ASPECT_RATIOS = ("landscape", "portrait", "square")
 SIZES = {
     # 768p, the model's and turbo LoRA's native resolution; needs a big GPU, not a T4
@@ -65,7 +72,6 @@ SIZES = {
     "medium": dict(dims={"landscape": (480, 832), "portrait": (832, 480), "square": (480, 480)}),
     # experimental: below what the model was trained on, fidelity to the reference drops
     "small": dict(dims={"landscape": (320, 544), "portrait": (544, 320), "square": (320, 320)}, ref_short_edge=384),
-    "tiny": dict(dims={"landscape": (160, 288), "portrait": (288, 160), "square": (160, 160)}, ref_short_edge=384),
 }
 
 
@@ -80,21 +86,28 @@ def build_parser():
     p.add_argument("--audio", help="Reference audio / voice")
     p.add_argument("--lora", action="append", default=[],
                    help="Extra LoRA: local.safetensors[:strength] or repo_id:file.safetensors[:strength] (repeatable)")
-    p.add_argument("--no-turbo", action="store_true", help="Don't load the lightx2v Ref2VA turbo LoRA")
-    p.add_argument("--turbo-steps", type=int, choices=[4, 8], default=4)
+    p.add_argument("--quality", choices=list(QUALITIES), default="turbo4",
+                   help="turbo4: lightx2v turbo LoRA, 4 steps (fastest). turbo8: 8-step turbo LoRA, ~2x slower "
+                        "(download it with download_models.py --turbo-steps 4 8). full: no turbo LoRA, 30 steps "
+                        "(--steps sets another count, e.g. 50), ~7x slower than turbo4")
+    # Older spellings of --quality, kept so existing jobs files and requests still work:
+    # --no-turbo = --quality full, --turbo-steps 8 = --quality turbo8. Not shown in --help.
+    p.add_argument("--no-turbo", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--turbo-steps", type=int, choices=[4, 8], default=None, help=argparse.SUPPRESS)
     p.add_argument("--turbo-strength", type=float, default=1.0)
     p.add_argument("--no-lora-alpha", action="store_true",
                    help="Ignore alpha in LoRA metadata (DiffSynth's behaviour; 16x too strong for lightx2v turbo)")
-    p.add_argument("--steps", type=int, default=None, help="Sampling steps (default: turbo steps, or 30)")
+    p.add_argument("--steps", type=int, default=None,
+                   help="Sampling steps with --quality full (default 30; 50 is DiffSynth's default). "
+                        "The turbo qualities fix it at 4 or 8")
     p.add_argument("--cfg", type=float, default=1.0, help="CFG scale (turbo LoRAs expect 1.0)")
     p.add_argument("--flow-shift", type=float, default=12.0, help="LightX2V's ref2av 4-step config uses 12")
     p.add_argument("--size", choices=list(SIZES), default="medium",
                    help="Output size. large: 768p, the model's native resolution (1344x768 landscape; needs a big "
-                        "GPU, not a T4). medium: 480p (832x480). small: 320p (544x320) and tiny: 160p (288x160) "
-                        "use 384-px reference images and are experimental: the model was trained at 768p")
+                        "GPU, not a T4). medium: 480p (832x480). small: 320p (544x320) uses 384-px reference images and is "
+                        "experimental: the model was trained at 768p")
     p.add_argument("--aspect-ratio", choices=ASPECT_RATIOS, default="landscape",
-                   help="Shape of the output video: landscape (~16:9), portrait (~9:16) or square. "
-                        "Avoid square with --size tiny (160x160 comes out blocky); see docs/TESTS.md")
+                   help="Shape of the output video: landscape (~16:9), portrait (~9:16) or square; see docs/TESTS.md")
     p.add_argument("--height", type=int, default=None,
                    help="Explicit height; with --width, overrides --size/--aspect-ratio. "
                         "Total downsample is 32x (VAE 16 x patch 2), so use multiples of 32")
@@ -152,8 +165,27 @@ def apply_defaults(args):
         raise ValueError("height and width must be given together (or neither: use size/aspect_ratio)")
     if height is None:
         args.height, args.width = dims[aspect]
+    _apply_quality(args)
     model_files(getattr(args, "precision", "nf4"), getattr(args, "pruned", False))  # fail early on e.g. fp8 without --pruned
     return args
+
+
+def _apply_quality(args):
+    """Set no_turbo / turbo_steps / steps from --quality (or its older spellings)."""
+    quality = getattr(args, "quality", "turbo4")
+    if getattr(args, "no_turbo", False):
+        quality = "full"
+    elif getattr(args, "turbo_steps", None) in (4, 8):
+        quality = f"turbo{args.turbo_steps}"
+    if quality not in QUALITIES:
+        raise ValueError(f"quality must be one of {list(QUALITIES)}, got {quality!r}")
+    q = QUALITIES[quality]
+    steps = getattr(args, "steps", None)
+    if not q["no_turbo"] and steps not in (None, q["steps"]):
+        raise ValueError(f"steps={steps} with quality {quality}: the turbo LoRA always runs {q['steps']} steps. "
+                         "For another step count use quality full")
+    args.quality, args.no_turbo, args.turbo_steps = quality, q["no_turbo"], q["turbo_steps"]
+    args.steps = steps or q["steps"]
 
 
 def setup_env(args):
@@ -425,7 +457,7 @@ def generate(pipe, args):
     os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
     apply_loras(pipe, args)
 
-    steps = args.steps or (args.turbo_steps if not args.no_turbo else 30)
+    steps = args.steps  # set by apply_defaults from --quality
     num_frames = align_frame_count(args.frames)
     base = os.path.splitext(args.output)[0]
     pipe._latents_path = base + ".latents.pt"

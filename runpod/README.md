@@ -29,7 +29,7 @@ The 35 GB of weights don't go in the image: a huge image makes every cold start 
    pip install huggingface_hub gdown
    python download_models.py --models-dir /workspace/models --lora1-path /workspace/loras/lora1.safetensors --turbo-steps 4 8
    ```
-   `--turbo-steps 4 8` gets both turbo LoRAs (for the 4- and 8-step tiers). Add `--pruned` if you want to use `PRUNED=1`, and `--precision int8|fp8|bf16` for `PRECISION` (step 3). The other precisions are much larger: make the volume at least 90 GB for int8 and 160 GB for bf16 (see [Model precision](../README.md#model-precision---precision)).
+   `--turbo-steps 4 8` gets both turbo LoRAs (for `quality` `turbo4` and `turbo8`). Add `--pruned` if you want to use `PRUNED=1`, and `--precision int8|fp8|bf16` for `PRECISION` (step 3). The other precisions are much larger: make the volume at least 90 GB for int8 and 160 GB for bf16 (see [Model precision](../README.md#model-precision---precision)).
 4. Put any other LoRAs in `/workspace/loras/`. Then stop the pod; the volume keeps the files.
 
 ## 2. Build and push the image
@@ -117,11 +117,11 @@ else:
 | `images` | `["https://…/ref.jpg"]` | URL, `data:image/…;base64,…` or plain base64; numbered "image 1", "image 2", … in order |
 | `video`, `audio` | `"https://…/clip.mp4"` | optional references, same forms |
 | `lora` | `["lora1.safetensors:0.8"]` | file names in `LORA_DIR`, with optional strength; `repo_id:file` only works if that file is already on the volume |
-| `size` | `"large"` | `large` (768p, native), `medium` (480p, default), `small` (320p), `tiny` (160p); see the main README |
+| `size` | `"large"` | `large` (768p, native), `medium` (480p, default), `small` (320p); see the main README |
 | `aspect_ratio` | `"portrait"` | `landscape` (default, ~16:9), `portrait` (~9:16) or `square` |
 | `fit` | `"pad"` | how reference images are fitted to the output's shape: `crop` (default, center crop), `pad` (whole image, blurred borders) or `none` (as sent) |
-| `turbo_steps`, `no_turbo`, `steps` | `"no_turbo": true, "steps": 50` | the quality tiers: turbo 4 (default), `"turbo_steps": 8`, or no turbo with a free step count (50 optimum, 30 cheaper); see [Quality tiers](../README.md#quality-tiers-sampling-steps). `turbo_steps: 8` needs the 8-step file on the volume (`download_models.py --turbo-steps 4 8`) |
-| anything else | `"frames": 56`, `"seed": 7`, `"no_turbo": true, "steps": 30` | any `infer_ref2va.py` option, by its long name with `_` |
+| `quality`, `steps` | `"quality": "full", "steps": 50` | `turbo4` (default), `turbo8`, or `full` (no turbo, 30 steps unless `steps` is given; 50 is the optimum); see [Quality](../README.md#quality---quality). `turbo8` needs the 8-step file on the volume (`download_models.py --turbo-steps 4 8`) |
+| anything else | `"frames": 56`, `"seed": 7`, `"quality": "turbo8"` | any `infer_ref2va.py` option, by its long name with `_` |
 
 Model-load options (`gpu_type`, `precision`, `pruned`, `offload`, `dtype`, `attention`) are per worker (environment variables), not per request.
 
@@ -155,5 +155,5 @@ This runs one job through the same code path as on RunPod and prints the output 
 
 ## Status
 
-- **Tested (Colab T4):** `handler.py` end to end through the RunPod SDK's local test mode (URL reference image, `lora1` from `LORA_DIR`, `size: tiny` (then called `preset: nano`), base64 output).
+- **Tested (Colab T4):** `handler.py` end to end through the RunPod SDK's local test mode (URL reference image, `lora1` from `LORA_DIR`, a 160p size (then called `preset: nano`, since removed), base64 output).
 - **Not tested yet:** building the Docker image, running on RunPod, network-volume paths, bucket uploads, `GPU_TYPE=big` on a large GPU.

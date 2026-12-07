@@ -157,8 +157,8 @@ def main():
         ir.apply_defaults(args)  # job keys (e.g. ref_short_edge) override the GPU type
         done = os.path.exists(args.output) and not cli.force
         plan.append((name, args, done))
-        steps = args.steps or (args.turbo_steps if not args.no_turbo else 30)
-        print(f"{'[done] ' if done else '       '}{name}: frames={ir.align_frame_count(args.frames)} steps={steps} "
+        print(f"{'[done] ' if done else '       '}{name}: frames={ir.align_frame_count(args.frames)} "
+              f"quality={args.quality} steps={args.steps} "
               f"loras={args.lora}{'' if args.no_turbo else ' +turbo'} images={args.image} prompt={args.prompt!r:.80}")
     todo = [p for p in plan if not p[2]]
     print(f"\n{len(todo)} to run, {len(plan) - len(todo)} already done -> {outdir}/")

@@ -36,7 +36,7 @@ Generation downloads missing weights by itself. To fetch everything beforehand (
 !python download_models.py --dry-run    # only list the files
 ```
 
-- **Options:** `--pruned` gets the smaller DiT (then generate with `--pruned`). `--precision int8|fp8|bf16` gets other weights, see [Model precision](#model-precision---precision). `--turbo-steps 4 8` gets both turbo LoRAs. `--no-turbo` and `--no-lora1` skip those.
+- **Options:** `--pruned` gets the smaller DiT (then generate with `--pruned`). `--precision int8|fp8|bf16` gets other weights, see [Model precision](#model-precision---precision). `--turbo-steps 4 8` gets both turbo LoRAs (8 is for `--quality turbo8`). `--no-turbo` and `--no-lora1` skip those.
 - **Re-running:** files already present are skipped, so it resumes after an interruption.
 - **Token:** a Hugging Face token is optional because the repos are public, but it avoids rate limits. Store it as a Colab secret named `HF_TOKEN` (key icon in the sidebar, with notebook access on) or set the `HF_TOKEN` environment variable. Don't paste it into notebook code.
 
@@ -94,7 +94,7 @@ from IPython.display import Video
 Video(OUT, embed=True)
 ```
 
-- **Speed:** the 4-step turbo LoRA is on by default, ≈11 min per clip on a T4. For full-quality sampling add `--no-turbo --steps 30`, ≈40 min on a T4.
+- **Speed:** the 4-step turbo LoRA is on by default, ≈11 min per clip on a T4. For full sampling without turbo add `--quality full`, ≈40 min on a T4. See [Quality](#quality---quality).
 - **LoRA strength:** the number after the path, e.g. `loras/lora1.safetensors:0.8`.
 - **Clip length:** `--frames` takes 22 (minimum, ≈0.9 s), 39, 56 (≈2.3 s), … Longer clips are slower.
 - **Output files:** writing to Drive means the result survives a Colab crash. A `.png` (3 frames) and a `.json` (settings and timing) are saved next to the mp4.
@@ -196,9 +196,10 @@ Video("outputs/example/rocket.mp4", embed=True)
 |---|---|---|
 | `--image / --video / --audio` | none | references; `--image` can be repeated, and the prompt calls them "image 1", "image 2", … |
 | `--lora SPEC[:strength]` | none | local `.safetensors` or `repo_id:file.safetensors`; can be repeated |
-| `--no-turbo`, `--turbo-steps 4\|8`, `--turbo-strength` | turbo, 4 steps, 1.0 | without turbo the default is 30 steps; see [Quality tiers](#quality-tiers-sampling-steps) |
-| `--steps`, `--cfg`, `--flow-shift` | auto, 1.0, 12.0 | the values follow LightX2V's Ref2VA 4-step config |
-| `--size large\|medium\|small\|tiny` | medium | output size: 768p (native; big GPU only), 480p, 320p, 160p; see [Output size](#output-size---size-and---aspect-ratio) |
+| `--quality turbo4\|turbo8\|full` | turbo4 | turbo LoRA with 4 or 8 steps, or no turbo (30 steps); see [Quality](#quality---quality) |
+| `--steps` | 30 | only with `--quality full` |
+| `--turbo-strength`, `--cfg`, `--flow-shift` | 1.0, 1.0, 12.0 | the values follow LightX2V's Ref2VA 4-step config |
+| `--size large\|medium\|small` | medium | output size: 768p (native; big GPU only), 480p, 320p; see [Output size](#output-size---size-and---aspect-ratio) |
 | `--aspect-ratio landscape\|portrait\|square` | landscape | output shape |
 | `--height/--width` | from `--size` and `--aspect-ratio` | exact dimensions instead, both together; the model downsamples 32×, so use multiples of 32 |
 | `--frames` | 22 | snaps up to 17k+5 (5, 22, 39, 56, …) at 24 fps |
@@ -238,21 +239,22 @@ The defaults (`--gpu-type t4`) include several compromises made to fit a free Co
 - **Overrides:** an option given explicitly always wins, e.g. `--gpu-type big --ref-short-edge 2048`. In `run_batch.py`, `--gpu-type` goes on the command line, and jobs can still set `ref_short_edge` etc.
 - **Untested:** the `big` settings (`--offload cpu` in particular) haven't been run yet; test one short clip first. `--offload cpu` leaves 5 GB of VRAM headroom for activations.
 
-## Quality tiers: sampling steps
+## Quality: `--quality`
 
-Each sampling step runs the whole model once over the video, so the step count is the main cost lever: more steps means slower, usually better. Four tiers make sense:
+Each sampling step runs the whole model once over the video, so the step count is the main cost lever: more steps means slower, usually better. `--quality` picks one of three settings:
 
-| tier | options (CLI) | request (RunPod) | steps | sampling time vs 4-step |
+| `--quality` | CLI | request (RunPod) / jobs file | steps | sampling time vs turbo4 |
 |---|---|---|---|---|
-| Turbo 4 | default | default | 4 | 1× |
-| Turbo 8 | `--turbo-steps 8` | `"turbo_steps": 8` | 8 | ~2× |
-| Full 30 | `--no-turbo --steps 30` | `"no_turbo": true, "steps": 30` | 30 | ~7× |
-| Full 50 | `--no-turbo --steps 50` | `"no_turbo": true, "steps": 50` | 50 | ~12× |
+| `turbo4` (default) | default | default | 4 | 1× |
+| `turbo8` | `--quality turbo8` | `"quality": "turbo8"` | 8 | ~2× |
+| `full` | `--quality full` | `"quality": "full"` | 30 | ~7× |
+| `full`, 50 steps | `--quality full --steps 50` | `"quality": "full", "steps": 50` | 50 | ~12× |
 
-- **4 and 8 are fixed by the turbo LoRA files.** The [lightx2v turbo LoRAs](https://huggingface.co/lightx2v/Minimax-h3-Turbo) are distilled to finish a video in exactly 4 steps (`…_4step_v1.0…`) or 8 steps (`…_8step_v1.1…`); there are no others. `--turbo-steps` picks the file, and the step count follows from it. Any other count with turbo on is outside what the LoRA was trained for, so don't combine turbo with `--steps`. The 8-step file is not downloaded by default: `download_models.py --turbo-steps 4 8`.
-- **Without turbo the step count is free.** The base model accepts any number of steps; quality rises gradually and levels off. **50 is the optimum**: DiffSynth-Studio's default and what all its Ref2VA examples use (MiniMax's own docs don't state a number). **30 is a cheaper choice** with slightly less quality, often hard to tell from 50. These are reference points, not hard values: `--steps 40` or `--steps 25` work just as well. Below ~20 quality drops quickly, and very few steps without turbo (e.g. 4) give blurry, broken video.
+- **turbo4 and turbo8 have a fixed step count.** The [lightx2v turbo LoRAs](https://huggingface.co/lightx2v/Minimax-h3-Turbo) are distilled to finish a video in exactly 4 steps (`…_4step_v1.0…`) or 8 steps (`…_8step_v1.1…`); there are no others. `--quality` picks the file, and `--steps` with a turbo quality is an error. The 8-step file is not downloaded by default: `download_models.py --turbo-steps 4 8`.
+- **`full` runs without the turbo LoRA, and its step count is free.** The default is 30, a cheaper choice with slightly less quality than 50 and often hard to tell from it. **50 is the optimum**: DiffSynth-Studio's default and what all its Ref2VA examples use (MiniMax's own docs don't state a number). Other values such as `--steps 40` or `--steps 25` work just as well. Below ~20 quality drops quickly, and very few steps without turbo (e.g. 4) give blurry, broken video.
+- **Older spellings still work:** `--no-turbo` means `--quality full`, and `--turbo-steps 8` means `--quality turbo8`. The same goes for `no_turbo` / `turbo_steps` in jobs files and RunPod requests.
 - The released weights are CFG-distilled, so `--cfg 1.0` (the default) is right for every tier: one model pass per step.
-- **Not yet compared:** only Turbo 4 has been tested with `lora1` and judged visually. Before offering the tiers, compare them with the same image and seed (is 8 better than 4? is 50 visibly better than 30?) and check `lora1` at each. Real costs include fixed per-job time (text encoder, reference encoding, video decode), so measure `meta.worker_seconds` on the target GPU instead of scaling by step count.
+- **Not yet compared:** only Turbo 4 has been tested with `lora1` and judged visually. Before offering these settings, compare them with the same image and seed (is 8 better than 4? is 50 visibly better than 30?) and check `lora1` at each. Real costs include fixed per-job time (text encoder, reference encoding, video decode), so measure `meta.worker_seconds` on the target GPU instead of scaling by step count.
 
 ## Output size: `--size` and `--aspect-ratio`
 
@@ -263,7 +265,6 @@ The output dimensions come from two options. `--size` sets the resolution and `-
 | `large` (768p) | 1344×768 | 768×1344 | 768×768 | the model's and the turbo LoRA's native resolution; 2.6× the pixels of medium, big GPU only (`--gpu-type big`); not tested yet |
 | `medium` (480p, default) | 832×480 | 480×832 | 480×480 | what all of DiffSynth's Ref2VA examples use; all 3 shapes tested, clean |
 | `small` (320p) | 544×320 | 320×544 | 320×320 | experimental, reference images at 384 px; all 3 shapes tested, clean |
-| `tiny` (160p) | 288×160 | 160×288 | 160×160 | experimental, reference images at 384 px; **square is broken** (blocky patches), portrait shows faint seams |
 
 Every shape of a size has the same short side, so a square has about 57% of the pixels of landscape or portrait (cheaper, less detail). All values are multiples of 32 (the model's total downsample). Landscape and portrait are close to 16:9 and 9:16 (832×480 is 1.73:1, 1344×768 is 1.75:1, true 16:9 is 1.78:1); crop afterwards if you need exact 16:9.
 
@@ -275,10 +276,11 @@ Every shape of a size has the same short side, so a square has about 57% of the 
 ```
 
 - **Combining:** `--size` and `--aspect-ratio` are independent of `--gpu-type`. Explicit options win over all of them, e.g. `--size small --ref-short-edge 512`. In `run_batch.py`, set `size: small` / `aspect_ratio: portrait` per job; in the RunPod API, `"size"` / `"aspect_ratio"`.
-- **Speed:** on a T4, one 22-frame landscape clip took 743 s medium, 482 s small (−35%) and 391 s tiny (−47%). On a big GPU with the model resident (`--gpu-type big`), compute grows with the pixel count, so the gain should be larger; the text encoder, reference encoding and video decode are fixed costs it doesn't shrink.
-- **Tests by shape:** [`docs/TESTS.md`](docs/TESTS.md) has the results of all 3 shapes at tiny, small and medium, with previews. It also covers references of different shapes and sizes. In short, small and medium are clean in all 3 shapes, but **tiny square (160×160) is broken** with any reference, and tiny portrait shows faint vertical seams.
-- **Quality:** small is coherent but drifted from the reference in the one test so far (the robot's blue chest turned silver in some frames; small text garbled). tiny keeps the colours but mangles shapes and barely moves. The model and the turbo LoRA were trained at 768p. For small final videos where fidelity matters, generating at medium and downscaling afterwards is safer. Details in [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) §5.
-- **Not covered by the GPU type:** the weights are still the 4-bit NF4 ones; resolution (medium by default; the model was trained at 768p) and the turbo LoRA (`--no-turbo --steps 30` for full sampling) are separate choices. See [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) §8.
+- **Speed:** on a T4, one 22-frame landscape clip took 743 s medium and 482 s small (−35%). On a big GPU with the model resident (`--gpu-type big`), compute grows with the pixel count, so the gain should be larger; the text encoder, reference encoding and video decode are fixed costs it doesn't shrink.
+- **Tests by shape:** [`docs/TESTS.md`](docs/TESTS.md) has the results of all 3 shapes at small and medium, with previews: all clean. It also covers references of different shapes and sizes.
+- **No 160p size:** a `tiny` (160p) size existed until 2026-12-07. It was removed because its square output came out blocky, its portrait had seams, and on a T4 it was only ~10–20% faster than small. For a very small video, generate at small and shrink it afterwards. `--height`/`--width` still allow any size.
+- **Quality:** small is coherent but drifted from the reference in the one test so far (the robot's blue chest turned silver in some frames; small text garbled). The model and the turbo LoRA were trained at 768p. For small final videos where fidelity matters, generating at medium and downscaling afterwards is safer. Details in [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) §5.
+- **Not covered by the GPU type:** the weights are still the 4-bit NF4 ones; resolution (medium by default; the model was trained at 768p) and the turbo LoRA (`--quality full` for full sampling) are separate choices. See [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) §8.
 
 ## Model precision: `--precision`
 

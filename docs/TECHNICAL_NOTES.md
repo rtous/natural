@@ -69,7 +69,7 @@ LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is 
 - 480×832 is used; the model and the turbo LoRA were trained at 768p.
 - The total spatial downsample is 32× (VAE 16 × DiT patch 2), so 480×832 is a 15×26 token grid.
 - 320×576 was tried *before* the LoRA alpha fix and gave mush, but that was caused by the alpha bug.
-- **Small-size test (after the fix), 2026-12-04.** The presets were renamed afterwards: `normal`→`--size medium`, `tiny`→`small`, `nano`→`tiny`, `hd`→`large`. The table keeps the names used at the time.
+- **Small-size test (after the fix), 2026-12-04.** The presets were renamed afterwards: `normal`→`--size medium`, `tiny`→`small`, `nano`→`tiny` (later removed), `hd`→`large`. The table keeps the names used at the time.
 - **`--preset tiny` test:** robot reference (`example_image_prep.png`), prompt "robot moves", seed 42, turbo + `lora1`, 22 frames, T4.
 
   | canvas | refs | time | result |
@@ -81,7 +81,7 @@ LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is 
   Per sampling step: ~123 s (normal), ~91 s (tiny), ~75 s (nano). On a T4 most of a step is the fixed cost of streaming the DiT from disk, so going below nano would save little there.
 
   Conclusion: small canvases work technically, but fidelity to the reference drops, sharply at nano. One seed only; not yet tested whether `--ref-short-edge 512` with the tiny canvas recovers fidelity.
-- **Aspect-ratio tests, 2026-12-07** (details in [`TESTS.md`](TESTS.md)): with the current size names, small and medium are clean in all 3 shapes (landscape, portrait and square). At tiny, square (160×160) is broken with any reference, and portrait shows faint vertical seams.
+- **Aspect-ratio tests, 2026-12-07** (details in [`TESTS.md`](TESTS.md)): with the current size names, small and medium are clean in all 3 shapes (landscape, portrait and square). At tiny, square (160×160) was broken with any reference, and portrait showed faint vertical seams, so the tiny size was removed.
 - **Speed on big GPUs:** with `--offload cpu`, DiffSynth moves each layer to the GPU on first use and keeps it there while VRAM use is under `vram_limit` (GPU size − 5 GB; `diffsynth/core/vram/layers.py`, `AutoWrappedModule.forward`). On a 48 GB+ GPU the whole NF4 model therefore ends up resident, so no separate "everything on the GPU" option is needed.
 
 ## 6. Not losing work on Colab
@@ -104,7 +104,7 @@ LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is 
 
 **Verified (run 9, via `run_batch.py jobs/example.yaml --only rocket`):** `lora1` + turbo, rocket image, 22 frames gives a coherent lift-off (flame, smoke, a loud roar in the audio) in 643 s. That shows `lora1` loads and doesn't break generation. It does *not* show what `lora1` changes: that needs the same job without `lora1` (see the `coffee_sweep` example) and a prompt that uses its intended trigger or content.
 
-**Stacking with the turbo LoRA:** `--lora loras/lora1.safetensors:1.0` with turbo on loads both (208 + 210 layers) and adds ~6% per step (≈123 s vs ≈116 s at 22 frames). Whether `lora1` behaves as intended at 4 steps is an open question. A LoRA trained for full-step sampling can be weakened or altered by a distillation LoRA. If in doubt, compare with `no_turbo: true, steps: 30` (≈40 min on a T4).
+**Stacking with the turbo LoRA:** `--lora loras/lora1.safetensors:1.0` with turbo on loads both (208 + 210 layers) and adds ~6% per step (≈123 s vs ≈116 s at 22 frames). Whether `lora1` behaves as intended at 4 steps is an open question. A LoRA trained for full-step sampling can be weakened or altered by a distillation LoRA. If in doubt, compare with `quality: full` (no turbo, 30 steps, ≈40 min on a T4).
 
 ## 8. Performance on a T4 (480×832, bf16 emulated, disk offload)
 
@@ -119,5 +119,5 @@ LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is 
 - **T4 compromises `--gpu-type big` does not undo:**
   - **NF4 weights (4-bit):** the full-precision `MiniMaxAI/MiniMax-H3` weights (~130 GB) would need a new loading option. NF4 was checked to compute correctly, but its output hasn't been compared with full precision.
   - **Resolution:** 480×832 is used, while the model and turbo LoRA were trained at 768p.
-  - **Turbo LoRA:** on by default for speed; `--no-turbo --steps 30` is affordable on a fast GPU (see §7 on stacking with `lora1`).
+  - **Turbo LoRA:** on by default for speed; `--quality full` is affordable on a fast GPU (see §7 on stacking with `lora1`).
   - **bf16 emulation:** a T4 limitation only; newer GPUs run bf16 natively with no setting change.

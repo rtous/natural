@@ -11,8 +11,8 @@ Job input (JSON), all keys optional except prompt and at least one reference:
   "size": "medium", "aspect_ratio": "portrait", "frames": 22, "seed": 42, ...
   "fit": "crop"     # fit reference images to the output's shape: crop (default), pad or none
 }
-Any other infer_ref2va.py option can be given by its long name with '_' (e.g. "no_turbo": true,
-"steps": 30, "ref_short_edge": 1024). Model-load options (gpu_type, precision, pruned, offload,
+Any other infer_ref2va.py option can be given by its long name with '_' (e.g. "quality": "full",
+"steps": 50, "ref_short_edge": 1024). Model-load options (gpu_type, precision, pruned, offload,
 dtype, attention) are set per worker with environment variables instead.
 
 Output: {"video": <URL or base64 mp4>, "preview": <URL or base64 png>, "encoding": "url"|"base64",
