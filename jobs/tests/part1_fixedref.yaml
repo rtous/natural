@@ -11,3 +11,6 @@ jobs:
   - {name: p1f_tiny_square,     size: tiny,   aspect_ratio: square}
   - {name: p1f_small_portrait,  size: small,  aspect_ratio: portrait}
   - {name: p1f_medium_square,   size: medium, aspect_ratio: square}
+  # added 2026-12-07 to complete the size x aspect-ratio table
+  - {name: p1f_small_square,    size: small,  aspect_ratio: square}
+  - {name: p1f_medium_portrait, size: medium, aspect_ratio: portrait}

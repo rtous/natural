@@ -261,8 +261,8 @@ The output dimensions come from two options. `--size` sets the resolution and `-
 | `--size` | landscape (default) | portrait | square | status |
 |---|---|---|---|---|
 | `large` (768p) | 1344×768 | 768×1344 | 768×768 | the model's and the turbo LoRA's native resolution; 2.6× the pixels of medium, big GPU only (`--gpu-type big`); not tested yet |
-| `medium` (480p, default) | 832×480 | 480×832 | 480×480 | what all of DiffSynth's Ref2VA examples use; landscape and square tested, clean |
-| `small` (320p) | 544×320 | 320×544 | 320×320 | experimental, reference images at 384 px; landscape and portrait tested, clean |
+| `medium` (480p, default) | 832×480 | 480×832 | 480×480 | what all of DiffSynth's Ref2VA examples use; all 3 shapes tested, clean |
+| `small` (320p) | 544×320 | 320×544 | 320×320 | experimental, reference images at 384 px; all 3 shapes tested, clean |
 | `tiny` (160p) | 288×160 | 160×288 | 160×160 | experimental, reference images at 384 px; **square is broken** (blocky patches), portrait shows faint seams |
 
 Every shape of a size has the same short side, so a square has about 57% of the pixels of landscape or portrait (cheaper, less detail). All values are multiples of 32 (the model's total downsample). Landscape and portrait are close to 16:9 and 9:16 (832×480 is 1.73:1, 1344×768 is 1.75:1, true 16:9 is 1.78:1); crop afterwards if you need exact 16:9.
@@ -276,7 +276,7 @@ Every shape of a size has the same short side, so a square has about 57% of the 
 
 - **Combining:** `--size` and `--aspect-ratio` are independent of `--gpu-type`. Explicit options win over all of them, e.g. `--size small --ref-short-edge 512`. In `run_batch.py`, set `size: small` / `aspect_ratio: portrait` per job; in the RunPod API, `"size"` / `"aspect_ratio"`.
 - **Speed:** on a T4, one 22-frame landscape clip took 743 s medium, 482 s small (−35%) and 391 s tiny (−47%). On a big GPU with the model resident (`--gpu-type big`), compute grows with the pixel count, so the gain should be larger; the text encoder, reference encoding and video decode are fixed costs it doesn't shrink.
-- **Tests by shape:** [`docs/TESTS.md`](docs/TESTS.md) has the results of all 3 shapes at tiny, small and medium, with previews. It also covers references of different shapes and sizes. In short, small and medium are clean in every shape, but **tiny square (160×160) is broken** with any reference, and tiny portrait shows faint vertical seams.
+- **Tests by shape:** [`docs/TESTS.md`](docs/TESTS.md) has the results of all 3 shapes at tiny, small and medium, with previews. It also covers references of different shapes and sizes. In short, small and medium are clean in all 3 shapes, but **tiny square (160×160) is broken** with any reference, and tiny portrait shows faint vertical seams.
 - **Quality:** small is coherent but drifted from the reference in the one test so far (the robot's blue chest turned silver in some frames; small text garbled). tiny keeps the colours but mangles shapes and barely moves. The model and the turbo LoRA were trained at 768p. For small final videos where fidelity matters, generating at medium and downscaling afterwards is safer. Details in [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) §5.
 - **Not covered by the GPU type:** the weights are still the 4-bit NF4 ones; resolution (medium by default; the model was trained at 768p) and the turbo LoRA (`--no-turbo --steps 30` for full sampling) are separate choices. See [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) §8.
 

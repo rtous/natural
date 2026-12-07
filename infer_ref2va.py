@@ -55,7 +55,7 @@ GPU_TYPES = {
 # downsample (VAE 16 x DiT patch 2). Other keys are defaults that win over the GPU type's;
 # explicit options still win over both. --height/--width, given together, override the table.
 # Every aspect ratio of a size shares the same short side (768, 480, 320, 160 px).
-# Tested on a T4 (docs/TESTS.md): medium landscape/square and small landscape/portrait are clean;
+# Tested on a T4 (docs/TESTS.md): small and medium are clean in all 3 shapes;
 # tiny square (160x160) is broken (blocky patches) and tiny portrait shows faint seams.
 ASPECT_RATIOS = ("landscape", "portrait", "square")
 SIZES = {
