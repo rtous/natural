@@ -81,6 +81,7 @@ LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is 
   Per sampling step: ~123 s (normal), ~91 s (tiny), ~75 s (nano). On a T4 most of a step is the fixed cost of streaming the DiT from disk, so going below nano would save little there.
 
   Conclusion: small canvases work technically, but fidelity to the reference drops, sharply at nano. One seed only; not yet tested whether `--ref-short-edge 512` with the tiny canvas recovers fidelity.
+- **Aspect-ratio tests, 2026-12-07** (details in [`TESTS.md`](TESTS.md)): with the current size names, small and medium are clean in landscape, portrait and square. At tiny, square (160×160) is broken with any reference, and portrait shows faint vertical seams.
 - **Speed on big GPUs:** with `--offload cpu`, DiffSynth moves each layer to the GPU on first use and keeps it there while VRAM use is under `vram_limit` (GPU size − 5 GB; `diffsynth/core/vram/layers.py`, `AutoWrappedModule.forward`). On a 48 GB+ GPU the whole NF4 model therefore ends up resident, so no separate "everything on the GPU" option is needed.
 
 ## 6. Not losing work on Colab

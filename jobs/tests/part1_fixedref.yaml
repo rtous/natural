@@ -1,0 +1,13 @@
+# Part 1 (fallback): output sizes and aspect ratios with one fixed small reference (B), since the script requires a reference
+name: part1_fixedref
+defaults:
+  frames: 22
+  seed: 42
+  image: /content/drive/MyDrive/natural_work/tests/inputs/B_labrador_small_wide.jpg
+  prompt: "The dog in image 1 wags its tail and barks happily on the grass."
+jobs:
+  - {name: p1f_tiny_landscape,  size: tiny,   aspect_ratio: landscape}
+  - {name: p1f_tiny_portrait,   size: tiny,   aspect_ratio: portrait}
+  - {name: p1f_tiny_square,     size: tiny,   aspect_ratio: square}
+  - {name: p1f_small_portrait,  size: small,  aspect_ratio: portrait}
+  - {name: p1f_medium_square,   size: medium, aspect_ratio: square}

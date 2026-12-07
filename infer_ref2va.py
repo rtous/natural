@@ -51,7 +51,8 @@ GPU_TYPES = {
 # downsample (VAE 16 x DiT patch 2). Other keys are defaults that win over the GPU type's;
 # explicit options still win over both. --height/--width, given together, override the table.
 # Every aspect ratio of a size shares the same short side (768, 480, 320, 160 px).
-# Tested: medium/landscape (T4); small and tiny landscape once each (lower fidelity).
+# Tested on a T4 (docs/TESTS.md): medium landscape/square and small landscape/portrait are clean;
+# tiny square (160x160) is broken (blocky patches) and tiny portrait shows faint seams.
 ASPECT_RATIOS = ("landscape", "portrait", "square")
 SIZES = {
     # 768p, the model's and turbo LoRA's native resolution; needs a big GPU, not a T4
@@ -88,7 +89,8 @@ def build_parser():
                         "GPU, not a T4). medium: 480p (832x480). small: 320p (544x320) and tiny: 160p (288x160) "
                         "use 384-px reference images and are experimental: the model was trained at 768p")
     p.add_argument("--aspect-ratio", choices=ASPECT_RATIOS, default="landscape",
-                   help="landscape (~16:9), portrait (~9:16) or square. Only landscape has been tested")
+                   help="Shape of the output video: landscape (~16:9), portrait (~9:16) or square. "
+                        "Avoid square with --size tiny (160x160 comes out blocky); see docs/TESTS.md")
     p.add_argument("--height", type=int, default=None,
                    help="Explicit height; with --width, overrides --size/--aspect-ratio. "
                         "Total downsample is 32x (VAE 16 x patch 2), so use multiples of 32")
