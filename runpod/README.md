@@ -63,9 +63,9 @@ Environment variables (all optional):
 
 | variable | default | meaning |
 |---|---|---|
-| `PROFILE` | `big` | hardware profile (`big` or `t4`), see the main README |
+| `GPU_TYPE` | `big` | GPU type (`big` or `t4`), see the main README |
 | `PRUNED` | `0` | `1` uses the pruned DiT (it must be on the volume) |
-| `OFFLOAD`, `DTYPE`, `ATTENTION` | from the profile | override `--offload`, `--dtype`, `--attention` |
+| `OFFLOAD`, `DTYPE`, `ATTENTION` | from the GPU type | override `--offload`, `--dtype`, `--attention` |
 | `LORA_DIR` | `/runpod-volume/loras` | where LoRA names in a request are looked up |
 | `DIFFSYNTH_MODEL_BASE_PATH` | `/runpod-volume/models` | where the weights are |
 | `PRELOAD` | `1` | load the models when the worker starts rather than on the first job |
@@ -116,13 +116,15 @@ else:
 | `images` | `["https://…/ref.jpg"]` | URL, `data:image/…;base64,…` or plain base64; numbered "image 1", "image 2", … in order |
 | `video`, `audio` | `"https://…/clip.mp4"` | optional references, same forms |
 | `lora` | `["lora1.safetensors:0.8"]` | file names in `LORA_DIR`, with optional strength; `repo_id:file` only works if that file is already on the volume |
-| `preset` | `"hd"` | `hd` (768p, native), `normal` (480p), `tiny`, `nano` (see the main README) |
+| `size` | `"large"` | `large` (768p, native), `medium` (480p, default), `small` (320p), `tiny` (160p); see the main README |
+| `aspect_ratio` | `"portrait"` | `landscape` (default, ~16:9), `portrait` (~9:16) or `square` |
+| `fit` | `"pad"` | how reference images are fitted to the output's shape: `crop` (default, center crop), `pad` (whole image, blurred borders) or `none` (as sent) |
 | `turbo_steps`, `no_turbo`, `steps` | `"no_turbo": true, "steps": 50` | the quality tiers: turbo 4 (default), `"turbo_steps": 8`, or no turbo with a free step count (50 optimum, 30 cheaper); see [Quality tiers](../README.md#quality-tiers-sampling-steps). `turbo_steps: 8` needs the 8-step file on the volume (`download_models.py --turbo-steps 4 8`) |
-| anything else | `"frames": 56`, `"seed": 7`, `"height": 832, "width": 480`, `"no_turbo": true, "steps": 30` | any `infer_ref2va.py` option, by its long name with `_` |
+| anything else | `"frames": 56`, `"seed": 7`, `"no_turbo": true, "steps": 30` | any `infer_ref2va.py` option, by its long name with `_` |
 
-Model-load options (`profile`, `pruned`, `offload`, `dtype`, `attention`) are per worker (environment variables), not per request.
+Model-load options (`gpu_type`, `pruned`, `offload`, `dtype`, `attention`) are per worker (environment variables), not per request.
 
-Reference images are not cropped to the canvas here. For non-landscape images, prepare them with `prep_image.py` first and pass the size it prints, as in Colab.
+Reference images are fitted to the output's shape automatically (`fit`, same code as `prep_image.py`, keeping their resolution), so send photos as they are and pick the `aspect_ratio` that matches them. A reference video's frames are always center-cropped to the output's shape. `height` and `width` (both together) set exact dimensions instead of `size` and `aspect_ratio`.
 
 ### Response (`output`)
 
@@ -139,7 +141,7 @@ On failure: `{"error": "ValueError: ..."}`. `meta.seconds` is the generation tim
 On any machine with a GPU and the models (e.g. Colab), with `pip install runpod`:
 
 ```bash
-cd /tmp && PROFILE=t4 DIFFSYNTH_MODEL_BASE_PATH=/content/natural/models LORA_DIR=/content/natural/loras \
+cd /tmp && GPU_TYPE=t4 DIFFSYNTH_MODEL_BASE_PATH=/content/natural/models LORA_DIR=/content/natural/loras \
   python /content/natural/runpod/handler.py --test_input "$(cat /content/natural/runpod/test_input.json)"
 ```
 
@@ -152,5 +154,5 @@ This runs one job through the same code path as on RunPod and prints the output 
 
 ## Status
 
-- **Tested (Colab T4):** `handler.py` end to end through the RunPod SDK's local test mode (URL reference image, `lora1` from `LORA_DIR`, `preset: nano`, base64 output).
-- **Not tested yet:** building the Docker image, running on RunPod, network-volume paths, bucket uploads, `PROFILE=big` on a large GPU.
+- **Tested (Colab T4):** `handler.py` end to end through the RunPod SDK's local test mode (URL reference image, `lora1` from `LORA_DIR`, `size: tiny` (then called `preset: nano`), base64 output).
+- **Not tested yet:** building the Docker image, running on RunPod, network-volume paths, bucket uploads, `GPU_TYPE=big` on a large GPU.

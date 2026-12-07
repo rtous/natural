@@ -8,10 +8,11 @@ Job input (JSON), all keys optional except prompt and at least one reference:
   "images": ["https://.../ref.jpg", "data:image/png;base64,..."],   # URL, data URI or plain base64
   "video": "https://...",  "audio": "https://...",                  # optional references, same forms
   "lora": ["lora1.safetensors:1.0"],     # names are looked up in LORA_DIR; "repo_id:file" also works
-  "preset": "tiny", "frames": 22, "seed": 42, "height": 480, "width": 832, ...
+  "size": "medium", "aspect_ratio": "portrait", "frames": 22, "seed": 42, ...
+  "fit": "crop"     # fit reference images to the output's shape: crop (default), pad or none
 }
 Any other infer_ref2va.py option can be given by its long name with '_' (e.g. "no_turbo": true,
-"steps": 30, "ref_short_edge": 1024). Model-load options (profile, pruned, offload, dtype,
+"steps": 30, "ref_short_edge": 1024). Model-load options (gpu_type, pruned, offload, dtype,
 attention) are set per worker with environment variables instead.
 
 Output: {"video": <URL or base64 mp4>, "preview": <URL or base64 png>, "encoding": "url"|"base64",
@@ -21,7 +22,7 @@ Environment variables (defaults in brackets):
   VOLUME [/runpod-volume]                      network volume mount point
   DIFFSYNTH_MODEL_BASE_PATH [$VOLUME/models]   where download_models.py put the weights
   LORA_DIR [$VOLUME/loras]                     where LoRA names in "lora" are looked up
-  PROFILE [big], PRUNED [0], OFFLOAD, DTYPE, ATTENTION   model-load options (see infer_ref2va.py)
+  GPU_TYPE [big], PRUNED [0], OFFLOAD, DTYPE, ATTENTION   model-load options (see infer_ref2va.py)
   BUCKET_ENDPOINT_URL, BUCKET_ACCESS_KEY_ID, BUCKET_SECRET_ACCESS_KEY, BUCKET_NAME
                                                if set, results are uploaded and returned as URLs
 """
@@ -44,7 +45,10 @@ LORA_DIR = os.environ.get("LORA_DIR", os.path.join(VOLUME, "loras"))
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import infer_ref2va as ir  # noqa: E402
+import prep_image  # noqa: E402
 import runpod  # noqa: E402
+
+FITS = ("crop", "pad", "none")
 
 # Keys handled by the handler itself, or fixed per worker.
 RESERVED = set(ir.PIPELINE_OPTIONS) | {"output", "from_latents", "image", "video", "audio", "lora"}
@@ -56,13 +60,13 @@ WORKER_ARGS = None
 
 def worker_args():
     """Model-load options from the environment."""
-    argv = ["--profile", os.environ.get("PROFILE", "big")]
+    argv = ["--gpu-type", os.environ.get("GPU_TYPE", "big")]
     if os.environ.get("PRUNED", "0").lower() in ("1", "true", "yes"):
         argv.append("--pruned")
     for env, flag in (("OFFLOAD", "--offload"), ("DTYPE", "--dtype"), ("ATTENTION", "--attention")):
         if os.environ.get(env):
             argv += [flag, os.environ[env]]
-    return ir.apply_profile(PARSER.parse_args(argv))
+    return ir.apply_defaults(PARSER.parse_args(argv))
 
 
 def get_pipe():
@@ -107,11 +111,11 @@ def resolve_lora(spec):
 
 def build_args(job_input, workdir):
     args = PARSER.parse_args([])
-    unknown = [k for k in job_input if not hasattr(args, k) and k != "images"]
+    unknown = [k for k in job_input if not hasattr(args, k) and k not in ("images", "fit")]
     if unknown:
         raise ValueError(f"Unknown input keys: {unknown} (see python infer_ref2va.py --help)")
     for k, v in job_input.items():
-        if k in RESERVED or k == "images":
+        if k in RESERVED or k in ("images", "fit"):
             continue
         setattr(args, k, v)
     for k in ir.PIPELINE_OPTIONS:  # fixed per worker
@@ -133,7 +137,24 @@ def build_args(job_input, workdir):
         raise ValueError("'prompt' is required")
     if not (args.image or args.video or args.audio):
         raise ValueError("give at least one reference: 'images', 'video' or 'audio'")
-    return ir.apply_profile(args)
+    args.fit = job_input.get("fit", "crop")
+    if args.fit not in FITS:
+        raise ValueError(f"'fit' must be one of {list(FITS)}, got {args.fit!r}")
+    ir.apply_defaults(args)
+    if args.fit != "none":
+        args.image = [fit_reference(p, args) for p in args.image]
+    return args
+
+
+def fit_reference(path, args):
+    """Crop or pad a reference image to the output's aspect ratio, keeping its resolution
+    (same as prep_image.py). Returns the path of the fitted copy."""
+    img = prep_image.load_image(path)
+    out = prep_image.fit_image(img, args.width, args.height, mode=args.fit)
+    dst = os.path.splitext(path)[0] + "_fit.png"
+    out.save(dst)
+    print(f"Reference {os.path.basename(path)}: {img.width}x{img.height} -> {out.width}x{out.height} ({args.fit})")
+    return dst
 
 
 def deliver(path, job_id, name):

@@ -14,6 +14,9 @@ python infer_ref2va.py --image ref.png --prompt "The woman in image 1 waves and 
 # Add your own LoRA (local file or hf repo:file), with a strength
 python infer_ref2va.py --image ref.png --prompt "..." --lora my_lora.safetensors:0.8
 
+# Portrait output at native 768p (big GPU only)
+python infer_ref2va.py --image ref.png --prompt "..." --gpu-type big --size large --aspect-ratio portrait
+
 # No turbo LoRA (full-step sampling -- ~76 s/step on a T4)
 python infer_ref2va.py --image ref.png --prompt "..." --no-turbo --steps 30
 """
@@ -34,23 +37,30 @@ TURBO_FILES = {
 }
 NF4_REPO = "DiffSynth-Studio/MiniMax-H3-NF4"
 # Options fixed when the models are loaded; everything else can change per generation.
-PIPELINE_OPTIONS = ("profile", "pruned", "offload", "dtype", "attention")
+PIPELINE_OPTIONS = ("gpu_type", "pruned", "offload", "dtype", "attention")
 
-# Hardware profiles: defaults for the options below. An option given explicitly always wins.
+# GPU types: defaults for the options below. An option given explicitly always wins.
 #   t4:  free Colab T4 (15 GB VRAM, 12 GB RAM); see docs/TECHNICAL_NOTES.md sections 1-2.
 #   big: a GPU with plenty of VRAM (L4/A100/H100...) and >= ~40 GB system RAM.
-PROFILES = {
+GPU_TYPES = {
     "t4": dict(offload="disk", ref_short_edge=512, ref_video_short_edge=384, tile_decode_batch=4),
     "big": dict(offload="cpu", ref_short_edge=1024, ref_video_short_edge=768, tile_decode_batch=32),
 }
-# Size presets (per generation, independent of the hardware profile). `short_side` rescales the
-# canvas (--height/--width, default or given) to that short side, keeping orientation and aspect.
-# Other keys are defaults that win over the profile's; explicit options still win over both.
-PRESETS = {
-    "hd": dict(short_side=768),  # 480x832 -> 768x1344: the model's native 768p; needs a big GPU
-    "normal": dict(),
-    "tiny": dict(short_side=320, ref_short_edge=384),  # 480x832 -> 320x544; experimental
-    "nano": dict(short_side=160, ref_short_edge=384),  # 480x832 -> 160x288; experimental
+# Output dimensions (per generation, independent of the GPU type): --size x --aspect-ratio
+# picks (height, width) from this table. All values are multiples of 32, the model's total
+# downsample (VAE 16 x DiT patch 2). Other keys are defaults that win over the GPU type's;
+# explicit options still win over both. --height/--width, given together, override the table.
+# Every aspect ratio of a size shares the same short side (768, 480, 320, 160 px).
+# Tested: medium/landscape (T4); small and tiny landscape once each (lower fidelity).
+ASPECT_RATIOS = ("landscape", "portrait", "square")
+SIZES = {
+    # 768p, the model's and turbo LoRA's native resolution; needs a big GPU, not a T4
+    "large": dict(dims={"landscape": (768, 1344), "portrait": (1344, 768), "square": (768, 768)}),
+    # 480p, used by all of DiffSynth's Ref2VA examples
+    "medium": dict(dims={"landscape": (480, 832), "portrait": (832, 480), "square": (480, 480)}),
+    # experimental: below what the model was trained on, fidelity to the reference drops
+    "small": dict(dims={"landscape": (320, 544), "portrait": (544, 320), "square": (320, 320)}, ref_short_edge=384),
+    "tiny": dict(dims={"landscape": (160, 288), "portrait": (288, 160), "square": (160, 160)}, ref_short_edge=384),
 }
 
 
@@ -73,52 +83,62 @@ def build_parser():
     p.add_argument("--steps", type=int, default=None, help="Sampling steps (default: turbo steps, or 30)")
     p.add_argument("--cfg", type=float, default=1.0, help="CFG scale (turbo LoRAs expect 1.0)")
     p.add_argument("--flow-shift", type=float, default=12.0, help="LightX2V's ref2av 4-step config uses 12")
-    p.add_argument("--preset", choices=list(PRESETS), default="normal",
-                   help="Size preset. hd: canvas short side 768, the model's native resolution (480x832 -> 768x1344; "
-                        "needs a big GPU, not a T4). tiny: canvas short side 320 (480x832 -> 320x544, 832x480 -> 544x320); "
-                        "nano: short side 160 (480x832 -> 160x288). tiny and nano use 384-px reference images "
-                        "and are experimental: the model was trained at 768p")
-    p.add_argument("--height", type=int, default=480,
-                   help="Total downsample is 32x (VAE 16 x patch 2); lower values untested since the LoRA alpha fix")
-    p.add_argument("--width", type=int, default=832)
+    p.add_argument("--size", choices=list(SIZES), default="medium",
+                   help="Output size. large: 768p, the model's native resolution (1344x768 landscape; needs a big "
+                        "GPU, not a T4). medium: 480p (832x480). small: 320p (544x320) and tiny: 160p (288x160) "
+                        "use 384-px reference images and are experimental: the model was trained at 768p")
+    p.add_argument("--aspect-ratio", choices=ASPECT_RATIOS, default="landscape",
+                   help="landscape (~16:9), portrait (~9:16) or square. Only landscape has been tested")
+    p.add_argument("--height", type=int, default=None,
+                   help="Explicit height; with --width, overrides --size/--aspect-ratio. "
+                        "Total downsample is 32x (VAE 16 x patch 2), so use multiples of 32")
+    p.add_argument("--width", type=int, default=None, help="Explicit width; see --height")
     p.add_argument("--frames", type=int, default=22,
                    help="Snapped up to 17k+5: 22 (~0.9 s, minimum), 39, 56 (~2.3 s), ... at 24 fps")
     p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--profile", choices=sorted(PROFILES), default="t4",
-                   help="Hardware profile setting the defaults of --offload, --ref-short-edge, "
+    p.add_argument("--gpu-type", choices=sorted(GPU_TYPES), default="t4",
+                   help="GPU type, setting the defaults of --offload, --ref-short-edge, "
                         "--ref-video-short-edge and --tile-decode-batch (t4: 512/384/4 + disk; big: 1024/768/32 + cpu)")
     p.add_argument("--ref-short-edge", type=int, default=None,
-                   help="Reference images are resized to this short edge (profile: t4 512, big 1024; "
+                   help="Reference images are resized to this short edge (gpu-type t4: 512, big 1024; "
                         "DiffSynth default 2048 OOMs on a T4)")
     p.add_argument("--ref-video-short-edge", type=int, default=None,
-                   help="Reference video short edge (profile: t4 384, big 768; DiffSynth default 768)")
+                   help="Reference video short edge (gpu-type t4: 384, big 768; DiffSynth default 768)")
     p.add_argument("--pruned", action="store_true", help="Use the ~20B AdaLN-pruned DiT (smaller download)")
     p.add_argument("--offload", choices=["disk", "cpu"], default=None,
-                   help="disk: fits 12 GB RAM (profile t4). cpu: faster, needs ~35 GB system RAM (profile big)")
+                   help="disk: fits 12 GB RAM (gpu-type t4). cpu: faster, needs ~35 GB system RAM (gpu-type big)")
     p.add_argument("--dtype", choices=["bf16", "fp16"], default="bf16",
                    help="T4 has no native bf16 (emulated); fp16 may overflow -> NaN/black output")
     p.add_argument("--attention", default=None,
                    help="Attention backend override (torch, xformers, sage_attention...)")
     p.add_argument("--tile-decode-batch", type=int, default=None,
-                   help="VAE decode tiles per batch (profile: t4 4, big 32; DiffSynth default 32 OOMs on a T4 at 480x832)")
+                   help="VAE decode tiles per batch (gpu-type t4: 4, big 32; DiffSynth default 32 OOMs on a T4 at 480x832)")
     p.add_argument("--tile-size", type=int, default=256)
     p.add_argument("--from-latents", help="Skip sampling; decode a saved *.latents.pt (e.g. after a decode crash)")
     p.add_argument("--output", default="outputs/ref2va.mp4")
     return p
 
 
-def apply_profile(args):
-    """Fill options left unset (None) from the size preset, then the hardware profile; apply the
-    preset's canvas size. Safe to call more than once."""
-    preset = dict(PRESETS[getattr(args, "preset", "normal")])
-    short = preset.pop("short_side", None)
-    for defaults in (preset, PROFILES[args.profile]):
+def apply_defaults(args):
+    """Fill options left unset (None) from the size, then the GPU type; set height/width
+    from --size and --aspect-ratio unless both were given. Safe to call more than once."""
+    size_name = getattr(args, "size", "medium")
+    aspect = getattr(args, "aspect_ratio", "landscape")
+    if size_name not in SIZES:
+        raise ValueError(f"size must be one of {list(SIZES)}, got {size_name!r}")
+    if aspect not in ASPECT_RATIOS:
+        raise ValueError(f"aspect_ratio must be one of {list(ASPECT_RATIOS)}, got {aspect!r}")
+    size = dict(SIZES[size_name])
+    dims = size.pop("dims")
+    for defaults in (size, GPU_TYPES[args.gpu_type]):
         for k, v in defaults.items():
             if getattr(args, k, None) is None:
                 setattr(args, k, v)
-    if short and min(args.height, args.width) != short:
-        f = short / min(args.height, args.width)
-        args.height, args.width = (max(32, round(x * f / 32) * 32) for x in (args.height, args.width))
+    height, width = getattr(args, "height", None), getattr(args, "width", None)
+    if (height is None) != (width is None):
+        raise ValueError("height and width must be given together (or neither: use size/aspect_ratio)")
+    if height is None:
+        args.height, args.width = dims[aspect]
     return args
 
 
@@ -286,16 +306,19 @@ def build_references(args, pipe, num_frames):
         refs.append({"type": "image", "image": ImageOps.exif_transpose(Image.open(img)).convert("RGB")})
     if args.video:
         from diffsynth.utils.data import VideoData
-        video = VideoData(args.video, height=args.height, width=args.width)
-        frames = video.raw_data()
+        from prep_image import crop_to_aspect
+        video = VideoData(args.video)  # no height/width: frames keep their resolution
+        n_src = len(video)
         src_fps = float(video.data.reader.get_meta_data()["fps"])
-        # The pipeline expects 24 fps frames; resample.
+        # The pipeline expects 24 fps frames; resample, reading only the frames used. Center-crop
+        # each to the output's aspect ratio (as DiffSynth's training does for reference videos);
+        # the pipeline then resizes them to --ref-video-short-edge.
         out = []
         for k in range(num_frames):
             idx = int(round(k * src_fps / 24))
-            if idx >= len(frames):
+            if idx >= n_src:
                 break
-            out.append(frames[idx])
+            out.append(crop_to_aspect(video[idx], args.width, args.height))
         refs.append({"type": "video", "video": out})
     if args.audio:
         from diffsynth.utils.data.audio import read_audio
@@ -417,7 +440,7 @@ def generate(pipe, args):
 
 
 def main():
-    args = apply_profile(build_parser().parse_args())
+    args = apply_defaults(build_parser().parse_args())
     setup_env(args)
     pipe = load_models(args)
     if args.from_latents:

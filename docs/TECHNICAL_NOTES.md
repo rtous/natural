@@ -69,7 +69,8 @@ LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is 
 - 480×832 is used; the model and the turbo LoRA were trained at 768p.
 - The total spatial downsample is 32× (VAE 16 × DiT patch 2), so 480×832 is a 15×26 token grid.
 - 320×576 was tried *before* the LoRA alpha fix and gave mush, but that was caused by the alpha bug.
-- **`--preset tiny` test (after the fix), 2026-12-04:** robot reference (`example_image_prep.png`), prompt "robot moves", seed 42, turbo + `lora1`, 22 frames, T4.
+- **Small-size test (after the fix), 2026-12-04.** The presets were renamed afterwards: `normal`→`--size medium`, `tiny`→`small`, `nano`→`tiny`, `hd`→`large`. The table keeps the names used at the time.
+- **`--preset tiny` test:** robot reference (`example_image_prep.png`), prompt "robot moves", seed 42, turbo + `lora1`, 22 frames, T4.
 
   | canvas | refs | time | result |
   |---|---|---|---|
@@ -113,8 +114,8 @@ LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is 
 | no LoRA, 5 frames, 30 steps | ~76 s | ~40 min |
 
 - The step time is mostly fixed cost (streaming and dequantizing the 17 GB DiT), so fewer frames help little.
-- On an L4, A100 or G4 with a High-RAM runtime, use `--profile big`: it sets `--offload cpu`, `--ref-short-edge 1024`, `--ref-video-short-edge 768` and `--tile-decode-batch 32`. Explicit options override the profile. Not yet tested on such a GPU.
-- **T4 compromises `--profile big` does not undo:**
+- On an L4, A100 or G4 with a High-RAM runtime, use `--gpu-type big`: it sets `--offload cpu`, `--ref-short-edge 1024`, `--ref-video-short-edge 768` and `--tile-decode-batch 32`. Explicit options override the GPU type. Not yet tested on such a GPU.
+- **T4 compromises `--gpu-type big` does not undo:**
   - **NF4 weights (4-bit):** the full-precision `MiniMaxAI/MiniMax-H3` weights (~130 GB) would need a new loading option. NF4 was checked to compute correctly, but its output hasn't been compared with full precision.
   - **Resolution:** 480×832 is used, while the model and turbo LoRA were trained at 768p.
   - **Turbo LoRA:** on by default for speed; `--no-turbo --steps 30` is affordable on a fast GPU (see §7 on stacking with `lora1`).

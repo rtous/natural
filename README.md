@@ -69,7 +69,7 @@ OUT    = "/content/drive/MyDrive/natural_work/outputs/my_test.mp4"
     --frames 22 --output "{OUT}"
 ```
 
-Cell 2 (alternative): fit the image to the canvas first, recommended when it isn't landscape:
+Cell 2 (alternative): fit the image to the output's aspect ratio first, recommended when it isn't landscape:
 ```python
 %cd /content/natural
 IMAGE  = "/content/drive/MyDrive/natural_work/my_image.jpg"
@@ -77,12 +77,12 @@ PREP   = "/content/my_image_prep.png"
 PROMPT = "The subject in image 1 ..."
 OUT    = "/content/drive/MyDrive/natural_work/outputs/my_test.mp4"
 
-# crop to the canvas that matches the image's orientation; read the printed size
+# crop to the aspect ratio that matches the image's shape; read the printed one
 out = !python prep_image.py "{IMAGE}" -o "{PREP}"
 print("\n".join(out))
-H, W = out[-1].split("--height ")[1].split(" --width ")      # e.g. "Use with: --height 832 --width 480"
+AR = out[-1].split("--aspect-ratio ")[1]                     # e.g. "Use with: --aspect-ratio portrait"
 
-!python infer_ref2va.py --image "{PREP}" --height {H} --width {W} --prompt "{PROMPT}" \
+!python infer_ref2va.py --image "{PREP}" --aspect-ratio {AR} --prompt "{PROMPT}" \
     --lora loras/lora1.safetensors:1.0 \
     --frames 22 --output "{OUT}"
 ```
@@ -106,21 +106,22 @@ Video(OUT, embed=True)
 
 ## Preparing the input image: `prep_image.py`
 
-The video is rendered on a fixed canvas (`--height/--width`, default 480×832 landscape). If the reference image has a different shape, for example a portrait photo, the model has to reframe it and may show only part of it. Make the reference the same shape as the output, and pick an output orientation that matches the image:
+The video has a fixed shape (`--aspect-ratio`, default landscape; see [Output size](#output-size---size-and---aspect-ratio)). If the reference image has a different shape, for example a portrait photo, the model has to reframe it and may show only part of it. Make the reference the same shape as the output, and pick an output aspect ratio that matches the image:
 
 ```python
 !python prep_image.py "/content/drive/MyDrive/natural_work/my_image.jpg" -o /content/my_image_prep.png
-# -> prints e.g. "Use with: --height 832 --width 480"
-!python infer_ref2va.py --image /content/my_image_prep.png --height 832 --width 480 --prompt "..." ...
+# -> prints e.g. "Use with: --aspect-ratio portrait"
+!python infer_ref2va.py --image /content/my_image_prep.png --aspect-ratio portrait --prompt "..." ...
 ```
 
 | option | default | effect |
 |---|---|---|
-| `--mode crop\|pad\|stretch` | crop | crop: center-crop to the canvas aspect; pad: keep the whole image with blurred (or `--fill black`) borders; stretch: distort |
-| `--size HxW` | auto | auto picks 480×832 landscape, 832×480 portrait or 640×640 square from the image's shape |
+| `--mode crop\|pad\|stretch` | crop | crop: center-crop to the aspect ratio; pad: keep the whole image with blurred (or `--fill black`) borders; stretch: distort |
+| `--aspect-ratio` | auto | `landscape`, `portrait` or `square`; auto picks one from the image's shape |
+| `--dims HxW` | none | the exact height × width you'll generate at (multiples of 32); the image gets that aspect ratio, and it prints `--height`/`--width` to use |
 | `--anchor` | center | the part to keep when cropping: `top` (e.g. faces), `bottom`, `left` or `right` |
 
-Several images can be passed at once (`-o` is then a directory). The portrait (832×480) and square (640×640) canvases haven't been tested in the pipeline yet; only 480×832 has.
+Only the shape changes: the image keeps its resolution, because the pipeline resizes references itself (`--ref-short-edge`: 512 px on a T4, 1024 with `--gpu-type big`). Several images can be passed at once (`-o` is then a directory). The portrait and square aspect ratios haven't been tested in the pipeline yet; only landscape has.
 
 ## Writing prompts
 
@@ -197,17 +198,18 @@ Video("outputs/example/rocket.mp4", embed=True)
 | `--lora SPEC[:strength]` | none | local `.safetensors` or `repo_id:file.safetensors`; can be repeated |
 | `--no-turbo`, `--turbo-steps 4\|8`, `--turbo-strength` | turbo, 4 steps, 1.0 | without turbo the default is 30 steps; see [Quality tiers](#quality-tiers-sampling-steps) |
 | `--steps`, `--cfg`, `--flow-shift` | auto, 1.0, 12.0 | the values follow LightX2V's Ref2VA 4-step config |
-| `--preset hd\|normal\|tiny\|nano` | normal | set the canvas short side to 768 px (hd, native; big GPU only), 320 px (tiny) or 160 px (nano); see [Canvas size presets](#canvas-size-presets---preset-hd--tiny--nano) |
-| `--height/--width` | 480×832 | the model downsamples 32×, so use multiples of 32 |
+| `--size large\|medium\|small\|tiny` | medium | output size: 768p (native; big GPU only), 480p, 320p, 160p; see [Output size](#output-size---size-and---aspect-ratio) |
+| `--aspect-ratio landscape\|portrait\|square` | landscape | output shape |
+| `--height/--width` | from `--size` and `--aspect-ratio` | exact dimensions instead, both together; the model downsamples 32×, so use multiples of 32 |
 | `--frames` | 22 | snaps up to 17k+5 (5, 22, 39, 56, …) at 24 fps |
-| `--profile t4\|big` | t4 | sets the defaults of the next three rows and `--offload`; see [Running on a bigger GPU](#running-on-a-bigger-gpu---profile-big) |
+| `--gpu-type t4\|big` | t4 | sets the defaults of the next three rows and `--offload`; see [Running on a bigger GPU](#running-on-a-bigger-gpu---gpu-type-big) |
 | `--ref-short-edge` / `--ref-video-short-edge` | t4: 512 / 384, big: 1024 / 768 | reference resize; DiffSynth's defaults (2048/768) run out of memory on a T4 |
 | `--tile-decode-batch` | t4: 4, big: 32 | VAE decode batch; DiffSynth's 32 runs out of memory on a T4 |
 | `--pruned` | off | ~20B AdaLN-pruned DiT, a smaller download |
 | `--offload disk\|cpu` | t4: disk, big: cpu | `cpu` is faster but needs ~35 GB RAM (High-RAM runtime) |
 | `--dtype bf16\|fp16` | bf16 | the T4 has no native bf16; fp16 may produce NaN/black frames |
 
-## Measured on a Colab T4 (480×832)
+## Measured on a Colab T4 (medium, landscape: 832×480)
 
 | setup | per step | total |
 |---|---|---|
@@ -216,9 +218,9 @@ Video("outputs/example/rocket.mp4", embed=True)
 
 Most of the per-step time is fixed: streaming and dequantizing the 17 GB DiT. Fewer frames therefore saves little. A GPU with more VRAM and RAM (L4, A100, G4) can keep the weights resident with `--offload cpu` and is much faster.
 
-## Running on a bigger GPU: `--profile big`
+## Running on a bigger GPU: `--gpu-type big`
 
-The defaults (`--profile t4`) include several compromises made to fit a free Colab T4. `--profile big` undoes the ones that are plain options:
+The defaults (`--gpu-type t4`) include several compromises made to fit a free Colab T4. `--gpu-type big` undoes the ones that are plain options:
 
 | option | `t4` (default) | `big` | effect |
 |---|---|---|---|
@@ -228,11 +230,11 @@ The defaults (`--profile t4`) include several compromises made to fit a free Col
 | `--tile-decode-batch` | 4 | 32 | faster final VAE decode (DiffSynth's default); no quality change |
 
 ```python
-!python infer_ref2va.py --profile big --image ref.png --prompt "..." --lora loras/lora1.safetensors:1.0
-!python run_batch.py jobs/example.yaml --profile big
+!python infer_ref2va.py --gpu-type big --image ref.png --prompt "..." --lora loras/lora1.safetensors:1.0
+!python run_batch.py jobs/example.yaml --gpu-type big
 ```
 
-- **Overrides:** an option given explicitly always wins, e.g. `--profile big --ref-short-edge 2048`. In `run_batch.py`, `--profile` goes on the command line, and jobs can still set `ref_short_edge` etc.
+- **Overrides:** an option given explicitly always wins, e.g. `--gpu-type big --ref-short-edge 2048`. In `run_batch.py`, `--gpu-type` goes on the command line, and jobs can still set `ref_short_edge` etc.
 - **Untested:** the `big` settings (`--offload cpu` in particular) haven't been run yet; test one short clip first. `--offload cpu` leaves 5 GB of VRAM headroom for activations.
 
 ## Quality tiers: sampling steps
@@ -251,28 +253,30 @@ Each sampling step runs the whole model once over the video, so the step count i
 - The released weights are CFG-distilled, so `--cfg 1.0` (the default) is right for every tier: one model pass per step.
 - **Not yet compared:** only Turbo 4 has been tested with `lora1` and judged visually. Before offering the tiers, compare them with the same image and seed (is 8 better than 4? is 50 visibly better than 30?) and check `lora1` at each. Real costs include fixed per-job time (text encoder, reference encoding, video decode), so measure `meta.worker_seconds` on the target GPU instead of scaling by step count.
 
-## Canvas size presets: `--preset hd` / `tiny` / `nano`
+## Output size: `--size` and `--aspect-ratio`
 
-`--preset hd` rescales the canvas so its short side is 768 px, the model's native resolution (MiniMax's own Ref2VA example uses 768). It keeps the profile's reference-image size. It needs a big GPU (`--profile big`): it is 2.6× the pixels of `normal` and won't fit a T4. Not tested yet.
+The output dimensions come from two options. `--size` sets the resolution and `--aspect-ratio` the shape. Dimensions are width × height:
 
-The other two are experimental and go smaller: `--preset tiny` rescales the canvas so its short side is 320 px, keeping orientation and aspect ratio; `--preset nano` halves that to 160 px. Both resize reference images to 384 px:
+| `--size` | landscape (default) | portrait | square | status |
+|---|---|---|---|---|
+| `large` (768p) | 1344×768 | 768×1344 | 768×768 | the model's and the turbo LoRA's native resolution; 2.6× the pixels of medium, big GPU only (`--gpu-type big`); not tested yet |
+| `medium` (480p, default) | 832×480 | 480×832 | 480×480 | what all of DiffSynth's Ref2VA examples use; landscape tested |
+| `small` (320p) | 544×320 | 320×544 | 320×320 | experimental, reference images at 384 px |
+| `tiny` (160p) | 288×160 | 160×288 | 160×160 | experimental, reference images at 384 px |
 
-| canvas given | `--preset hd` | `--preset tiny` | `--preset nano` |
-|---|---|---|---|
-| 480×832 (default) | 768×1344 | 320×544 | 160×288 |
-| 832×480 (portrait, from `prep_image.py`) | 1344×768 | 544×320 | 288×160 |
-| 640×640 | 768×768 | 320×320 | 160×160 |
+Every shape of a size has the same short side, so a square has about 57% of the pixels of landscape or portrait (cheaper, less detail). All values are multiples of 32 (the model's total downsample). Landscape and portrait are close to 16:9 and 9:16 (832×480 is 1.73:1, 1344×768 is 1.75:1, true 16:9 is 1.78:1); crop afterwards if you need exact 16:9.
 
 ```python
-!python infer_ref2va.py --preset tiny --image ref.png --prompt "..." --lora loras/lora1.safetensors:1.0
-!python infer_ref2va.py --profile big --preset tiny ...      # on a big GPU
-!python infer_ref2va.py --profile big --preset hd ...        # native 768p, big GPU only
+!python infer_ref2va.py --size small --image ref.png --prompt "..." --lora loras/lora1.safetensors:1.0
+!python infer_ref2va.py --aspect-ratio portrait ...                 # 480×832
+!python infer_ref2va.py --gpu-type big --size large ...             # native 768p, big GPU only
+!python infer_ref2va.py --height 576 --width 1024 ...              # exact dimensions, overrides both
 ```
 
-- **Combining:** `--preset` is independent of `--profile`. Explicit options win over both, e.g. `--preset tiny --ref-short-edge 512`. In `run_batch.py`, set `preset: tiny` per job.
-- **Speed:** on a T4, one 22-frame clip took 743 s normal, 482 s tiny (−35%) and 391 s nano (−47%). On a big GPU with the model resident (`--profile big`), compute grows with the canvas area, so the gain should be larger; the text encoder, reference encoding and video decode are fixed costs it doesn't shrink.
-- **Quality:** tiny is coherent but drifted from the reference in the one test so far (the robot's blue chest turned silver in some frames; small text garbled). nano keeps the colours but mangles shapes and barely moves. The model and the turbo LoRA were trained at 768p. For small final videos where fidelity matters, generating at the normal size and downscaling afterwards is safer. Details in [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) §5.
-- **Not covered by the profile:** the weights are still the 4-bit NF4 ones; resolution (480×832; the model was trained at 768p) and the turbo LoRA (`--no-turbo --steps 30` for full sampling) are separate choices. See [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) §8.
+- **Combining:** `--size` and `--aspect-ratio` are independent of `--gpu-type`. Explicit options win over all of them, e.g. `--size small --ref-short-edge 512`. In `run_batch.py`, set `size: small` / `aspect_ratio: portrait` per job; in the RunPod API, `"size"` / `"aspect_ratio"`.
+- **Speed:** on a T4, one 22-frame landscape clip took 743 s medium, 482 s small (−35%) and 391 s tiny (−47%). On a big GPU with the model resident (`--gpu-type big`), compute grows with the pixel count, so the gain should be larger; the text encoder, reference encoding and video decode are fixed costs it doesn't shrink.
+- **Quality:** small is coherent but drifted from the reference in the one test so far (the robot's blue chest turned silver in some frames; small text garbled). tiny keeps the colours but mangles shapes and barely moves. The model and the turbo LoRA were trained at 768p. For small final videos where fidelity matters, generating at medium and downscaling afterwards is safer. Details in [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) §5.
+- **Not covered by the GPU type:** the weights are still the 4-bit NF4 ones; resolution (medium by default; the model was trained at 768p) and the turbo LoRA (`--no-turbo --steps 30` for full sampling) are separate choices. See [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) §8.
 
 ## LoRA compatibility
 

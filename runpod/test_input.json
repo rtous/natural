@@ -3,8 +3,7 @@
     "prompt": "The blue robot in image 1 raises its right arm and waves at the camera.",
     "images": ["https://upload.wikimedia.org/wikipedia/commons/0/0b/Humanoid_robot_at_Science_Square_Tsukuba.jpg"],
     "lora": ["lora1.safetensors:1.0"],
-    "height": 832,
-    "width": 480,
+    "aspect_ratio": "portrait",
     "frames": 22,
     "seed": 42
   }
