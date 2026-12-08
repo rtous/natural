@@ -80,8 +80,10 @@ GPU_TYPES = {
 }
 # Output dimensions (per generation, independent of the GPU type): --size x --aspect-ratio
 # picks (height, width) from this table. All values are multiples of 32, the model's total
-# downsample (VAE 16 x DiT patch 2). Other keys are defaults that win over the GPU type's;
-# explicit options still win over both. --height/--width, given together, override the table.
+# downsample (VAE 16 x DiT patch 2). Other keys would be defaults that win over the GPU type's
+# (explicit options still win over both); there are none: the reference size (--ref-short-edge)
+# depends only on the GPU type. Small used 384-px references until tests2 (2026-12-08) showed
+# 512 as fast and closer to the reference. --height/--width, given together, override the table.
 # Every aspect ratio of a size shares the same short side (768, 480, 320 px).
 # Tested on a T4 (docs/TESTS.md): small and medium are clean in all 3 shapes. A 160p "tiny" size was
 # removed after those tests: its square came out blocky, its portrait had seams, and it saved little time.
@@ -91,8 +93,8 @@ SIZES = {
     "large": dict(dims={"landscape": (768, 1344), "portrait": (1344, 768), "square": (768, 768)}),
     # 480p, used by all of DiffSynth's Ref2VA examples
     "medium": dict(dims={"landscape": (480, 832), "portrait": (832, 480), "square": (480, 480)}),
-    # experimental: below what the model was trained on, fidelity to the reference drops
-    "small": dict(dims={"landscape": (320, 544), "portrait": (544, 320), "square": (320, 320)}, ref_short_edge=384),
+    # experimental: below what the model was trained on
+    "small": dict(dims={"landscape": (320, 544), "portrait": (544, 320), "square": (320, 320)}),
 }
 
 
@@ -129,7 +131,7 @@ def build_parser():
                         "turbo quality 6, as in DiffSynth's FL2VA-Turbo example")
     p.add_argument("--size", choices=list(SIZES), default="medium",
                    help="Output size. large: 768p, the model's native resolution (1344x768 landscape; needs a big "
-                        "GPU, not a T4). medium: 480p (832x480). small: 320p (544x320) uses 384-px reference images and is "
+                        "GPU, not a T4). medium: 480p (832x480). small: 320p (544x320), "
                         "experimental: the model was trained at 768p")
     p.add_argument("--aspect-ratio", choices=ASPECT_RATIOS, default="landscape",
                    help="Shape of the output video: landscape (~16:9), portrait (~9:16) or square; see docs/TESTS.md")

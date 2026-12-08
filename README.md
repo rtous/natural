@@ -318,7 +318,7 @@ The output dimensions come from two options. `--size` sets the resolution and `-
 |---|---|---|---|---|
 | `large` (768p) | 1344×768 | 768×1344 | 768×768 | the model's and the turbo LoRA's native resolution; 2.6× the pixels of medium, big GPU only (`GPU_TYPE=big` or `huge`); not tested yet |
 | `medium` (480p, default) | 832×480 | 480×832 | 480×480 | what all of DiffSynth's Ref2VA examples use; all 3 shapes tested, clean |
-| `small` (320p) | 544×320 | 320×544 | 320×320 | experimental, reference images at 384 px; all 3 shapes tested, clean |
+| `small` (320p) | 544×320 | 320×544 | 320×320 | experimental (below the training resolution); all 3 shapes tested, clean |
 
 Every shape of a size has the same short side, so a square has about 57% of the pixels of landscape or portrait (cheaper, less detail). All values are multiples of 32 (the model's total downsample). Landscape and portrait are close to 16:9 and 9:16 (832×480 is 1.73:1, 1344×768 is 1.75:1, true 16:9 is 1.78:1); crop afterwards if you need exact 16:9.
 
@@ -329,7 +329,7 @@ Every shape of a size has the same short side, so a square has about 57% of the 
 !python infer_ref2va.py --height 576 --width 1024 ...              # exact dimensions, overrides both
 ```
 
-- **Combining:** `--size` and `--aspect-ratio` are independent of `GPU_TYPE`. Explicit options win over all of them, e.g. `--size small --ref-short-edge 512`. In `run_batch.py`, set `size: small` / `aspect_ratio: portrait` per job; in the RunPod API, `"size"` / `"aspect_ratio"`.
+- **Combining:** `--size` and `--aspect-ratio` are independent of `GPU_TYPE`. Explicit options win over all of them, e.g. `--size small --ref-short-edge 768`. In `run_batch.py`, set `size: small` / `aspect_ratio: portrait` per job; in the RunPod API, `"size"` / `"aspect_ratio"`.
 - **Speed:** on a T4, one 22-frame landscape clip took 743 s medium and 482 s small (−35%). On a big GPU with the model resident (`GPU_TYPE=big`), compute grows with the pixel count, so the gain should be larger; the text encoder, reference encoding and video decode are fixed costs it doesn't shrink.
 - **Tests by shape:** [`docs/TESTS.md`](docs/TESTS.md) has the results of all 3 shapes at small and medium, with previews: all clean. It also covers references of different shapes and sizes.
 - **No 160p size:** a `tiny` (160p) size existed until 2026-12-07. It was removed because its square output came out blocky, its portrait had seams, and on a T4 it was only ~10–20% faster than small. For a very small video, generate at small and shrink it afterwards. `--height`/`--width` still allow any size.
