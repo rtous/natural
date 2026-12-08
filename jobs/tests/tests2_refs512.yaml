@@ -1,0 +1,59 @@
+# tests2: reference images passed whole (no prep_image.py), ref_short_edge fixed at 512 for every size.
+# A = Mona Lisa 3840x5723 (tall, large), B = Labrador 500x412 (wide, small), C = Manhattan 3840x1464 (panorama)
+# Old tests (tests/) used 384 for small/tiny and 512 for medium; medium jobs with 512 would repeat them exactly,
+# so this set is mostly small (384 -> 512), plus medium jobs with references not tested at medium before.
+name: refs512
+defaults:
+  frames: 22
+  seed: 42
+  ref_short_edge: 512
+  lora: []   # no LoRA (lora1 became the repo default on 2026-12-08)
+  match_composition: false   # references whole (the repo default became padding to the output shape on 2026-12-08)
+jobs:
+  # direct comparisons with tests/ (same job, only 384 -> 512)
+  - name: t2_B_small_portrait      # vs p1f_small_portrait
+    size: small
+    aspect_ratio: portrait
+    image: /content/drive/MyDrive/natural_work/tests2/inputs/B_labrador_small_wide.jpg
+    prompt: "The dog in image 1 wags its tail and barks happily on the grass."
+  - name: t2_B_small_square        # vs p1f_small_square
+    size: small
+    aspect_ratio: square
+    image: /content/drive/MyDrive/natural_work/tests2/inputs/B_labrador_small_wide.jpg
+    prompt: "The dog in image 1 wags its tail and barks happily on the grass."
+  - name: t2_A_small_landscape     # vs p2_A_tall_to_small_landscape
+    size: small
+    aspect_ratio: landscape
+    image: /content/drive/MyDrive/natural_work/tests2/inputs/A_monalisa_tall.jpg
+    prompt: "The woman in image 1 slowly smiles and turns her head slightly toward the camera, soft ambient room sound."
+  # new combinations
+  - name: t2_B_small_landscape
+    size: small
+    aspect_ratio: landscape
+    image: /content/drive/MyDrive/natural_work/tests2/inputs/B_labrador_small_wide.jpg
+    prompt: "The dog in image 1 wags its tail and barks happily on the grass."
+  - name: t2_A_small_portrait
+    size: small
+    aspect_ratio: portrait
+    image: /content/drive/MyDrive/natural_work/tests2/inputs/A_monalisa_tall.jpg
+    prompt: "The woman in image 1 slowly smiles and turns her head slightly toward the camera, soft ambient room sound."
+  - name: t2_C_small_square        # old p2_C was tiny square (broken by the 160x160 size)
+    size: small
+    aspect_ratio: square
+    image: /content/drive/MyDrive/natural_work/tests2/inputs/C_manhattan_panorama.jpg
+    prompt: "The city skyline in image 1 seen from the water as clouds drift by and boats pass, sound of waves and distant horns."
+  - name: t2_C_small_landscape
+    size: small
+    aspect_ratio: landscape
+    image: /content/drive/MyDrive/natural_work/tests2/inputs/C_manhattan_panorama.jpg
+    prompt: "The city skyline in image 1 seen from the water as clouds drift by and boats pass, sound of waves and distant horns."
+  - name: t2_A_medium_portrait
+    size: medium
+    aspect_ratio: portrait
+    image: /content/drive/MyDrive/natural_work/tests2/inputs/A_monalisa_tall.jpg
+    prompt: "The woman in image 1 slowly smiles and turns her head slightly toward the camera, soft ambient room sound."
+  - name: t2_C_medium_landscape
+    size: medium
+    aspect_ratio: landscape
+    image: /content/drive/MyDrive/natural_work/tests2/inputs/C_manhattan_panorama.jpg
+    prompt: "The city skyline in image 1 seen from the water as clouds drift by and boats pass, sound of waves and distant horns."

@@ -1,0 +1,30 @@
+# tests2 part 2: --match-composition (pad each reference to the output's shape, never crop), blur vs black fill.
+# Compare with refs512 jobs that passed the same references whole:
+#   B (dog, 500x412)  -> small landscape: t2_B_small_landscape (feet cut at the bottom)
+#   A (Mona Lisa, tall) -> small landscape: t2_A_small_landscape (top of the head cut; portrait->landscape, worst case)
+name: pad
+defaults:
+  frames: 22
+  seed: 42
+  ref_short_edge: 512
+  size: small
+  aspect_ratio: landscape
+  match_composition: true
+  lora: []   # no LoRA, like refs512 (lora1 became the default on 2026-12-08)
+jobs:
+  - name: t2pad_B_small_landscape_blur
+    pad_fill: blur
+    image: /content/drive/MyDrive/natural_work/tests2/inputs/B_labrador_small_wide.jpg
+    prompt: "The dog in image 1 wags its tail and barks happily on the grass."
+  - name: t2pad_B_small_landscape_black
+    pad_fill: black
+    image: /content/drive/MyDrive/natural_work/tests2/inputs/B_labrador_small_wide.jpg
+    prompt: "The dog in image 1 wags its tail and barks happily on the grass."
+  - name: t2pad_A_small_landscape_blur
+    pad_fill: blur
+    image: /content/drive/MyDrive/natural_work/tests2/inputs/A_monalisa_tall.jpg
+    prompt: "The woman in image 1 slowly smiles and turns her head slightly toward the camera, soft ambient room sound."
+  - name: t2pad_A_small_landscape_black
+    pad_fill: black
+    image: /content/drive/MyDrive/natural_work/tests2/inputs/A_monalisa_tall.jpg
+    prompt: "The woman in image 1 slowly smiles and turns her head slightly toward the camera, soft ambient room sound."

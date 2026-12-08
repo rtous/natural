@@ -1,4 +1,10 @@
-# Size, aspect-ratio and reference tests (Colab T4, 2026-12-07)
+# Tests (Colab T4)
+
+Two rounds:
+1. [Size, aspect-ratio and reference tests, 2026-12-07](#round-1-size-aspect-ratio-and-reference-tests-2026-12-07)
+2. [Reference size 512 and padding references (`--match-composition`), 2026-12-08](#round-2-reference-size-512-and-padding-references-2026-12-08)
+
+## Round 1: size, aspect-ratio and reference tests (2026-12-07)
 
 These tests check every output shape (`--aspect-ratio landscape|portrait|square`) at the tiny, small and medium sizes.
 
@@ -12,7 +18,7 @@ These tests check every output shape (`--aspect-ratio landscape|portrait|square`
   - **C:** Manhattan skyline, 3840×1464 (panorama)
 - **Shapes:** sizes below are width × height, as in the README. The aspect ratio is the **output video's** shape. Reference images are passed to the model whole and resized to `--ref-short-edge`. The model reframes them itself, and only reference videos are cropped to the output shape. Each preview shows 3 frames of the video.
 
-## Results
+### Results
 
 | job | reference | output (W×H) | time | result |
 |---|---|---|---|---|
@@ -29,7 +35,7 @@ These tests check every output shape (`--aspect-ratio landscape|portrait|square`
 | p2_C_panorama_to_tiny_square | C | 160×160 | 417 s | ❌ blocks and patches, the skyline is barely recognisable |
 | p2_AB_two_refs_to_medium_landscape | A + B | 832×480 | 767 s | ✅ very good: the woman sits on the grass and pets the dog |
 
-## Findings
+### Findings
 
 1. **Tiny square (160×160) is broken** with any reference: the frames fill with blocks and colour patches. The same dog reference works at every other size and shape, so the problem is the size, not the reference. This is why `tiny` was removed.
 2. **Tiny portrait shows faint vertical seams** in 3 out of 3 runs. Tiny landscape had none.
@@ -38,7 +44,7 @@ These tests check every output shape (`--aspect-ratio landscape|portrait|square`
 5. **Tiny saves little time on a T4.** It takes about 390 s, against 435–480 s for small and 565–770 s for medium, because streaming the model from disk takes most of each step.
 6. **Generating without a reference doesn't work.** `infer_ref2va.py` requires at least one reference image, video or audio, though DiffSynth's pipeline would accept none. A planned text-only part of these tests (`part1_noref`) stopped with `ValueError: Give at least one reference`. It was replaced by the same 5 sizes and shapes with reference B.
 
-## Previews
+### Previews
 
 **Tiny (160p)**
 
@@ -72,3 +78,77 @@ These tests check every output shape (`--aspect-ratio landscape|portrait|square`
   ![p1f_medium_portrait](tests/p1f_medium_portrait.jpg)
 - p2_AB_two_refs_to_medium_landscape (832×480)
   ![p2_AB_two_refs_to_medium_landscape](tests/p2_AB_two_refs_to_medium_landscape.jpg)
+
+## Round 2: reference size 512 and padding references (2026-12-08)
+
+Two questions: does the small size need its own 384-px references (it used them until now), and should reference images be passed whole, or padded to the video's shape (`prep_image.py`, now `--match-composition`)?
+
+- **Setup:** Colab T4, `GPU_TYPE=t4`, repo at `6d929dd` (whole references) and with `--match-composition` (padding jobs), DiffSynth-Studio `59e064d`, turbo 4 steps, 22 frames, seed 42, **no LoRA** (`lora: []`), `ref_short_edge: 512` in every job.
+- **Jobs files:** [`jobs/tests/tests2_refs512.yaml`](../jobs/tests/tests2_refs512.yaml) and [`jobs/tests/tests2_pad.yaml`](../jobs/tests/tests2_pad.yaml); outputs and the running log (`progress.md`) are on Drive in `natural_work/tests2/`. Same reference images as round 1 (A Mona Lisa 3840×5723, B Labrador 500×412, C Manhattan panorama 3840×1464). Sizes are width × height.
+- **Stopped early:** the last two padding jobs (Mona Lisa into landscape, padded with blur / black) weren't run; the two dog jobs answered the question.
+
+### Results
+
+**Part 1, references whole** (`match_composition: false`):
+
+| job | reference | output (W×H) | time | result |
+|---|---|---|---|---|
+| t2_B_small_portrait | B | 320×544 | 472 s | ✅ very good; closer to the reference than round 1 at 384 px (481 s): whole dog in frame, the ref's pose in frame 1 (384 px cut the tail at the edge) |
+| t2_B_small_square | B | 320×320 | 418 s | ✅ very good; clean in all 3 frames (384 px, 434 s, had a garbled face in its middle frame) |
+| t2_A_small_landscape | A | 544×320 | 496 s | ✅ very good; same framing as at 384 px (479 s), without its light strips at the left/right edges. **Reframed:** head-and-shoulders close-up, top of the head cut |
+| t2_B_small_landscape | B | 544×320 | 471 s | ✅ good; **reframed:** tighter than the ref, feet cut at the bottom |
+| t2_A_small_portrait | A | 320×544 | 503 s | ✅ very good; **composition kept:** the whole painting, head, hands, background |
+| t2_C_small_square | C | 320×320 | 507 s | ✅ very good, no blocks (round 1's broken panorama run was at 160×160). **Reframed:** skyline shrunk, sky and water invented |
+| t2_C_small_landscape | C | 544×320 | 568 s | ✅ good; same reframing as the square |
+| t2_A_medium_portrait | A | 480×832 | 671 s | ✅ very good; composition kept, slow push-in; a thin white strip at the top/left edges in frame 1 only |
+| t2_C_medium_landscape | C | 832×480 | 751 s | ✅ very good; same reframing as at small |
+
+**Part 2, references padded to the video's shape** (`match_composition: true`), B into small landscape (544×320); compare t2_B_small_landscape above:
+
+| job | fill | time | result |
+|---|---|---|---|
+| t2pad_B_small_landscape_blur | blur | 509 s | ✅ composition kept: the whole dog with its feet, as in the ref. The blurred borders appear in the video as soft out-of-focus bands down the left and right edges |
+| t2pad_B_small_landscape_black | black | 505 s | ✅ the black borders appear as solid black bars (pillarbox): the ref's own 4:3 frame inside the 16:9 video. Frame 1 is the ref; later the dog moves and its feet leave the window |
+
+### Findings
+
+1. **512-px references at the small size: as fast as 384 px, and as close or closer to the reference.** The small size's 384-px override was removed; `--ref-short-edge` now depends only on `GPU_TYPE`.
+2. **Passed whole, a reference keeps its composition only when its shape matches the video's.** Otherwise the model reframes it: it crops in (tall image → close-up, top of the head cut; a 500×412 photo in 544×320 loses the feet) or invents around it (panorama → skyline shrunk, new sky and water). Even a small shape difference does it.
+3. **Padding keeps the reference's framing, and the model copies the borders literally.** Black gives black bars (the video shows the reference's own frame), blur gives soft blurred bands. That is the intended behaviour of `--match-composition`, now the default, with **black** as the default fill. Within the bars the subject can still move, as in any video.
+4. **The simplest way to avoid both reframing and bars: choose `--aspect-ratio` from the image's shape** (finding 2: A in portrait).
+5. **Large references are fine on the T4 at 512 px:** the panorama (1344×512 after resizing, the largest) took the longest small run (568 s), with no memory problems. The 160×160 failure of round 1 was the output size, not the panorama.
+
+### Previews
+
+Each preview shows the first, middle and last frame.
+
+**References whole, small (320p)**
+
+- t2_B_small_portrait (320×544)
+  ![t2_B_small_portrait](tests2/t2_B_small_portrait.jpg)
+- t2_B_small_square (320×320)
+  ![t2_B_small_square](tests2/t2_B_small_square.jpg)
+- t2_B_small_landscape (544×320), feet cut
+  ![t2_B_small_landscape](tests2/t2_B_small_landscape.jpg)
+- t2_A_small_landscape (544×320), close-up
+  ![t2_A_small_landscape](tests2/t2_A_small_landscape.jpg)
+- t2_A_small_portrait (320×544), composition kept
+  ![t2_A_small_portrait](tests2/t2_A_small_portrait.jpg)
+- t2_C_small_square (320×320)
+  ![t2_C_small_square](tests2/t2_C_small_square.jpg)
+- t2_C_small_landscape (544×320)
+  ![t2_C_small_landscape](tests2/t2_C_small_landscape.jpg)
+
+**References whole, medium (480p)**
+
+- t2_A_medium_portrait (480×832)
+  ![t2_A_medium_portrait](tests2/t2_A_medium_portrait.jpg)
+- t2_C_medium_landscape (832×480)
+  ![t2_C_medium_landscape](tests2/t2_C_medium_landscape.jpg)
+
+**References padded (`--match-composition`), B into small landscape (544×320)**
+
+- t2pad_B_small_landscape_blur: soft blurred bands at the edges
+  ![t2pad_B_small_landscape_blur](tests2/t2pad_B_small_landscape_blur.jpg)
+- t2pad_B_small_landscape_black: black bars
+  ![t2pad_B_small_landscape_black](tests2/t2pad_B_small_landscape_black.jpg)

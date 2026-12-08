@@ -111,7 +111,7 @@ When the shapes already match (e.g. a portrait photo and `--aspect-ratio portrai
 - **Resolution:** only the shape changes; the pipeline resizes references itself, by their short edge (`--ref-short-edge`: 512 px on a T4, 1024 with `GPU_TYPE=big`). For a padded reference that is the padded canvas's short edge.
 - **Reference videos** are always center-cropped to the video's shape, as in DiffSynth's training.
 - **In `run_batch.py`:** `match_composition: false` / `pad_fill: black` per job. **In the RunPod API:** `"match_composition"` / `"pad_fill"`.
-- **Tests:** whether padding keeps the composition, and blur vs black borders, are being tested in tests2 (results will go in [`docs/TESTS.md`](docs/TESTS.md)).
+- **Tested** ([`docs/TESTS.md`](docs/TESTS.md), round 2): passed whole, a reference keeps its composition only when its shape matches the video's; otherwise the model crops in or invents around it. Padded, the framing is kept and the borders are copied literally: black gives black bars, `blur` soft blurred bands.
 
 ### Seeing the padded image, or cropping: `prep_image.py`
 
