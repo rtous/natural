@@ -96,7 +96,7 @@ The video's shape (`--aspect-ratio`) doesn't have to match the reference image's
 
 | | `--match-composition` (default) | `--no-match-composition` |
 |---|---|---|
-| what the model gets | the whole image, padded to the video's shape with borders (blurred by default); never cropped | the image as it is |
+| what the model gets | the whole image, padded to the video's shape with borders (black by default); never cropped | the image as it is |
 | result | the composition is kept: the framing of the image is what you see | the model reframes the subject freely: a tall image becomes a close-up with the top of the head cut off, a 4:3 photo in a 16:9 video loses the feet |
 | cost | the borders take part of the reference: ~2/3 of it for a portrait image in a landscape video, and the subject gets fewer pixels | none; the model may invent the missing parts of the scene |
 
@@ -105,7 +105,7 @@ When the shapes already match (e.g. a portrait photo and `--aspect-ratio portrai
 | option | default | effect |
 |---|---|---|
 | `--match-composition` / `--no-match-composition` | on | pad each reference image to the video's aspect ratio / pass it as it is |
-| `--pad-fill` | blur | border fill: `blur` (a blurred, stretched copy of the image) or a colour, e.g. `black` |
+| `--pad-fill` | black | border fill: a colour, or `blur` (a blurred, stretched copy of the image). The model copies the borders into the video, so black gives black bars (pillarbox/letterbox) and `blur` soft blurred bands |
 
 - **Several references:** each one is padded (or not) the same way.
 - **Resolution:** only the shape changes; the pipeline resizes references itself, by their short edge (`--ref-short-edge`: 512 px on a T4, 1024 with `GPU_TYPE=big`). For a padded reference that is the padded canvas's short edge.
@@ -124,7 +124,7 @@ When the shapes already match (e.g. a portrait photo and `--aspect-ratio portrai
 
 | option | default | effect |
 |---|---|---|
-| `--mode pad\|crop\|stretch` | pad | pad: keep the whole image with blurred (or `--fill black`) borders; crop: center-crop to the aspect ratio; stretch: distort |
+| `--mode pad\|crop\|stretch` | pad | pad: keep the whole image with black (or `--fill blur`) borders; crop: center-crop to the aspect ratio; stretch: distort |
 | `--aspect-ratio` | auto | `landscape`, `portrait` or `square`; auto picks one from the image's shape |
 | `--dims HxW` | none | the exact height × width you'll generate at (multiples of 32); the image gets that aspect ratio, and it prints `--height`/`--width` to use |
 | `--anchor` | center | the part to keep when cropping: `top` (e.g. faces), `bottom`, `left` or `right` |
@@ -213,7 +213,7 @@ There are two kinds of options. **Generation options** decide *what* video you g
 | `--frames` | 22 | snaps up to 17k+5 (22, 39, 56, …) at 24 fps |
 | `--quality turbo4\|turbo8\|full` | turbo4 | turbo LoRA with 4 or 8 steps, or no turbo (30 steps); see [Quality](#quality---quality) |
 | `--match-composition` / `--no-match-composition` | on | when the image's shape differs from `--aspect-ratio`: pad it, keeping its composition, or pass it as it is and let the model reframe it; see [Reference images](#reference-images---match-composition) |
-| `--pad-fill` | blur | border fill when padding: `blur` or a colour, e.g. `black` |
+| `--pad-fill` | black | border fill when padding: a colour or `blur`; the borders appear in the video |
 | `--output` | `outputs/ref2va.mp4` | the mp4; a `.png` preview, `.json` settings and `.latents.pt` go next to it |
 
 ### System and tuning options

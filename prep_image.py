@@ -12,8 +12,8 @@ their resolution: only the shape changes, and the pipeline resizes references it
 
 Usage
 -----
-python prep_image.py photo.jpg                       # auto aspect ratio, pad with blurred borders -> photo_prep.png
-python prep_image.py photo.jpg --fill black          # pad with black borders
+python prep_image.py photo.jpg                       # auto aspect ratio, pad with black borders -> photo_prep.png
+python prep_image.py photo.jpg --fill blur           # pad with a blurred copy of the image instead
 python prep_image.py photo.jpg --mode crop           # center-crop instead (loses part of the image)
 python prep_image.py photo.jpg --aspect-ratio square  # force an aspect ratio
 python prep_image.py photo.jpg --dims 832x480        # force exact dimensions (HEIGHTxWIDTH)
@@ -63,7 +63,7 @@ def canvas_for(img, tw, th):
     return max(1, round(h * tw / th)), h
 
 
-def pad_to_aspect(img, tw, th, fill="blur"):
+def pad_to_aspect(img, tw, th, fill="black"):
     """img on a canvas of the aspect ratio tw:th, at img's own resolution, borders filled."""
     tw, th = canvas_for(img, tw, th)
     w, h = img.size
@@ -82,7 +82,7 @@ def pad_to_aspect(img, tw, th, fill="blur"):
     return bg
 
 
-def fit_image(img, tw, th, mode="pad", anchor="center", fill="blur"):
+def fit_image(img, tw, th, mode="pad", anchor="center", fill="black"):
     """Fit img to the aspect ratio tw:th without changing its resolution (the pipeline resizes
     references itself, to --ref-short-edge). mode: crop, pad or stretch."""
     if mode == "crop":
@@ -99,7 +99,7 @@ def load_image(path):
     return ImageOps.exif_transpose(Image.open(path)).convert("RGB")
 
 
-def prepare(path, dims=None, aspect_ratio=None, mode="pad", anchor="center", fill="blur"):
+def prepare(path, dims=None, aspect_ratio=None, mode="pad", anchor="center", fill="black"):
     """Returns (source image, prepared image, use_with) where use_with is the option string for
     infer_ref2va.py: '--aspect-ratio X', or '--height H --width W' when exact dims were given."""
     img = load_image(path)
@@ -125,7 +125,7 @@ def main():
                          "crop: center-crop to the aspect ratio; stretch: distort")
     ap.add_argument("--anchor", choices=["center", "top", "bottom", "left", "right"], default="center",
                     help="Which part to keep when cropping")
-    ap.add_argument("--fill", default="blur", help="Pad fill: 'blur' (default) or a colour like black / #202020")
+    ap.add_argument("--fill", default="black", help="Pad fill: a colour (default black, e.g. #202020) or 'blur'")
     ap.add_argument("-o", "--output", help="Output path (single image) or directory (several images)")
     args = ap.parse_args()
 

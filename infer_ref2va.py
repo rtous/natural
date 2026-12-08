@@ -159,8 +159,9 @@ def build_parser():
                         "keeps its composition instead of reframing it (default). --no-match-composition "
                         "passes references whole. A portrait reference into a landscape video gets wide borders. "
                         "MODE=fl2va always pads (its frames must have the output's shape)")
-    p.add_argument("--pad-fill", default="blur",
-                   help="Border fill for --match-composition: 'blur' (default) or a colour like black / #202020")
+    p.add_argument("--pad-fill", default="black",
+                   help="Border fill for --match-composition: a colour, black by default (the model copies the borders, "
+                        "so the video gets black bars), or 'blur' (a blurred copy of the image: soft blurred bands)")
     p.add_argument("--ref-video-short-edge", type=int, default=None,
                    help="Reference video short edge (GPU_TYPE t4: 384, big/huge 768; DiffSynth default 768)")
     p.add_argument("--precision", choices=list(PRECISIONS), default="nf4",
@@ -470,7 +471,7 @@ def build_references(args, pipe, num_frames):
         if getattr(args, "match_composition", True):
             # Same shape as the output, whole image, at its own resolution: the pipeline then
             # resizes it to --ref-short-edge.
-            padded = pad_to_aspect(img, args.width, args.height, fill=getattr(args, "pad_fill", "blur"))
+            padded = pad_to_aspect(img, args.width, args.height, fill=getattr(args, "pad_fill", "black"))
             if padded.size != img.size:
                 print(f"Reference {os.path.basename(path)}: {img.width}x{img.height} -> "
                       f"{padded.width}x{padded.height} (padded to the output's shape)")
@@ -512,7 +513,7 @@ def build_keyframes(args):
     frames = []
     for path in args.image:
         img = load_image(path)
-        padded = pad_to_aspect(img, args.width, args.height, fill=getattr(args, "pad_fill", "blur"))
+        padded = pad_to_aspect(img, args.width, args.height, fill=getattr(args, "pad_fill", "black"))
         if padded.size != img.size:
             print(f"Frame {os.path.basename(path)}: {img.width}x{img.height} -> "
                   f"{padded.width}x{padded.height} (padded to the output's shape)")

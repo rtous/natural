@@ -129,7 +129,7 @@ As in the main README ([Options](../README.md#options)), request keys are of two
 | `frames` | `56` | 22 (default, ~0.9 s), 39, 56, … at 24 fps |
 | `quality` | `"turbo8"` | `turbo4` (default), `turbo8`, or `full` (no turbo, 30 steps); see [Quality](../README.md#quality---quality). `turbo8` needs the 8-step file on the volume (`download_models.py --turbo-steps 4 8`) |
 | `match_composition` | `true` | pad each reference image to the output's shape (whole image, never cropped), so the model keeps its composition; `false` sends it as it is and the model reframes it |
-| `pad_fill` | `"blur"` | border fill when padding: `"blur"` or a colour, e.g. `"black"` |
+| `pad_fill` | `"black"` | border fill when padding: a colour or `"blur"`. The borders appear in the video (black bars, or soft blurred bands) |
 
 **System and tuning keys** (any other `infer_ref2va.py` option, by its long name with `_`; see the main README's [System and tuning options](../README.md#system-and-tuning-options)):
 
