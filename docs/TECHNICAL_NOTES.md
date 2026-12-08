@@ -92,6 +92,8 @@ LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is 
 
 ## 7. Using `lora1.safetensors` (the user's LoRA)
 
+**Default since 2026-12-08:** `lora1.safetensors:1.0` is applied when no `--lora` is given (`DEFAULT_LORAS` in `infer_ref2va.py`, looked up in `LORA_DIR`, default `./loras`). `--lora` replaces it and `--no-lora` / `lora: []` removes it. A missing file stops before the models load. The tests in `docs/TESTS.md` ran without it, and their jobs files say `lora: []`.
+
 **What it is:**
 - Native MiniMax/ComfyUI key layout (`diffusion_model.blocks.N.attn.qkv_proj`, `attn.out_proj`, `mlp.fc1/fc2`, plus `audio_patch_proj` and `final_layer.audio_out`), 420 tensors, rank 16.
 - It has no alpha (tensor or metadata) and no metadata at all, so the trigger word and base variant are unknown. It is assumed to be **Ref2VA**.

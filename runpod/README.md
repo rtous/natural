@@ -135,7 +135,7 @@ As in the main README ([Options](../README.md#options)), request keys are of two
 
 | key | example | notes |
 |---|---|---|
-| `lora` | `["lora1.safetensors:1.0"]` | normally always `lora1`. File names in `LORA_DIR`, with optional strength; `repo_id:file` only works if that file is already on the volume |
+| `lora` | `["lora1.safetensors:0.8"]` | default (key absent): `lora1.safetensors:1.0`, which must be in `LORA_DIR`. A list replaces it; `[]` applies none. File names in `LORA_DIR`, with optional strength; `repo_id:file` only works if that file is already on the volume |
 | `seed` | `7` | default 42; same request + same seed = same video |
 | `steps` | `50` | only with `"quality": "full"` (default 30; 50 is the optimum) |
 | `height`, `width` | `576`, `1024` | exact dimensions (both together) instead of `size` and `aspect_ratio` |

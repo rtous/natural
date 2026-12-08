@@ -19,8 +19,10 @@ Examples
 # Reference image + prompt, with the lightx2v 4-step Ref2VA turbo LoRA (default)
 python infer_ref2va.py --image ref.png --prompt "The woman in image 1 waves and says 'hello!'"
 
-# Add your own LoRA (local file or hf repo:file), with a strength
+# lora1 is applied by default (loras/lora1.safetensors, strength 1.0). Another LoRA instead
+# (local file, a name in LORA_DIR, or hf repo:file), with a strength; or none
 python infer_ref2va.py --image ref.png --prompt "..." --lora my_lora.safetensors:0.8
+python infer_ref2va.py --image ref.png --prompt "..." --no-lora
 
 # Portrait output at native 768p (big GPU only)
 GPU_TYPE=big python infer_ref2va.py --image ref.png --prompt "..." --size large --aspect-ratio portrait
@@ -53,6 +55,10 @@ QUALITIES = {
     "turbo8": dict(no_turbo=False, turbo_steps=8, steps=8),
     "full": dict(no_turbo=True, turbo_steps=None, steps=30),
 }
+# The LoRA(s) applied when none is given (--lora replaces them, --no-lora / `lora: []` removes them).
+# lora1 is the user's LoRA, fetched by download_models.py into loras/; names are looked up in
+# LORA_DIR (default <repo>/loras).
+DEFAULT_LORAS = ["lora1.safetensors:1.0"]
 # Options fixed when the models are loaded; everything else can change per generation.
 PIPELINE_OPTIONS = ("precision", "pruned", "offload", "dtype", "attention")
 
@@ -109,8 +115,11 @@ def build_parser():
                         "and a second --image is the last frame")
     p.add_argument("--video", help="Reference video (silent; not with MODE=fl2va)")
     p.add_argument("--audio", help="Reference audio / voice (not with MODE=fl2va)")
-    p.add_argument("--lora", action="append", default=[],
-                   help="Extra LoRA: local.safetensors[:strength] or repo_id:file.safetensors[:strength] (repeatable)")
+    p.add_argument("--lora", action="append", default=None,
+                   help="LoRA: local.safetensors[:strength], a file name in LORA_DIR (default ./loras) or "
+                        "repo_id:file.safetensors[:strength] (repeatable). Default: lora1.safetensors:1.0 "
+                        "(DEFAULT_LORAS); giving --lora replaces it")
+    p.add_argument("--no-lora", action="store_true", help="No LoRA (besides the turbo LoRA of --quality)")
     p.add_argument("--quality", choices=list(QUALITIES), default="turbo4",
                    help="turbo4: lightx2v turbo LoRA, 4 steps (fastest). turbo8: 8-step turbo LoRA, ~2x slower "
                         "(download it with download_models.py --turbo-steps 4 8). full: no turbo LoRA, 30 steps "
@@ -209,12 +218,31 @@ def apply_defaults(args):
     if height is None:
         args.height, args.width = dims[aspect]
     _apply_quality(args)
+    _apply_lora_default(args)
     if getattr(args, "flow_shift", None) is None:
         args.flow_shift = 6.0 if args.mode == "fl2va" and not args.no_turbo else 12.0
     model_files(getattr(args, "precision", "nf4"), getattr(args, "pruned", False), args.mode)  # fail early on e.g. fp8 without --pruned
     _check_gpu_type(args, gpu)
     _check_mode_inputs(args)
     return args
+
+
+def _apply_lora_default(args):
+    """--lora unset -> DEFAULT_LORAS; --no-lora -> none. Fails early if the default file is missing."""
+    if not hasattr(args, "lora"):  # e.g. run_batch.py's model-load options
+        return
+    if getattr(args, "no_lora", False):
+        args.lora = []
+    elif args.lora is None:
+        args.lora = list(DEFAULT_LORAS)
+        if getattr(args, "from_latents", None):  # decoding only: no LoRA is loaded
+            return
+        for spec in args.lora:
+            name = spec.rpartition(":")[0] if _is_float(spec.rpartition(":")[2]) else spec
+            if not (os.path.exists(name) or os.path.exists(os.path.join(lora_dir(), name))):
+                raise ValueError(f"The default LoRA {name} isn't in {lora_dir()}: download it "
+                                 "(python download_models.py) or run without it (--no-lora, or lora: [] in a "
+                                 "jobs file / request)")
 
 
 def _check_mode_inputs(args):
@@ -286,14 +314,22 @@ def setup_env(args):
 
 # ----------------------------------------------------------------------------- helpers
 
+def lora_dir():
+    """Where bare LoRA file names are looked up: LORA_DIR, default <repo>/loras."""
+    return os.environ.get("LORA_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "loras"))
+
+
 def parse_lora(spec):
-    """`path[:strength]` or `hf_repo/name:file.safetensors[:strength]`."""
+    """`path[:strength]`, `name.safetensors[:strength]` (in LORA_DIR) or
+    `hf_repo/name:file.safetensors[:strength]`."""
     strength = 1.0
     head, _, tail = spec.rpartition(":")
     if head and _is_float(tail):
         spec, strength = head, float(tail)
     if os.path.exists(spec):
         return spec, None, strength
+    if not os.path.isabs(spec) and os.path.exists(os.path.join(lora_dir(), spec)):
+        return os.path.join(lora_dir(), spec), None, strength
     if ":" in spec:  # repo:file
         repo, file = spec.split(":", 1)
         return None, (repo, file), strength

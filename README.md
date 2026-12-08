@@ -57,7 +57,7 @@ curl -fsSL https://raw.githubusercontent.com/rtous/natural/main/download_local.s
 - **Options:** if you've cloned the repo, run `bash download_local.sh` instead. Set `DEST=/other/dir` to change the folder and `HF_TOKEN=hf_...` to use a token. Extra arguments go to `download_models.py`, e.g. `bash download_local.sh --dry-run` or `--pruned`.
 - **Interruptions:** on a Mac, the script keeps the computer awake (`caffeinate`) until it finishes. If the download stops anyway, run it again; finished files are skipped.
 
-## Quick start in Colab: `lora1` + an image from Drive + a prompt
+## Quick start in Colab: an image from Drive + a prompt (with `lora1`)
 
 Cell 1, setup: run the [Setup](#setup-colab-once-per-runtime) cell above once per runtime. Skip it if the session is still alive.
 
@@ -69,7 +69,6 @@ PROMPT = "The subject in image 1 ..."                          # refer to the im
 OUT    = "/content/drive/MyDrive/natural_work/outputs/my_test.mp4"
 
 !python infer_ref2va.py --image "{IMAGE}" --prompt "{PROMPT}" \
-    --lora loras/lora1.safetensors:1.0 \
     --frames 22 --output "{OUT}"
 ```
 
@@ -82,7 +81,7 @@ Video(OUT, embed=True)
 ```
 
 - **Speed:** the 4-step turbo LoRA is on by default, ≈11 min per clip on a T4. For full sampling without turbo add `--quality full`, ≈40 min on a T4. See [Quality](#quality---quality).
-- **LoRA strength:** the number after the path, e.g. `loras/lora1.safetensors:0.8`.
+- **LoRA:** `lora1` (`loras/lora1.safetensors`, strength 1.0) is applied by default. `--lora lora1.safetensors:0.8` changes its strength, `--lora other.safetensors` uses another LoRA instead, and `--no-lora` none.
 - **Clip length:** `--frames` takes 22 (minimum, ≈0.9 s), 39, 56 (≈2.3 s), … Longer clips are slower.
 - **Output files:** writing to Drive means the result survives a Colab crash. A `.png` (3 frames) and a `.json` (settings and timing) are saved next to the mp4.
 - **Prompts:** see [Writing prompts](#writing-prompts) below for how to refer to the image.
@@ -194,7 +193,7 @@ Video("outputs/example/rocket.mp4", embed=True)
 ```python
 !python infer_ref2va.py --image ref.png \
     --prompt "The rocket in image 1 lifts off with a roar." \
-    --lora loras/lora1.safetensors:1.0 --frames 5 --output outputs/test.mp4
+    --frames 5 --output outputs/test.mp4
 # re-decode after a crash during VAE decode:
 !python infer_ref2va.py --from-latents outputs/test.latents.pt --output outputs/test.mp4
 ```
@@ -223,7 +222,7 @@ There are two kinds of options. **Generation options** decide *what* video you g
 |---|---|---|
 | `MODE=ref2va\|fl2va` (environment variable) | ref2va | not an option: set once per machine. Which model is downloaded and loaded; see [Mode](#mode-mode-ref2va-or-fl2va) |
 | `GPU_TYPE=t4\|big\|huge` (environment variable) | t4 | not an option: set once per machine. Sets the defaults marked "t4/big" below and which `--precision` values are allowed; see [GPU types](#gpu-types-gpu_type) |
-| `--lora SPEC[:strength]` | none | the LoRA(s) to apply, normally always `loras/lora1.safetensors:1.0`. A local `.safetensors` or `repo_id:file.safetensors`; can be repeated |
+| `--lora SPEC[:strength]` / `--no-lora` | `lora1.safetensors:1.0` | the LoRA(s) to apply; `lora1` by default (`DEFAULT_LORAS` in `infer_ref2va.py`). A local `.safetensors`, a file name in `LORA_DIR` (default `./loras`) or `repo_id:file.safetensors`; can be repeated. Giving `--lora` replaces the default; `--no-lora` (`lora: []` in a jobs file or request) applies none. If `lora1` hasn't been downloaded, generation stops at once and says so |
 | `--seed` | 42 | the random seed: same settings + same seed = same video; change it for a variation |
 | `--precision nf4\|int8\|fp8\|bf16` | nf4 | which weights to load; see [Model precision](#model-precision---precision) |
 | `--pruned` | off | ~20B AdaLN-pruned DiT, a smaller download |
@@ -297,7 +296,7 @@ Set it once, then run the tools as usual:
 
 ```python
 %env GPU_TYPE=big          # Colab: one cell per session (os.environ["GPU_TYPE"] = "big" also works)
-!python infer_ref2va.py --image ref.png --prompt "..." --lora loras/lora1.safetensors:1.0
+!python infer_ref2va.py --image ref.png --prompt "..."
 !python run_batch.py jobs/example.yaml
 ```
 
@@ -340,7 +339,7 @@ The output dimensions come from two options. `--size` sets the resolution and `-
 Every shape of a size has the same short side, so a square has about 57% of the pixels of landscape or portrait (cheaper, less detail). All values are multiples of 32 (the model's total downsample). Landscape and portrait are close to 16:9 and 9:16 (832×480 is 1.73:1, 1344×768 is 1.75:1, true 16:9 is 1.78:1); crop afterwards if you need exact 16:9.
 
 ```python
-!python infer_ref2va.py --size small --image ref.png --prompt "..." --lora loras/lora1.safetensors:1.0
+!python infer_ref2va.py --size small --image ref.png --prompt "..."
 !python infer_ref2va.py --aspect-ratio portrait ...                 # 480×832
 !python infer_ref2va.py --size large ...                            # native 768p, big GPU only (GPU_TYPE=big)
 !python infer_ref2va.py --height 576 --width 1024 ...              # exact dimensions, overrides both

@@ -9,7 +9,8 @@ Job input (JSON), all keys optional except prompt and at least one reference:
   "images": ["https://.../ref.jpg", "data:image/png;base64,..."],   # URL, data URI or plain base64
                                          # MODE=fl2va: first frame (and last frame); none: text -> video
   "video": "https://...",  "audio": "https://...",                  # optional references (ref2va only)
-  "lora": ["lora1.safetensors:1.0"],     # names are looked up in LORA_DIR; "repo_id:file" also works
+  "lora": ["lora1.safetensors:1.0"],     # the default (lora1) when absent; [] for none. Names are
+                                         # looked up in LORA_DIR; "repo_id:file" also works
   "size": "medium", "aspect_ratio": "portrait", "frames": 22, "seed": 42, ...
   "match_composition": true   # pad each reference image to the output's shape (default); false: send it whole
 }
@@ -47,7 +48,8 @@ VOLUME = os.environ.get("VOLUME", "/runpod-volume")
 os.environ.setdefault("GPU_TYPE", "big")  # read by infer_ref2va.apply_defaults
 os.environ.setdefault("DIFFSYNTH_MODEL_BASE_PATH", os.path.join(VOLUME, "models"))
 os.environ.setdefault("DIFFSYNTH_SKIP_DOWNLOAD", "true")  # a missing file fails instead of downloading 35 GB
-LORA_DIR = os.environ.get("LORA_DIR", os.path.join(VOLUME, "loras"))
+os.environ.setdefault("LORA_DIR", os.path.join(VOLUME, "loras"))  # also read by infer_ref2va (default LoRA)
+LORA_DIR = os.environ["LORA_DIR"]
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import infer_ref2va as ir  # noqa: E402
@@ -136,8 +138,9 @@ def build_args(job_input, workdir):
         args.video = fetch(job_input["video"], workdir, "ref_video", ".mp4")
     if job_input.get("audio"):
         args.audio = fetch(job_input["audio"], workdir, "ref_audio", ".wav")
-    loras = job_input.get("lora") or []
-    args.lora = [resolve_lora(s) for s in ([loras] if isinstance(loras, str) else loras)]
+    if "lora" in job_input:  # absent: the default LoRA (infer_ref2va.DEFAULT_LORAS); []: none
+        loras = job_input["lora"] or []
+        args.lora = [resolve_lora(s) for s in ([loras] if isinstance(loras, str) else loras)]
     args.output = os.path.join(workdir, "out.mp4")
 
     if not args.prompt:
