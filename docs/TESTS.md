@@ -4,7 +4,7 @@ These tests check every output shape (`--aspect-ratio landscape|portrait|square`
 
 > **The `tiny` size (160p) was removed after these tests** because of findings 1, 2 and 5. Its results are kept here as the reason. The jobs files now give those jobs explicit `height`/`width`, so they can still be rerun. They also cover reference images of different shapes and sizes, and two references in one job. Large (768p) needs a big GPU and wasn't tested.
 
-- **Setup:** repo at commit `56a84eb`, Colab T4, `--gpu-type t4` (disk offload), turbo 4 steps, 22 frames, seed 42, no extra LoRA.
+- **Setup:** repo at commit `56a84eb`, Colab T4, `GPU_TYPE=t4` (disk offload), turbo 4 steps, 22 frames, seed 42, no extra LoRA.
 - **Jobs files:** [`jobs/tests/part1_fixedref.yaml`](../jobs/tests/part1_fixedref.yaml) and [`jobs/tests/part2_refs.yaml`](../jobs/tests/part2_refs.yaml), run with `run_batch.py`. The reference images live on Drive in `natural_work/tests/inputs/`. To rerun, change the paths.
 - **Reference images (Wikimedia Commons):**
   - **A:** Mona Lisa, 3840×5723 (tall, large)

@@ -63,7 +63,7 @@ Environment variables (all optional):
 
 | variable | default | meaning |
 |---|---|---|
-| `GPU_TYPE` | `big` | GPU type: `big` (48 GB GPU, ~64 GB+ RAM), `huge` (80 GB GPU, 150 GB+ RAM) or `t4`. It also limits `PRECISION`; see [GPU types](../README.md#gpu-types---gpu-type) |
+| `GPU_TYPE` | `big` | GPU type: `big` (48 GB GPU, ~64 GB+ RAM), `huge` (80 GB GPU, 150 GB+ RAM) or `t4`. It also limits `PRECISION`; see [GPU types](../README.md#gpu-types-gpu_type) |
 | `PRECISION` | `nf4` | `nf4`, `int8`, `fp8` (needs `PRUNED=1`) or `bf16`; the weights must be on the volume. `big` allows only `nf4` and `int8` with `PRUNED=1`; `huge` allows all. With `OFFLOAD=cpu` (the `big` default) system RAM must hold all of them: ~35 GB nf4, ~75 GB int8, ~100 GB fp8, ~145 GB bf16 |
 | `PRUNED` | `0` | `1` uses the pruned DiT (it must be on the volume) |
 | `OFFLOAD`, `DTYPE`, `ATTENTION` | from the GPU type | override `--offload`, `--dtype`, `--attention` |
@@ -119,13 +119,13 @@ else:
 | `lora` | `["lora1.safetensors:0.8"]` | file names in `LORA_DIR`, with optional strength; `repo_id:file` only works if that file is already on the volume |
 | `size` | `"large"` | `large` (768p, native), `medium` (480p, default), `small` (320p); see the main README |
 | `aspect_ratio` | `"portrait"` | `landscape` (default, ~16:9), `portrait` (~9:16) or `square` |
-| `fit` | `"pad"` | how reference images are fitted to the output's shape: `crop` (default, center crop), `pad` (whole image, blurred borders) or `none` (as sent) |
+| `fit` | `"crop"` | reference images: `none` (default, sent whole), or fitted to the output's shape first: `crop` (center crop) or `pad` (whole image, blurred borders) |
 | `quality`, `steps` | `"quality": "full", "steps": 50` | `turbo4` (default), `turbo8`, or `full` (no turbo, 30 steps unless `steps` is given; 50 is the optimum); see [Quality](../README.md#quality---quality). `turbo8` needs the 8-step file on the volume (`download_models.py --turbo-steps 4 8`) |
 | anything else | `"frames": 56`, `"seed": 7`, `"quality": "turbo8"` | any `infer_ref2va.py` option, by its long name with `_` |
 
-Model-load options (`gpu_type`, `precision`, `pruned`, `offload`, `dtype`, `attention`) are per worker (environment variables), not per request.
+The GPU type and the model-load options (`precision`, `pruned`, `offload`, `dtype`, `attention`) are per worker (environment variables), not per request.
 
-Reference images are fitted to the output's shape automatically (`fit`, same code as `prep_image.py`, keeping their resolution), so send photos as they are and pick the `aspect_ratio` that matches them. A reference video's frames are always center-cropped to the output's shape. `height` and `width` (both together) set exact dimensions instead of `size` and `aspect_ratio`.
+Reference images are passed to the model whole by default: it gives each reference its own position grid, so the image doesn't need the output's shape, and in the tests ([`docs/TESTS.md`](../docs/TESTS.md), finding 4) tall, small and panorama references all worked uncropped. `"fit": "crop"` or `"pad"` fits them to the output's shape first (same code as `prep_image.py`, keeping their resolution); cropping can cut off part of the subject. A reference video's frames are always center-cropped to the output's shape. `height` and `width` (both together) set exact dimensions instead of `size` and `aspect_ratio`.
 
 ### Response (`output`)
 

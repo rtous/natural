@@ -9,11 +9,12 @@ Job input (JSON), all keys optional except prompt and at least one reference:
   "video": "https://...",  "audio": "https://...",                  # optional references, same forms
   "lora": ["lora1.safetensors:1.0"],     # names are looked up in LORA_DIR; "repo_id:file" also works
   "size": "medium", "aspect_ratio": "portrait", "frames": 22, "seed": 42, ...
-  "fit": "crop"     # fit reference images to the output's shape: crop (default), pad or none
+  "fit": "none"     # reference images: none (default, sent whole; the model reframes them),
+                    # or crop / pad to the output's shape first
 }
 Any other infer_ref2va.py option can be given by its long name with '_' (e.g. "quality": "full",
-"steps": 50, "ref_short_edge": 1024). Model-load options (gpu_type, precision, pruned, offload,
-dtype, attention) are set per worker with environment variables instead.
+"steps": 50, "ref_short_edge": 1024). The GPU type and the model-load options (precision, pruned,
+offload, dtype, attention) are set per worker with environment variables instead.
 
 Output: {"video": <URL or base64 mp4>, "preview": <URL or base64 png>, "encoding": "url"|"base64",
          "meta": {...settings and timing...}}
@@ -40,6 +41,7 @@ import urllib.parse
 import urllib.request
 
 VOLUME = os.environ.get("VOLUME", "/runpod-volume")
+os.environ.setdefault("GPU_TYPE", "big")  # read by infer_ref2va.apply_defaults
 os.environ.setdefault("DIFFSYNTH_MODEL_BASE_PATH", os.path.join(VOLUME, "models"))
 os.environ.setdefault("DIFFSYNTH_SKIP_DOWNLOAD", "true")  # a missing file fails instead of downloading 35 GB
 LORA_DIR = os.environ.get("LORA_DIR", os.path.join(VOLUME, "loras"))
@@ -61,7 +63,7 @@ WORKER_ARGS = None
 
 def worker_args():
     """Model-load options from the environment."""
-    argv = ["--gpu-type", os.environ.get("GPU_TYPE", "big")]
+    argv = []
     if os.environ.get("PRUNED", "0").lower() in ("1", "true", "yes"):
         argv.append("--pruned")
     for env, flag in (("PRECISION", "--precision"), ("OFFLOAD", "--offload"), ("DTYPE", "--dtype"),
@@ -139,7 +141,7 @@ def build_args(job_input, workdir):
         raise ValueError("'prompt' is required")
     if not (args.image or args.video or args.audio):
         raise ValueError("give at least one reference: 'images', 'video' or 'audio'")
-    args.fit = job_input.get("fit", "crop")
+    args.fit = job_input.get("fit", "none")
     if args.fit not in FITS:
         raise ValueError(f"'fit' must be one of {list(FITS)}, got {args.fit!r}")
     ir.apply_defaults(args)

@@ -121,7 +121,7 @@ The video has a fixed shape (`--aspect-ratio`, default landscape; see [Output si
 | `--dims HxW` | none | the exact height × width you'll generate at (multiples of 32); the image gets that aspect ratio, and it prints `--height`/`--width` to use |
 | `--anchor` | center | the part to keep when cropping: `top` (e.g. faces), `bottom`, `left` or `right` |
 
-Only the shape changes: the image keeps its resolution, because the pipeline resizes references itself (`--ref-short-edge`: 512 px on a T4, 1024 with `--gpu-type big`). Several images can be passed at once (`-o` is then a directory). The portrait and square aspect ratios haven't been tested in the pipeline yet; only landscape has.
+Only the shape changes: the image keeps its resolution, because the pipeline resizes references itself (`--ref-short-edge`: 512 px on a T4, 1024 with `GPU_TYPE=big`). Several images can be passed at once (`-o` is then a directory). The portrait and square aspect ratios haven't been tested in the pipeline yet; only landscape has.
 
 ## Writing prompts
 
@@ -203,7 +203,7 @@ Video("outputs/example/rocket.mp4", embed=True)
 | `--aspect-ratio landscape\|portrait\|square` | landscape | output shape |
 | `--height/--width` | from `--size` and `--aspect-ratio` | exact dimensions instead, both together; the model downsamples 32×, so use multiples of 32 |
 | `--frames` | 22 | snaps up to 17k+5 (5, 22, 39, 56, …) at 24 fps |
-| `--gpu-type t4\|big\|huge` | t4 | sets the defaults of the next three rows and `--offload`, and which `--precision` values are allowed; see [GPU types](#gpu-types---gpu-type) |
+| `GPU_TYPE=t4\|big\|huge` (environment variable) | t4 | not an option: set once per machine. Sets the defaults of the next three rows and `--offload`, and which `--precision` values are allowed; see [GPU types](#gpu-types-gpu_type) |
 | `--ref-short-edge` / `--ref-video-short-edge` | t4: 512 / 384, big: 1024 / 768 | reference resize; DiffSynth's defaults (2048/768) run out of memory on a T4 |
 | `--tile-decode-batch` | t4: 4, big: 32 | VAE decode batch; DiffSynth's 32 runs out of memory on a T4 |
 | `--precision nf4\|int8\|fp8\|bf16` | nf4 | which weights to load; see [Model precision](#model-precision---precision) |
@@ -220,11 +220,11 @@ Video("outputs/example/rocket.mp4", embed=True)
 
 Most of the per-step time is fixed: streaming and dequantizing the 17 GB DiT. Fewer frames therefore saves little. A GPU with more VRAM and RAM (L4, A100, G4) can keep the weights resident with `--offload cpu` and is much faster.
 
-## GPU types: `--gpu-type`
+## GPU types: `GPU_TYPE`
 
-`--gpu-type` describes the machine. It sets memory-related defaults and limits which weights (`--precision`) can be used, so a combination that can't fit fails in seconds instead of running out of memory later:
+The `GPU_TYPE` environment variable describes the machine, so it is set once per machine rather than per command: `t4` (the default when unset), `big` or `huge`. It sets memory-related defaults and limits which weights (`--precision`) can be used, so a combination that can't fit fails in seconds instead of running out of memory later:
 
-| `--gpu-type` | for | `--precision` allowed | `--quality` allowed |
+| `GPU_TYPE` | for | `--precision` allowed | `--quality` allowed |
 |---|---|---|---|
 | `t4` (default) | free Colab T4: 15 GB GPU, 12 GB RAM | `nf4` | `turbo4`, `turbo8`, `full` |
 | `big` | 48 GB GPU (A6000, L40S…) with ~64 GB+ RAM | `nf4`; `int8` only with `--pruned` | `turbo4`, `turbo8`, `full` |
@@ -241,12 +241,21 @@ The `t4` defaults include several compromises made to fit a free Colab T4. `big`
 | `--ref-video-short-edge` | 384 | 768 | same for a reference video (DiffSynth's default) |
 | `--tile-decode-batch` | 4 | 32 | faster final VAE decode (DiffSynth's default); no quality change |
 
+Set it once, then run the tools as usual:
+
 ```python
-!python infer_ref2va.py --gpu-type big --image ref.png --prompt "..." --lora loras/lora1.safetensors:1.0
-!python run_batch.py jobs/example.yaml --gpu-type big
+%env GPU_TYPE=big          # Colab: one cell per session (os.environ["GPU_TYPE"] = "big" also works)
+!python infer_ref2va.py --image ref.png --prompt "..." --lora loras/lora1.safetensors:1.0
+!python run_batch.py jobs/example.yaml
 ```
 
-- **Overrides:** an option given explicitly always wins, e.g. `--gpu-type big --ref-short-edge 2048`. In `run_batch.py`, `--gpu-type` goes on the command line, and jobs can still set `ref_short_edge` etc.
+```bash
+export GPU_TYPE=huge       # a shell / shell profile on a server
+```
+
+On RunPod it is an endpoint environment variable (default `big` there); see [`runpod/README.md`](runpod/README.md).
+
+- **Overrides:** an option given explicitly always wins over the GPU type's defaults, e.g. `--ref-short-edge 2048` with `GPU_TYPE=big`. In `run_batch.py`, jobs can still set `ref_short_edge` etc. The GPU type used is recorded in each generation's `.json` (`gpu_type`).
 - **Untested:** `big` and `huge` (`--offload cpu` in particular) haven't been run yet; test one short clip first. `--offload cpu` leaves 5 GB of VRAM headroom for activations.
 
 ## Quality: `--quality`
@@ -272,7 +281,7 @@ The output dimensions come from two options. `--size` sets the resolution and `-
 
 | `--size` | landscape (default) | portrait | square | status |
 |---|---|---|---|---|
-| `large` (768p) | 1344×768 | 768×1344 | 768×768 | the model's and the turbo LoRA's native resolution; 2.6× the pixels of medium, big GPU only (`--gpu-type big` or `huge`); not tested yet |
+| `large` (768p) | 1344×768 | 768×1344 | 768×768 | the model's and the turbo LoRA's native resolution; 2.6× the pixels of medium, big GPU only (`GPU_TYPE=big` or `huge`); not tested yet |
 | `medium` (480p, default) | 832×480 | 480×832 | 480×480 | what all of DiffSynth's Ref2VA examples use; all 3 shapes tested, clean |
 | `small` (320p) | 544×320 | 320×544 | 320×320 | experimental, reference images at 384 px; all 3 shapes tested, clean |
 
@@ -281,12 +290,12 @@ Every shape of a size has the same short side, so a square has about 57% of the 
 ```python
 !python infer_ref2va.py --size small --image ref.png --prompt "..." --lora loras/lora1.safetensors:1.0
 !python infer_ref2va.py --aspect-ratio portrait ...                 # 480×832
-!python infer_ref2va.py --gpu-type big --size large ...             # native 768p, big GPU only
+!python infer_ref2va.py --size large ...                            # native 768p, big GPU only (GPU_TYPE=big)
 !python infer_ref2va.py --height 576 --width 1024 ...              # exact dimensions, overrides both
 ```
 
-- **Combining:** `--size` and `--aspect-ratio` are independent of `--gpu-type`. Explicit options win over all of them, e.g. `--size small --ref-short-edge 512`. In `run_batch.py`, set `size: small` / `aspect_ratio: portrait` per job; in the RunPod API, `"size"` / `"aspect_ratio"`.
-- **Speed:** on a T4, one 22-frame landscape clip took 743 s medium and 482 s small (−35%). On a big GPU with the model resident (`--gpu-type big`), compute grows with the pixel count, so the gain should be larger; the text encoder, reference encoding and video decode are fixed costs it doesn't shrink.
+- **Combining:** `--size` and `--aspect-ratio` are independent of `GPU_TYPE`. Explicit options win over all of them, e.g. `--size small --ref-short-edge 512`. In `run_batch.py`, set `size: small` / `aspect_ratio: portrait` per job; in the RunPod API, `"size"` / `"aspect_ratio"`.
+- **Speed:** on a T4, one 22-frame landscape clip took 743 s medium and 482 s small (−35%). On a big GPU with the model resident (`GPU_TYPE=big`), compute grows with the pixel count, so the gain should be larger; the text encoder, reference encoding and video decode are fixed costs it doesn't shrink.
 - **Tests by shape:** [`docs/TESTS.md`](docs/TESTS.md) has the results of all 3 shapes at small and medium, with previews: all clean. It also covers references of different shapes and sizes.
 - **No 160p size:** a `tiny` (160p) size existed until 2026-12-07. It was removed because its square output came out blocky, its portrait had seams, and on a T4 it was only ~10–20% faster than small. For a very small video, generate at small and shrink it afterwards. `--height`/`--width` still allow any size.
 - **Quality:** small is coherent but drifted from the reference in the one test so far (the robot's blue chest turned silver in some frames; small text garbled). The model and the turbo LoRA were trained at 768p. For small final videos where fidelity matters, generating at medium and downscaling afterwards is safer. Details in [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) §5.
@@ -306,8 +315,8 @@ By default the weights are the 4-bit NF4 ones, the only version that fits a T4. 
 ```bash
 pip install comfy-kitchen                            # int8 and fp8 only
 python download_models.py --precision int8           # fetch the weights first
-python infer_ref2va.py --gpu-type huge --precision int8 --image ref.png --prompt "..."
-python run_batch.py jobs/example.yaml --gpu-type big --precision int8 --pruned   # 48 GB GPU
+GPU_TYPE=huge python infer_ref2va.py --precision int8 --image ref.png --prompt "..."
+GPU_TYPE=big python run_batch.py jobs/example.yaml --precision int8 --pruned   # 48 GB GPU
 ```
 
 - **Memory:** with `--offload cpu` (the `big`/`huge` default) system RAM must hold all the weights: about the download size. `--offload disk` needs less RAM but streams the weights from disk at every step, which is slow at these sizes.

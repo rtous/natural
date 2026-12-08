@@ -16,10 +16,10 @@ python infer_ref2va.py --image ref.png --prompt "The woman in image 1 waves and 
 python infer_ref2va.py --image ref.png --prompt "..." --lora my_lora.safetensors:0.8
 
 # Portrait output at native 768p (big GPU only)
-python infer_ref2va.py --image ref.png --prompt "..." --gpu-type big --size large --aspect-ratio portrait
+GPU_TYPE=big python infer_ref2va.py --image ref.png --prompt "..." --size large --aspect-ratio portrait
 
 # 8-bit weights on an 80 GB GPU (download first: download_models.py --precision int8)
-python infer_ref2va.py --image ref.png --prompt "..." --gpu-type huge --precision int8
+GPU_TYPE=huge python infer_ref2va.py --image ref.png --prompt "..." --precision int8
 
 # Full sampling without the turbo LoRA (30 steps -- ~76 s/step on a T4); --steps 50 for more
 python infer_ref2va.py --image ref.png --prompt "..." --quality full
@@ -48,9 +48,11 @@ QUALITIES = {
     "full": dict(no_turbo=True, turbo_steps=None, steps=30),
 }
 # Options fixed when the models are loaded; everything else can change per generation.
-PIPELINE_OPTIONS = ("gpu_type", "precision", "pruned", "offload", "dtype", "attention")
+PIPELINE_OPTIONS = ("precision", "pruned", "offload", "dtype", "attention")
 
-# GPU types. "defaults": defaults for those options (an option given explicitly always wins).
+# GPU types, chosen with the GPU_TYPE environment variable (default t4): it describes the machine,
+# so it is set once per machine (Colab cell, shell profile, RunPod endpoint), not per run.
+# "defaults": defaults for those options (an option given explicitly always wins).
 # "precisions": the --precision values allowed, each with the --pruned values allowed for it;
 # "qualities": the --quality values allowed. Anything else is refused: it wouldn't fit in memory
 # or would take far too long. All types default to --precision nf4.
@@ -128,41 +130,45 @@ def build_parser():
     p.add_argument("--frames", type=int, default=22,
                    help="Snapped up to 17k+5: 22 (~0.9 s, minimum), 39, 56 (~2.3 s), ... at 24 fps")
     p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--gpu-type", choices=list(GPU_TYPES), default="t4",
-                   help="GPU type. Sets the defaults of --offload, --ref-short-edge, --ref-video-short-edge and "
-                        "--tile-decode-batch (t4: disk + 512/384/4; big and huge: cpu + 1024/768/32), and which "
-                        "--precision values are allowed. t4: Colab T4, nf4 only. big: 48 GB GPU + ~64 GB RAM, "
-                        "nf4 or int8 --pruned. huge: 80 GB GPU + 150 GB+ RAM, every precision")
     p.add_argument("--ref-short-edge", type=int, default=None,
-                   help="Reference images are resized to this short edge (gpu-type t4: 512, big/huge 1024; "
+                   help="Reference images are resized to this short edge (GPU_TYPE t4: 512, big/huge 1024; "
                         "DiffSynth default 2048 OOMs on a T4)")
     p.add_argument("--ref-video-short-edge", type=int, default=None,
-                   help="Reference video short edge (gpu-type t4: 384, big/huge 768; DiffSynth default 768)")
+                   help="Reference video short edge (GPU_TYPE t4: 384, big/huge 768; DiffSynth default 768)")
     p.add_argument("--precision", choices=list(PRECISIONS), default="nf4",
                    help="Which weights to load (the file table is in download_models.py). nf4: 4-bit, ~34 GB, "
-                        "the only one that fits a T4. Which ones are allowed depends on --gpu-type. int8: 8-bit integer, ~72 GB. fp8: 8-bit float, pruned DiT "
+                        "the only one that fits a T4. Which ones are allowed depends on GPU_TYPE. int8: 8-bit integer, ~72 GB. fp8: 8-bit float, pruned DiT "
                         "only, ~98 GB, fast only on Ada/Hopper (L4, L40S, H100). bf16: full precision, ~144 GB. "
                         "int8 and fp8 need `pip install comfy-kitchen`. Not to be confused with --dtype, the "
                         "computation dtype")
     p.add_argument("--pruned", action="store_true", help="Use the ~20B AdaLN-pruned DiT (smaller download)")
     p.add_argument("--offload", choices=["disk", "cpu"], default=None,
-                   help="disk: fits 12 GB RAM (gpu-type t4). cpu: faster, needs system RAM for all the weights "
-                        "(gpu-type big/huge): ~35 GB with nf4, more with --precision int8/fp8/bf16")
+                   help="disk: fits 12 GB RAM (GPU_TYPE t4). cpu: faster, needs system RAM for all the weights "
+                        "(GPU_TYPE big/huge): ~35 GB with nf4, more with --precision int8/fp8/bf16")
     p.add_argument("--dtype", choices=["bf16", "fp16"], default="bf16",
                    help="T4 has no native bf16 (emulated); fp16 may overflow -> NaN/black output")
     p.add_argument("--attention", default=None,
                    help="Attention backend override (torch, xformers, sage_attention...)")
     p.add_argument("--tile-decode-batch", type=int, default=None,
-                   help="VAE decode tiles per batch (gpu-type t4: 4, big/huge 32; DiffSynth default 32 OOMs on a T4 at 480x832)")
+                   help="VAE decode tiles per batch (GPU_TYPE t4: 4, big/huge 32; DiffSynth default 32 OOMs on a T4 at 480x832)")
     p.add_argument("--tile-size", type=int, default=256)
     p.add_argument("--from-latents", help="Skip sampling; decode a saved *.latents.pt (e.g. after a decode crash)")
     p.add_argument("--output", default="outputs/ref2va.mp4")
     return p
 
 
+def gpu_type():
+    """The GPU type from the GPU_TYPE environment variable (default t4)."""
+    name = os.environ.get("GPU_TYPE", "t4").strip().lower()
+    if name not in GPU_TYPES:
+        raise ValueError(f"GPU_TYPE must be one of {list(GPU_TYPES)}, got {name!r}")
+    return name
+
+
 def apply_defaults(args):
-    """Fill options left unset (None) from the size, then the GPU type; set height/width
-    from --size and --aspect-ratio unless both were given. Safe to call more than once."""
+    """Fill options left unset (None) from the size, then the GPU type (GPU_TYPE); set height/width
+    from --size and --aspect-ratio unless both were given. Safe to call more than once.
+    Also sets args.gpu_type, so it is recorded in each generation's .json."""
     size_name = getattr(args, "size", "medium")
     aspect = getattr(args, "aspect_ratio", "landscape")
     if size_name not in SIZES:
@@ -171,6 +177,7 @@ def apply_defaults(args):
         raise ValueError(f"aspect_ratio must be one of {list(ASPECT_RATIOS)}, got {aspect!r}")
     size = dict(SIZES[size_name])
     dims = size.pop("dims")
+    args.gpu_type = gpu_type()
     gpu = GPU_TYPES[args.gpu_type]
     for defaults in (size, gpu["defaults"]):
         for k, v in defaults.items():
@@ -218,11 +225,11 @@ def _check_gpu_type(args, gpu):
     if pruned not in gpu["precisions"].get(precision, ()):
         what = f"--precision {precision}" + (" --pruned" if pruned else "")
         bigger = [g for g, s in GPU_TYPES.items() if pruned in s["precisions"].get(precision, ())]
-        raise ValueError(f"{what} isn't allowed on --gpu-type {args.gpu_type} (it needs more memory). "
+        raise ValueError(f"{what} isn't allowed on GPU_TYPE={args.gpu_type} (it needs more memory). "
                          f"Allowed there: {_allowed_precisions(gpu)}."
-                         + (f" It is allowed on --gpu-type {', '.join(bigger)}." if bigger else ""))
+                         + (f" It is allowed on GPU_TYPE {', '.join(bigger)}." if bigger else ""))
     if args.quality not in gpu["qualities"]:
-        raise ValueError(f"--quality {args.quality} isn't allowed on --gpu-type {args.gpu_type}. "
+        raise ValueError(f"--quality {args.quality} isn't allowed on GPU_TYPE={args.gpu_type}. "
                          f"Allowed there: {', '.join(gpu['qualities'])}")
 
 
