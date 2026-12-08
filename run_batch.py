@@ -1,4 +1,5 @@
-"""Run many Ref2VA generations (different images / prompts / LoRAs / settings) with ONE model load.
+"""Run many generations (different images / prompts / LoRAs / settings) with ONE model load, in the
+mode the MODE environment variable picks (ref2va by default, or fl2va; see infer_ref2va.py).
 
 Usage
 -----

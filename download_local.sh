@@ -4,6 +4,7 @@
 #   bash download_local.sh                       # into ~/dev/natural_local_model_files
 #   DEST=/some/dir bash download_local.sh        # somewhere else
 #   HF_TOKEN=hf_... bash download_local.sh       # optional token, avoids rate limits
+#   MODE=fl2va bash download_local.sh            # FL2VA's files instead of Ref2VA's (default)
 #   bash download_local.sh --dry-run             # extra arguments go to download_models.py
 #
 # Layout: $DEST/models/... (point DIFFSYNTH_MODEL_BASE_PATH here) and $DEST/loras/lora1.safetensors.

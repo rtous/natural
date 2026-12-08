@@ -3,6 +3,7 @@ name: part1_fixedref
 defaults:
   frames: 22
   seed: 42
+  match_composition: false  # these tests passed references whole (before the padding default)
   image: /content/drive/MyDrive/natural_work/tests/inputs/B_labrador_small_wide.jpg
   prompt: "The dog in image 1 wags its tail and barks happily on the grass."
 jobs:

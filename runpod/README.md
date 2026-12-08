@@ -17,6 +17,8 @@ your app ──HTTP──▶ RunPod endpoint ──▶ worker (this image, GPU)
                                          └─ /runpod-volume/loras/    your LoRAs
 ```
 
+**One mode per endpoint.** The worker runs Ref2VA by default, or FL2VA (first/last frame → video) with `MODE=fl2va`; see [Mode](../README.md#mode-mode-ref2va-or-fl2va). For both, create two endpoints from the same image, one with each `MODE`. They can share a network volume that holds both modes' files. Each worker loads only its own mode, so the two never compete for one GPU, and an idle endpoint costs nothing.
+
 ## 1. Put the models on a network volume (once)
 
 The 35 GB of weights don't go in the image: a huge image makes every cold start slow. They go on a RunPod **network volume**, which serverless workers mount at `/runpod-volume`.
@@ -29,6 +31,7 @@ The 35 GB of weights don't go in the image: a huge image makes every cold start 
    pip install huggingface_hub gdown
    python download_models.py --models-dir /workspace/models --lora1-path /workspace/loras/lora1.safetensors --turbo-steps 4 8
    ```
+   This gets Ref2VA's files. For an FL2VA endpoint, run the same command with `MODE=fl2va` in front (`MODE=fl2va python download_models.py ...`): it adds FL2VA's DiT (17 GB NF4) and turbo LoRAs; with NF4 the text encoder and VAEs are shared. Add ~20 GB to the volume for the second mode.
    `--turbo-steps 4 8` gets both turbo LoRAs (for `quality` `turbo4` and `turbo8`). Add `--pruned` if you want to use `PRUNED=1`, and `--precision int8|fp8|bf16` for `PRECISION` (step 3). The other precisions are much larger: make the volume at least 90 GB for int8 and 160 GB for bf16 (see [Model precision](../README.md#model-precision---precision)).
 4. Put any other LoRAs in `/workspace/loras/`. Then stop the pod; the volume keeps the files.
 
@@ -63,6 +66,7 @@ Environment variables (all optional):
 
 | variable | default | meaning |
 |---|---|---|
+| `MODE` | `ref2va` | `ref2va` or `fl2va`: which model this endpoint runs. Its files must be on the volume (step 1) |
 | `GPU_TYPE` | `big` | GPU type: `big` (48 GB GPU, ~64 GB+ RAM), `huge` (80 GB GPU, 150 GB+ RAM) or `t4`. It also limits `PRECISION`; see [GPU types](../README.md#gpu-types-gpu_type) |
 | `PRECISION` | `nf4` | `nf4`, `int8`, `fp8` (needs `PRUNED=1`) or `bf16`; the weights must be on the volume. `big` allows only `nf4` and `int8` with `PRUNED=1`; `huge` allows all. With `OFFLOAD=cpu` (the `big` default) system RAM must hold all of them: ~35 GB nf4, ~75 GB int8, ~100 GB fp8, ~145 GB bf16 |
 | `PRUNED` | `0` | `1` uses the pruned DiT (it must be on the volume) |
@@ -114,18 +118,19 @@ else:
 | key | example | notes |
 |---|---|---|
 | `prompt` | `"The robot in image 1 waves."` | required |
-| `images` | `["https://…/ref.jpg"]` | URL, `data:image/…;base64,…` or plain base64; numbered "image 1", "image 2", … in order |
-| `video`, `audio` | `"https://…/clip.mp4"` | optional references, same forms |
+| `images` | `["https://…/ref.jpg"]` | URL, `data:image/…;base64,…` or plain base64; numbered "image 1", "image 2", … in order. `MODE=fl2va`: the first frame, and a second image is the last frame; none gives text → video |
+| `video`, `audio` | `"https://…/clip.mp4"` | optional references, same forms (`ref2va` only) |
 | `lora` | `["lora1.safetensors:0.8"]` | file names in `LORA_DIR`, with optional strength; `repo_id:file` only works if that file is already on the volume |
 | `size` | `"large"` | `large` (768p, native), `medium` (480p, default), `small` (320p); see the main README |
 | `aspect_ratio` | `"portrait"` | `landscape` (default, ~16:9), `portrait` (~9:16) or `square` |
-| `fit` | `"crop"` | reference images: `none` (default, sent whole), or fitted to the output's shape first: `crop` (center crop) or `pad` (whole image, blurred borders) |
+| `match_composition` | `true` | pad each reference image to the output's shape (whole image, never cropped), so the model keeps its composition; `false` sends it whole and the model reframes it |
+| `pad_fill` | `"blur"` | border fill when padding: `"blur"` or a colour, e.g. `"black"` |
 | `quality`, `steps` | `"quality": "full", "steps": 50` | `turbo4` (default), `turbo8`, or `full` (no turbo, 30 steps unless `steps` is given; 50 is the optimum); see [Quality](../README.md#quality---quality). `turbo8` needs the 8-step file on the volume (`download_models.py --turbo-steps 4 8`) |
 | anything else | `"frames": 56`, `"seed": 7`, `"quality": "turbo8"` | any `infer_ref2va.py` option, by its long name with `_` |
 
 The GPU type and the model-load options (`precision`, `pruned`, `offload`, `dtype`, `attention`) are per worker (environment variables), not per request.
 
-Reference images are passed to the model whole by default: it gives each reference its own position grid, so the image doesn't need the output's shape, and in the tests ([`docs/TESTS.md`](../docs/TESTS.md), finding 4) tall, small and panorama references all worked uncropped. `"fit": "crop"` or `"pad"` fits them to the output's shape first (same code as `prep_image.py`, keeping their resolution); cropping can cut off part of the subject. A reference video's frames are always center-cropped to the output's shape. `height` and `width` (both together) set exact dimensions instead of `size` and `aspect_ratio`.
+`aspect_ratio` doesn't have to match the reference image's shape. When it differs, `match_composition` decides what happens: `true` (default) pads the whole image to the output's shape, so the composition is kept (never cropped; same code as `--match-composition` and `prep_image.py`); `false` sends it as it is and the model reframes the subject freely, e.g. cutting off the top of a head. Padding costs part of the reference (~2/3 for a portrait image in a landscape video). When the shapes match, both give the same result. See the main README, [Reference images](../README.md#reference-images---match-composition). The old `fit` key is refused with a message: cropping is no longer offered. A reference video's frames are always center-cropped to the output's shape. `height` and `width` (both together) set exact dimensions instead of `size` and `aspect_ratio`.
 
 ### Response (`output`)
 

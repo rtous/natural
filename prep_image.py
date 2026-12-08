@@ -1,18 +1,23 @@
-"""Prepare a reference image so it matches the video's aspect ratio (landscape, portrait, square).
+"""Pad (or crop) a reference image to the video's aspect ratio (landscape, portrait, square).
 
-Ref2VA renders on a fixed frame (--aspect-ratio x --size in infer_ref2va.py, default landscape
-832x480). If the reference has a different shape (e.g. a portrait photo), the model has to reframe
-it. Giving it a reference with the same shape as the output, and choosing an output aspect ratio
-that matches the image, avoids that. Images keep their resolution: only the shape changes, and
-the pipeline resizes references itself (--ref-short-edge).
+infer_ref2va.py already does this by default (--match-composition: pads each reference to the
+output's shape, never crops), so this script is only needed to see or save the result, to crop
+instead, or to pick an output aspect ratio from the image's shape.
+
+Why: Ref2VA gives each reference its own position grid, so any shape works, but when the reference
+and the output have different shapes the model reframes the subject (a close-up from a tall image,
+feet cut off). Giving it a reference with the output's shape keeps the composition. Images keep
+their resolution: only the shape changes, and the pipeline resizes references itself
+(--ref-short-edge).
 
 Usage
 -----
-python prep_image.py photo.jpg                       # auto orientation, center-crop -> photo_prep.png
-python prep_image.py photo.jpg --mode pad            # keep the whole image, pad with blurred borders
+python prep_image.py photo.jpg                       # auto aspect ratio, pad with blurred borders -> photo_prep.png
+python prep_image.py photo.jpg --fill black          # pad with black borders
+python prep_image.py photo.jpg --mode crop           # center-crop instead (loses part of the image)
 python prep_image.py photo.jpg --aspect-ratio square  # force an aspect ratio
 python prep_image.py photo.jpg --dims 832x480        # force exact dimensions (HEIGHTxWIDTH)
-python prep_image.py photo.jpg --anchor top          # crop keeping the top (e.g. faces)
+python prep_image.py photo.jpg --mode crop --anchor top  # crop keeping the top (e.g. faces)
 
 It prints the matching --aspect-ratio (or --height/--width for --dims) to pass to
 infer_ref2va.py / run_batch.py.
@@ -65,14 +70,19 @@ def pad_to_aspect(img, tw, th, fill="blur"):
     scale = min(tw / w, th / h)
     inner = img.resize((max(1, round(w * scale)), max(1, round(h * scale))), Image.LANCZOS)
     if fill == "blur":
-        bg = img.resize((tw, th), Image.LANCZOS).filter(ImageFilter.GaussianBlur(radius=max(tw, th) // 20))
+        # Blur a small copy (radius 1/20 of the long side, as at full size) and scale it up: same
+        # look, but fast on large photos.
+        k = min(1.0, 256 / max(tw, th))
+        small = (max(1, round(tw * k)), max(1, round(th * k)))
+        bg = (img.resize(small, Image.LANCZOS).filter(ImageFilter.GaussianBlur(radius=max(small) / 20))
+              .resize((tw, th), Image.BICUBIC))
     else:
         bg = Image.new("RGB", (tw, th), fill)
     bg.paste(inner, ((tw - inner.width) // 2, (th - inner.height) // 2))
     return bg
 
 
-def fit_image(img, tw, th, mode="crop", anchor="center", fill="blur"):
+def fit_image(img, tw, th, mode="pad", anchor="center", fill="blur"):
     """Fit img to the aspect ratio tw:th without changing its resolution (the pipeline resizes
     references itself, to --ref-short-edge). mode: crop, pad or stretch."""
     if mode == "crop":
@@ -89,7 +99,7 @@ def load_image(path):
     return ImageOps.exif_transpose(Image.open(path)).convert("RGB")
 
 
-def prepare(path, dims=None, aspect_ratio=None, mode="crop", anchor="center", fill="blur"):
+def prepare(path, dims=None, aspect_ratio=None, mode="pad", anchor="center", fill="blur"):
     """Returns (source image, prepared image, use_with) where use_with is the option string for
     infer_ref2va.py: '--aspect-ratio X', or '--height H --width W' when exact dims were given."""
     img = load_image(path)
@@ -110,9 +120,9 @@ def main():
                     help="Default: picked from each image's shape")
     ap.add_argument("--dims", help="Output HEIGHTxWIDTH you'll generate at (multiples of 32), e.g. 768x576; "
                                        "the image gets its aspect ratio. Overrides --aspect-ratio")
-    ap.add_argument("--mode", choices=["crop", "pad", "stretch"], default="crop",
-                    help="crop: center-crop to the aspect ratio (default); pad: keep everything, fill borders; "
-                         "stretch: distort")
+    ap.add_argument("--mode", choices=["pad", "crop", "stretch"], default="pad",
+                    help="pad: keep everything, fill borders (default, what --match-composition does); "
+                         "crop: center-crop to the aspect ratio; stretch: distort")
     ap.add_argument("--anchor", choices=["center", "top", "bottom", "left", "right"], default="center",
                     help="Which part to keep when cropping")
     ap.add_argument("--fill", default="blur", help="Pad fill: 'blur' (default) or a colour like black / #202020")

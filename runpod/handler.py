@@ -1,4 +1,5 @@
-"""RunPod serverless worker: Ref2VA video generation with the models on a network volume.
+"""RunPod serverless worker: Ref2VA (or, with MODE=fl2va, FL2VA) video generation with the models
+on a network volume. One endpoint runs one mode; for both, create two endpoints.
 
 The models load once per worker (cold start); each job then only generates. See runpod/README.md.
 
@@ -6,11 +7,11 @@ Job input (JSON), all keys optional except prompt and at least one reference:
 {
   "prompt": "The robot in image 1 waves.",
   "images": ["https://.../ref.jpg", "data:image/png;base64,..."],   # URL, data URI or plain base64
-  "video": "https://...",  "audio": "https://...",                  # optional references, same forms
+                                         # MODE=fl2va: first frame (and last frame); none: text -> video
+  "video": "https://...",  "audio": "https://...",                  # optional references (ref2va only)
   "lora": ["lora1.safetensors:1.0"],     # names are looked up in LORA_DIR; "repo_id:file" also works
   "size": "medium", "aspect_ratio": "portrait", "frames": 22, "seed": 42, ...
-  "fit": "none"     # reference images: none (default, sent whole; the model reframes them),
-                    # or crop / pad to the output's shape first
+  "match_composition": true   # pad each reference image to the output's shape (default); false: send it whole
 }
 Any other infer_ref2va.py option can be given by its long name with '_' (e.g. "quality": "full",
 "steps": 50, "ref_short_edge": 1024). The GPU type and the model-load options (precision, pruned,
@@ -23,6 +24,8 @@ Environment variables (defaults in brackets):
   VOLUME [/runpod-volume]                      network volume mount point
   DIFFSYNTH_MODEL_BASE_PATH [$VOLUME/models]   where download_models.py put the weights
   LORA_DIR [$VOLUME/loras]                     where LoRA names in "lora" are looked up
+  MODE [ref2va]                                ref2va or fl2va: which model this endpoint runs
+                                               (its files must be on the volume)
   GPU_TYPE [big], PRECISION [nf4], PRUNED [0], OFFLOAD, DTYPE, ATTENTION
                                                model-load options (see infer_ref2va.py)
   BUCKET_ENDPOINT_URL, BUCKET_ACCESS_KEY_ID, BUCKET_SECRET_ACCESS_KEY, BUCKET_NAME
@@ -48,10 +51,7 @@ LORA_DIR = os.environ.get("LORA_DIR", os.path.join(VOLUME, "loras"))
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import infer_ref2va as ir  # noqa: E402
-import prep_image  # noqa: E402
 import runpod  # noqa: E402
-
-FITS = ("crop", "pad", "none")
 
 # Keys handled by the handler itself, or fixed per worker.
 RESERVED = set(ir.PIPELINE_OPTIONS) | {"output", "from_latents", "image", "video", "audio", "lora"}
@@ -115,11 +115,14 @@ def resolve_lora(spec):
 
 def build_args(job_input, workdir):
     args = PARSER.parse_args([])
-    unknown = [k for k in job_input if not hasattr(args, k) and k not in ("images", "fit")]
+    if "fit" in job_input:
+        raise ValueError("'fit' was replaced by 'match_composition': true (pad to the output's shape, the default) "
+                         "or false (send references whole); cropping is no longer offered")
+    unknown = [k for k in job_input if not hasattr(args, k) and k != "images"]
     if unknown:
         raise ValueError(f"Unknown input keys: {unknown} (see python infer_ref2va.py --help)")
     for k, v in job_input.items():
-        if k in RESERVED or k in ("images", "fit"):
+        if k in RESERVED or k == "images":
             continue
         setattr(args, k, v)
     for k in ir.PIPELINE_OPTIONS:  # fixed per worker
@@ -139,26 +142,11 @@ def build_args(job_input, workdir):
 
     if not args.prompt:
         raise ValueError("'prompt' is required")
-    if not (args.image or args.video or args.audio):
+    if ir.get_mode() == "ref2va" and not (args.image or args.video or args.audio):
         raise ValueError("give at least one reference: 'images', 'video' or 'audio'")
-    args.fit = job_input.get("fit", "none")
-    if args.fit not in FITS:
-        raise ValueError(f"'fit' must be one of {list(FITS)}, got {args.fit!r}")
     ir.apply_defaults(args)
-    if args.fit != "none":
-        args.image = [fit_reference(p, args) for p in args.image]
     return args
 
-
-def fit_reference(path, args):
-    """Crop or pad a reference image to the output's aspect ratio, keeping its resolution
-    (same as prep_image.py). Returns the path of the fitted copy."""
-    img = prep_image.load_image(path)
-    out = prep_image.fit_image(img, args.width, args.height, mode=args.fit)
-    dst = os.path.splitext(path)[0] + "_fit.png"
-    out.save(dst)
-    print(f"Reference {os.path.basename(path)}: {img.width}x{img.height} -> {out.width}x{out.height} ({args.fit})")
-    return dst
 
 
 def deliver(path, job_id, name):

@@ -4,6 +4,7 @@ name: part2_refs
 defaults:
   frames: 22
   seed: 42
+  match_composition: false  # these tests passed references whole (before the padding default)
 jobs:
   - name: p2_A_tall_to_tiny_portrait
     height: 288   # was size: tiny (removed)

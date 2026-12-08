@@ -1,6 +1,6 @@
 # natural
 
-MiniMax H3 **Ref2VA** (reference image/video/audio → video + audio) inference with LoRAs. It is set up to run on a free Colab **T4** (15 GB VRAM, 12 GB RAM) and works unchanged on bigger GPUs.
+MiniMax H3 **Ref2VA** (reference image/video/audio → video + audio) inference with LoRAs, and, as a second mode, **FL2VA** (first/last frame → video + audio; see [Mode](#mode-mode-ref2va-or-fl2va)). It is set up to run on a free Colab **T4** (15 GB VRAM, 12 GB RAM) and works unchanged on bigger GPUs.
 
 It uses [DiffSynth-Studio](https://github.com/modelscope/DiffSynth-Studio)'s `MiniMaxH3Pipeline` with:
 - by default, the NF4-quantized checkpoints from [`DiffSynth-Studio/MiniMax-H3-NF4`](https://huggingface.co/DiffSynth-Studio/MiniMax-H3-NF4): Ref2VA DiT (17 GB, or 10.5 GB pruned), text encoder (15 GB), and the video and audio VAEs
@@ -12,6 +12,8 @@ It uses [DiffSynth-Studio](https://github.com/modelscope/DiffSynth-Studio)'s `Mi
 **Serverless API on RunPod:** see [`runpod/README.md`](runpod/README.md).
 
 ## Setup (Colab, once per runtime)
+
+Everything below is for the default mode, Ref2VA. For FL2VA, set `MODE=fl2va` first (see [Mode](#mode-mode-ref2va-or-fl2va)): one session, one mode.
 
 ```python
 from google.colab import drive; drive.mount('/content/drive')
@@ -36,6 +38,7 @@ Generation downloads missing weights by itself. To fetch everything beforehand (
 !python download_models.py --dry-run    # only list the files
 ```
 
+- **Mode:** only the current `MODE`'s files are fetched (default `ref2va`); `MODE=fl2va python download_models.py` gets FL2VA's instead. See [Mode](#mode-mode-ref2va-or-fl2va).
 - **Options:** `--pruned` gets the smaller DiT (then generate with `--pruned`). `--precision int8|fp8|bf16` gets other weights, see [Model precision](#model-precision---precision). `--turbo-steps 4 8` gets both turbo LoRAs (8 is for `--quality turbo8`). `--no-turbo` and `--no-lora1` skip those.
 - **Re-running:** files already present are skipped, so it resumes after an interruption.
 - **Token:** a Hugging Face token is optional because the repos are public, but it avoids rate limits. Store it as a Colab secret named `HF_TOKEN` (key icon in the sidebar, with notebook access on) or set the `HF_TOKEN` environment variable. Don't paste it into notebook code.
@@ -50,6 +53,7 @@ curl -fsSL https://raw.githubusercontent.com/rtous/natural/main/download_local.s
 
 - **What it does:** creates `~/dev/natural_local_model_files`, sets up a small Python environment there (`.venv`, with `huggingface_hub` and `gdown`), fetches `download_models.py` and runs it. You need ~40 GB free and `python3`, which macOS offers to install if it's missing. On Debian/Ubuntu, also install `python3-venv` (`sudo apt install python3-venv`).
 - **Result:** `models/` with the same layout as `./models` in Colab, and `loras/lora1.safetensors`. To use them, set `DIFFSYNTH_MODEL_BASE_PATH` to that `models/` folder.
+- **Mode:** it fetches Ref2VA's files; for FL2VA's, pipe to `MODE=fl2va bash` instead of `bash` (or `MODE=fl2va bash download_local.sh`).
 - **Options:** if you've cloned the repo, run `bash download_local.sh` instead. Set `DEST=/other/dir` to change the folder and `HF_TOKEN=hf_...` to use a token. Extra arguments go to `download_models.py`, e.g. `bash download_local.sh --dry-run` or `--pruned`.
 - **Interruptions:** on a Mac, the script keeps the computer awake (`caffeinate`) until it finishes. If the download stops anyway, run it again; finished files are skipped.
 
@@ -69,24 +73,7 @@ OUT    = "/content/drive/MyDrive/natural_work/outputs/my_test.mp4"
     --frames 22 --output "{OUT}"
 ```
 
-Cell 2 (alternative): fit the image to the output's aspect ratio first, recommended when it isn't landscape:
-```python
-%cd /content/natural
-IMAGE  = "/content/drive/MyDrive/natural_work/my_image.jpg"
-PREP   = "/content/my_image_prep.png"
-PROMPT = "The subject in image 1 ..."
-OUT    = "/content/drive/MyDrive/natural_work/outputs/my_test.mp4"
-
-# crop to the aspect ratio that matches the image's shape; read the printed one
-out = !python prep_image.py "{IMAGE}" -o "{PREP}"
-print("\n".join(out))
-AR = out[-1].split("--aspect-ratio ")[1]                     # e.g. "Use with: --aspect-ratio portrait"
-
-!python infer_ref2va.py --image "{PREP}" --aspect-ratio {AR} --prompt "{PROMPT}" \
-    --lora loras/lora1.safetensors:1.0 \
-    --frames 22 --output "{OUT}"
-```
-Use `--mode pad` in `prep_image.py` to keep the whole image (blurred borders) instead of cropping it.
+The video is landscape by default. For a portrait photo, add `--aspect-ratio portrait`. You can also keep a different shape: the image is then padded to the video's shape to keep its composition, or, with `--no-match-composition`, passed as it is and reframed freely by the model. See [Reference images](#reference-images---match-composition).
 
 Cell 3, watch:
 ```python
@@ -104,24 +91,46 @@ Video(OUT, embed=True)
   !python infer_ref2va.py --from-latents "{OUT[:-4]}.latents.pt" --output "{OUT}"
   ```
 
-## Preparing the input image: `prep_image.py`
+## Reference images: `--match-composition`
 
-The video has a fixed shape (`--aspect-ratio`, default landscape; see [Output size](#output-size---size-and---aspect-ratio)). If the reference image has a different shape, for example a portrait photo, the model has to reframe it and may show only part of it. Make the reference the same shape as the output, and pick an output aspect ratio that matches the image:
+The video's shape (`--aspect-ratio`) doesn't have to match the reference image's: a portrait photo can become a landscape video. The model accepts references of any shape, because each one gets its own position grid. When the two shapes differ, you choose what happens to the image's composition:
+
+| | `--match-composition` (default) | `--no-match-composition` |
+|---|---|---|
+| what the model gets | the whole image, padded to the video's shape with borders (blurred by default); never cropped | the image as it is |
+| result | the composition is kept: the framing of the image is what you see | the model reframes the subject freely: a tall image becomes a close-up with the top of the head cut off, a 4:3 photo in a 16:9 video loses the feet |
+| cost | the borders take part of the reference: ~2/3 of it for a portrait image in a landscape video, and the subject gets fewer pixels | none; the model may invent the missing parts of the scene |
+
+When the shapes already match (e.g. a portrait photo and `--aspect-ratio portrait`), both give the same result: the image needs no borders. So the simplest choice is to pick the video's shape from the image, and to decide about the composition only when you want a different shape.
+
+| option | default | effect |
+|---|---|---|
+| `--match-composition` / `--no-match-composition` | on | pad each reference image to the video's aspect ratio / pass it as it is |
+| `--pad-fill` | blur | border fill: `blur` (a blurred, stretched copy of the image) or a colour, e.g. `black` |
+
+- **Several references:** each one is padded (or not) the same way.
+- **Resolution:** only the shape changes; the pipeline resizes references itself, by their short edge (`--ref-short-edge`: 512 px on a T4, 1024 with `GPU_TYPE=big`). For a padded reference that is the padded canvas's short edge.
+- **Reference videos** are always center-cropped to the video's shape, as in DiffSynth's training.
+- **In `run_batch.py`:** `match_composition: false` / `pad_fill: black` per job. **In the RunPod API:** `"match_composition"` / `"pad_fill"`.
+- **Tests:** whether padding keeps the composition, and blur vs black borders, are being tested in tests2 (results will go in [`docs/TESTS.md`](docs/TESTS.md)).
+
+### Seeing the padded image, or cropping: `prep_image.py`
+
+`prep_image.py` does the same padding as a separate step, to look at the result or save it. It can also crop instead (`--mode crop`, which loses part of the image), and it prints the `--aspect-ratio` closest to the image's shape:
 
 ```python
 !python prep_image.py "/content/drive/MyDrive/natural_work/my_image.jpg" -o /content/my_image_prep.png
 # -> prints e.g. "Use with: --aspect-ratio portrait"
-!python infer_ref2va.py --image /content/my_image_prep.png --aspect-ratio portrait --prompt "..." ...
 ```
 
 | option | default | effect |
 |---|---|---|
-| `--mode crop\|pad\|stretch` | crop | crop: center-crop to the aspect ratio; pad: keep the whole image with blurred (or `--fill black`) borders; stretch: distort |
+| `--mode pad\|crop\|stretch` | pad | pad: keep the whole image with blurred (or `--fill black`) borders; crop: center-crop to the aspect ratio; stretch: distort |
 | `--aspect-ratio` | auto | `landscape`, `portrait` or `square`; auto picks one from the image's shape |
 | `--dims HxW` | none | the exact height × width you'll generate at (multiples of 32); the image gets that aspect ratio, and it prints `--height`/`--width` to use |
 | `--anchor` | center | the part to keep when cropping: `top` (e.g. faces), `bottom`, `left` or `right` |
 
-Only the shape changes: the image keeps its resolution, because the pipeline resizes references itself (`--ref-short-edge`: 512 px on a T4, 1024 with `GPU_TYPE=big`). Several images can be passed at once (`-o` is then a directory). The portrait and square aspect ratios haven't been tested in the pipeline yet; only landscape has.
+Several images can be passed at once (`-o` is then a directory). A prepared image already has the output's shape, so `--match-composition` leaves it unchanged.
 
 ## Writing prompts
 
@@ -204,6 +213,7 @@ Video("outputs/example/rocket.mp4", embed=True)
 | `--height/--width` | from `--size` and `--aspect-ratio` | exact dimensions instead, both together; the model downsamples 32×, so use multiples of 32 |
 | `--frames` | 22 | snaps up to 17k+5 (5, 22, 39, 56, …) at 24 fps |
 | `GPU_TYPE=t4\|big\|huge` (environment variable) | t4 | not an option: set once per machine. Sets the defaults of the next three rows and `--offload`, and which `--precision` values are allowed; see [GPU types](#gpu-types-gpu_type) |
+| `--match-composition` / `--pad-fill` | on / blur | pad reference images to the output's shape; see [Reference images](#reference-images---match-composition) |
 | `--ref-short-edge` / `--ref-video-short-edge` | t4: 512 / 384, big: 1024 / 768 | reference resize; DiffSynth's defaults (2048/768) run out of memory on a T4 |
 | `--tile-decode-batch` | t4: 4, big: 32 | VAE decode batch; DiffSynth's 32 runs out of memory on a T4 |
 | `--precision nf4\|int8\|fp8\|bf16` | nf4 | which weights to load; see [Model precision](#model-precision---precision) |
@@ -219,6 +229,31 @@ Video("outputs/example/rocket.mp4", embed=True)
 | no LoRA, 5 frames | ~76 s | 30 steps ≈ 40 min |
 
 Most of the per-step time is fixed: streaming and dequantizing the 17 GB DiT. Fewer frames therefore saves little. A GPU with more VRAM and RAM (L4, A100, G4) can keep the weights resident with `--offload cpu` and is much faster.
+
+## Mode: `MODE` (`ref2va` or `fl2va`)
+
+MiniMax H3 has two image-to-video models, with separate DiTs and turbo LoRAs. The `MODE` environment variable picks one. Like `GPU_TYPE`, it describes the machine: set it once per Colab session, shell or RunPod endpoint. Only that mode's files are downloaded and loaded, so a machine never holds both.
+
+| `MODE` | what the image is | inputs | when to use it |
+|---|---|---|---|
+| `ref2va` (default) | a **reference**: content the model re-stages freely ("the woman in image 1 walks on a beach") | 1+ images, a video, an audio clip, in any combination | a video *featuring* the subject, in a new scene or framing; several subjects combined |
+| `fl2va` | the video's **first frame** (and, with a second image, its **last frame**) | 0–2 images; no image = text → video. No video/audio references | animating *this exact image*: the video starts from it |
+
+```python
+%env MODE=fl2va                                   # Colab: before downloading or generating
+!python download_models.py                        # FL2VA's DiT (17 GB) + shared files + FL2VA turbo LoRA
+!python infer_ref2va.py --image first.png --aspect-ratio portrait \
+    --prompt "She turns toward the camera and smiles" --output outputs/fl2va.mp4
+!python infer_ref2va.py --image first.png --image last.png --prompt "..."   # first and last frame
+```
+
+- **Files:** each mode has its own DiT (17 GB NF4, 10.5 GB pruned; same sizes for every `--precision`), processor and turbo LoRAs. With NF4, the text encoder and VAEs are the same files in both modes, so switching a Colab session's mode downloads only ~17 GB more. With the other precisions the official text encoder/VAEs are per mode too. The file table is in `download_models.py` (`_precisions`).
+- **Frames have the output's shape:** an FL2VA frame becomes exactly frame 0 (or the last frame), so it is always padded to `--aspect-ratio`, never cropped or stretched (`--pad-fill` applies; `--no-match-composition` is refused). Choose the aspect ratio from the image, or the borders become part of the video.
+- **Prompts:** describe the scene and what happens; the frames are given to the model as "Picture 1" (first) and "Picture 2" (last).
+- **Defaults that differ:** `--flow-shift` 6 with a turbo quality (DiffSynth's FL2VA-Turbo example), 12 otherwise. `--ref-short-edge` doesn't apply.
+- **`lora1` and other LoRAs:** the two DiTs have identical layers, so a LoRA made for one *loads* on the other, but the weights differ by ~0.5–4%, so its effect may differ. `lora1` is assumed to be a Ref2VA LoRA and hasn't been tested on FL2VA; see [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) §9.
+- **Untested:** FL2VA hasn't been run in this repo yet. The code follows DiffSynth's FL2VA examples (`MiniMax-H3-NF4-FL2VA.py`, `MiniMax-H3-FL2VA-Turbo.py`).
+- **Recorded:** the mode is in each generation's `.json` (`mode`). The script keeps its name, `infer_ref2va.py`, in both modes.
 
 ## GPU types: `GPU_TYPE`
 

@@ -1,4 +1,5 @@
-"""MiniMax H3 Ref2VA (reference -> video + audio) inference with LoRA, sized for a Colab T4.
+"""MiniMax H3 inference with LoRA, sized for a Colab T4: Ref2VA (reference -> video + audio, the
+default) or, with MODE=fl2va, FL2VA (first/last frame -> video + audio).
 
 Backend: DiffSynth-Studio's MiniMaxH3Pipeline, by default with the NF4 checkpoints from
 DiffSynth-Studio/MiniMax-H3-NF4. Weights stream from disk to the GPU on demand,
@@ -6,6 +7,12 @@ so the 12 GB system RAM / 15 GB VRAM of a free Colab T4 is enough (slowly).
 --precision int8|fp8|bf16 loads larger, more precise weights instead (for bigger servers).
 
 For many images/prompts in one go, use run_batch.py (loads the model once).
+
+The MODE environment variable picks the model (default ref2va; see MODES in download_models.py).
+It is set once per machine, like GPU_TYPE: only that mode's files are downloaded and loaded.
+  ref2va: --image/--video/--audio are references the model re-stages ("the woman in image 1 ...").
+  fl2va:  the first --image is the video's first frame, a second one its last frame; no --image:
+          text -> video. No --video/--audio.
 
 Examples
 --------
@@ -23,6 +30,9 @@ GPU_TYPE=huge python infer_ref2va.py --image ref.png --prompt "..." --precision 
 
 # Full sampling without the turbo LoRA (30 steps -- ~76 s/step on a T4); --steps 50 for more
 python infer_ref2va.py --image ref.png --prompt "..." --quality full
+
+# FL2VA: the video starts from first.png (download first: MODE=fl2va python download_models.py)
+MODE=fl2va python infer_ref2va.py --image first.png --prompt "She turns and walks away" --aspect-ratio portrait
 """
 
 import argparse
@@ -33,13 +43,9 @@ import time
 
 import torch
 
-from download_models import OFFICIAL_REPO, PRECISIONS, PROCESSOR_PATTERN, model_files
+from download_models import (MODES, OFFICIAL_REPO, PRECISIONS, TURBO_FILES, TURBO_REPO, get_mode, model_files,
+                             processor_pattern)
 
-TURBO_REPO = "lightx2v/Minimax-h3-Turbo"
-TURBO_FILES = {
-    4: "minimax_h3_ref2v_turbo_4step_v1.0_768p_bf16.safetensors",
-    8: "minimax_h3_ref2v_turbo_8step_v1.1_768p_bf16.safetensors",
-}
 # --quality: the turbo LoRA file and step count. turbo4/turbo8 always run 4/8 steps (the turbo LoRA
 # files are distilled for exactly that); full runs without turbo, 30 steps unless --steps is given.
 QUALITIES = {
@@ -96,9 +102,11 @@ def build_parser():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--prompt")
     p.add_argument("--negative-prompt", default=" ")
-    p.add_argument("--image", action="append", default=[], help="Reference image (repeatable)")
-    p.add_argument("--video", help="Reference video (silent)")
-    p.add_argument("--audio", help="Reference audio / voice")
+    p.add_argument("--image", action="append", default=[],
+                   help="Reference image (repeatable: image 1, image 2, ...). MODE=fl2va: the first frame, "
+                        "and a second --image is the last frame")
+    p.add_argument("--video", help="Reference video (silent; not with MODE=fl2va)")
+    p.add_argument("--audio", help="Reference audio / voice (not with MODE=fl2va)")
     p.add_argument("--lora", action="append", default=[],
                    help="Extra LoRA: local.safetensors[:strength] or repo_id:file.safetensors[:strength] (repeatable)")
     p.add_argument("--quality", choices=list(QUALITIES), default="turbo4",
@@ -116,7 +124,9 @@ def build_parser():
                    help="Sampling steps with --quality full (default 30; 50 is DiffSynth's default). "
                         "The turbo qualities fix it at 4 or 8")
     p.add_argument("--cfg", type=float, default=1.0, help="CFG scale (turbo LoRAs expect 1.0)")
-    p.add_argument("--flow-shift", type=float, default=12.0, help="LightX2V's ref2av 4-step config uses 12")
+    p.add_argument("--flow-shift", type=float, default=None,
+                   help="Default 12 (LightX2V's ref2av 4-step config, DiffSynth's default); with MODE=fl2va and a "
+                        "turbo quality 6, as in DiffSynth's FL2VA-Turbo example")
     p.add_argument("--size", choices=list(SIZES), default="medium",
                    help="Output size. large: 768p, the model's native resolution (1344x768 landscape; needs a big "
                         "GPU, not a T4). medium: 480p (832x480). small: 320p (544x320) uses 384-px reference images and is "
@@ -133,6 +143,13 @@ def build_parser():
     p.add_argument("--ref-short-edge", type=int, default=None,
                    help="Reference images are resized to this short edge (GPU_TYPE t4: 512, big/huge 1024; "
                         "DiffSynth default 2048 OOMs on a T4)")
+    p.add_argument("--match-composition", action=argparse.BooleanOptionalAction, default=True,
+                   help="Pad each reference image to the output's aspect ratio (never cropped), so the model "
+                        "keeps its composition instead of reframing it (default). --no-match-composition "
+                        "passes references whole. A portrait reference into a landscape video gets wide borders. "
+                        "MODE=fl2va always pads (its frames must have the output's shape)")
+    p.add_argument("--pad-fill", default="blur",
+                   help="Border fill for --match-composition: 'blur' (default) or a colour like black / #202020")
     p.add_argument("--ref-video-short-edge", type=int, default=None,
                    help="Reference video short edge (GPU_TYPE t4: 384, big/huge 768; DiffSynth default 768)")
     p.add_argument("--precision", choices=list(PRECISIONS), default="nf4",
@@ -168,7 +185,7 @@ def gpu_type():
 def apply_defaults(args):
     """Fill options left unset (None) from the size, then the GPU type (GPU_TYPE); set height/width
     from --size and --aspect-ratio unless both were given. Safe to call more than once.
-    Also sets args.gpu_type, so it is recorded in each generation's .json."""
+    Also sets args.gpu_type and args.mode, so they are recorded in each generation's .json."""
     size_name = getattr(args, "size", "medium")
     aspect = getattr(args, "aspect_ratio", "landscape")
     if size_name not in SIZES:
@@ -178,6 +195,7 @@ def apply_defaults(args):
     size = dict(SIZES[size_name])
     dims = size.pop("dims")
     args.gpu_type = gpu_type()
+    args.mode = get_mode()
     gpu = GPU_TYPES[args.gpu_type]
     for defaults in (size, gpu["defaults"]):
         for k, v in defaults.items():
@@ -189,9 +207,25 @@ def apply_defaults(args):
     if height is None:
         args.height, args.width = dims[aspect]
     _apply_quality(args)
-    model_files(getattr(args, "precision", "nf4"), getattr(args, "pruned", False))  # fail early on e.g. fp8 without --pruned
+    if getattr(args, "flow_shift", None) is None:
+        args.flow_shift = 6.0 if args.mode == "fl2va" and not args.no_turbo else 12.0
+    model_files(getattr(args, "precision", "nf4"), getattr(args, "pruned", False), args.mode)  # fail early on e.g. fp8 without --pruned
     _check_gpu_type(args, gpu)
+    _check_mode_inputs(args)
     return args
+
+
+def _check_mode_inputs(args):
+    """Refuse inputs the mode can't use (before the slow model load)."""
+    if args.mode != "fl2va":
+        return
+    if getattr(args, "video", None) or getattr(args, "audio", None):
+        raise ValueError("MODE=fl2va takes no --video/--audio references, only a first (and last) frame image")
+    if len(getattr(args, "image", None) or []) > 2:
+        raise ValueError("MODE=fl2va takes at most 2 images: the first frame and the last frame")
+    if getattr(args, "image", None) and getattr(args, "match_composition", True) is False:
+        raise ValueError("MODE=fl2va needs its frames in the output's shape, so it always pads them: "
+                         "drop --no-match-composition (or choose --aspect-ratio to match the image)")
 
 
 def _apply_quality(args):
@@ -332,8 +366,9 @@ def load_models(args):
         )
         vram_limit = torch.cuda.mem_get_info("cuda")[1] / 1024**3 - 5
 
-    files = model_files(args.precision, args.pruned)  # DiT, text encoder, video VAE, audio VAE
-    print(f"GPU: {torch.cuda.get_device_name(0)}, "
+    mode = get_mode()
+    files = model_files(args.precision, args.pruned, mode)  # DiT, text encoder, video VAE, audio VAE
+    print(f"MODE={mode}, GPU: {torch.cuda.get_device_name(0)}, "
           f"{torch.cuda.mem_get_info()[1] / 1024**3:.1f} GB VRAM, precision={args.precision}"
           f"{' (pruned)' if args.pruned else ''}, dtype={args.dtype}, offload={args.offload}")
     t0 = time.time()
@@ -342,7 +377,7 @@ def load_models(args):
         device="cuda",
         model_configs=[ModelConfig(model_id=repo, origin_file_pattern=pattern, **vram_config)
                        for repo, pattern in files],
-        processor_config=ModelConfig(model_id=OFFICIAL_REPO, origin_file_pattern=PROCESSOR_PATTERN),
+        processor_config=ModelConfig(model_id=OFFICIAL_REPO, origin_file_pattern=processor_pattern(mode)),
         vram_limit=vram_limit,
     )
     _install_latent_saver(pipe)
@@ -373,8 +408,8 @@ def apply_loras(pipe, args):
         pipe.load_lora(pipe.dit, path, alpha=strength * scale)
 
     if not args.no_turbo:
-        load(ModelConfig(model_id=TURBO_REPO, origin_file_pattern=TURBO_FILES[args.turbo_steps]),
-             args.turbo_strength, TURBO_FILES[args.turbo_steps])
+        turbo = TURBO_FILES[get_mode()][args.turbo_steps]
+        load(ModelConfig(model_id=TURBO_REPO, origin_file_pattern=turbo), args.turbo_strength, turbo)
     for spec in args.lora:
         path, repo_file, strength = parse_lora(spec)
         cfg = path if path else ModelConfig(model_id=repo_file[0], origin_file_pattern=repo_file[1])
@@ -389,12 +424,20 @@ def build_pipeline(args):
 
 
 def build_references(args, pipe, num_frames):
-    from PIL import Image, ImageOps
+    from prep_image import load_image, pad_to_aspect
 
     refs = []
-    for img in args.image:
-        # exif_transpose: phone photos are often stored sideways with an EXIF rotation tag
-        refs.append({"type": "image", "image": ImageOps.exif_transpose(Image.open(img)).convert("RGB")})
+    for path in args.image:
+        img = load_image(path)  # upright (EXIF rotation), RGB
+        if getattr(args, "match_composition", True):
+            # Same shape as the output, whole image, at its own resolution: the pipeline then
+            # resizes it to --ref-short-edge.
+            padded = pad_to_aspect(img, args.width, args.height, fill=getattr(args, "pad_fill", "blur"))
+            if padded.size != img.size:
+                print(f"Reference {os.path.basename(path)}: {img.width}x{img.height} -> "
+                      f"{padded.width}x{padded.height} (padded to the output's shape)")
+            img = padded
+        refs.append({"type": "image", "image": img})
     if args.video:
         from diffsynth.utils.data import VideoData
         from prep_image import crop_to_aspect
@@ -419,6 +462,24 @@ def build_references(args, pipe, num_frames):
     if not refs:
         raise ValueError("Give at least one reference: image, video or audio")
     return refs
+
+
+def build_keyframes(args):
+    """MODE=fl2va: the first (and last) frame, padded to the output's shape (never cropped); the
+    pipeline then resizes them to exactly --width x --height. Returns pipe() keyword arguments."""
+    if not args.image:
+        return {}  # text -> video
+    from prep_image import load_image, pad_to_aspect
+
+    frames = []
+    for path in args.image:
+        img = load_image(path)
+        padded = pad_to_aspect(img, args.width, args.height, fill=getattr(args, "pad_fill", "blur"))
+        if padded.size != img.size:
+            print(f"Frame {os.path.basename(path)}: {img.width}x{img.height} -> "
+                  f"{padded.width}x{padded.height} (padded to the output's shape)")
+        frames.append(padded)
+    return {"keyframes": frames, "keyframe_indices": [0, -1][:len(frames)]}
 
 
 def _install_latent_saver(pipe):
@@ -504,7 +565,15 @@ def generate(pipe, args):
     base = os.path.splitext(args.output)[0]
     pipe._latents_path = base + ".latents.pt"
 
-    refs = build_references(args, pipe, num_frames)
+    if get_mode() == "fl2va":
+        conditioning = build_keyframes(args)
+    else:
+        conditioning = dict(
+            references=build_references(args, pipe, num_frames),
+            ref_image_short_edge=args.ref_short_edge,
+            ref_video_short_edge=args.ref_video_short_edge,
+            ref_video_max_pixels=args.ref_video_short_edge * args.ref_video_short_edge * 16 // 9,
+        )
     t0 = time.time()
     video, audio = pipe(
         tiled=True, tile_size=args.tile_size, tile_decode_batch_size=args.tile_decode_batch,
@@ -512,10 +581,7 @@ def generate(pipe, args):
         negative_prompt=args.negative_prompt,
         height=args.height, width=args.width, num_frames=num_frames,
         num_inference_steps=steps, cfg_scale=args.cfg, flow_shift=args.flow_shift,
-        seed=args.seed, references=refs,
-        ref_image_short_edge=args.ref_short_edge,
-        ref_video_short_edge=args.ref_video_short_edge,
-        ref_video_max_pixels=args.ref_video_short_edge * args.ref_video_short_edge * 16 // 9,
+        seed=args.seed, **conditioning,
     )
     seconds = time.time() - t0
     print(f"Generated in {seconds:.0f}s")

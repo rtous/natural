@@ -1,4 +1,4 @@
-# RunPod serverless worker for natural (Ref2VA). Build from the REPO ROOT:
+# RunPod serverless worker for natural (Ref2VA, or FL2VA with the MODE env var). Build from the REPO ROOT:
 #   docker build --platform linux/amd64 -f runpod/Dockerfile -t <you>/natural-worker:v1 .
 # Models are NOT in the image: they live on a network volume (see runpod/README.md).
 
