@@ -201,25 +201,42 @@ Video("outputs/example/rocket.mp4", embed=True)
 
 ## Options
 
+There are two kinds of options. **Generation options** decide *what* video you get: the content and its format. **System and tuning options** decide *how* it runs. They are set by whoever runs the machine, usually once (most defaults come from `GPU_TYPE` and `MODE`), or changed to fine-tune or troubleshoot. In practice a generation needs only the first table.
+
+### Generation options
+
 | flag | default | notes |
 |---|---|---|
-| `--image / --video / --audio` | none | references; `--image` can be repeated, and the prompt calls them "image 1", "image 2", … |
-| `--lora SPEC[:strength]` | none | local `.safetensors` or `repo_id:file.safetensors`; can be repeated |
-| `--quality turbo4\|turbo8\|full` | turbo4 | turbo LoRA with 4 or 8 steps, or no turbo (30 steps); see [Quality](#quality---quality) |
-| `--steps` | 30 | only with `--quality full` |
-| `--turbo-strength`, `--cfg`, `--flow-shift` | 1.0, 1.0, 12.0 | the values follow LightX2V's Ref2VA 4-step config |
+| `--prompt` | (required) | what happens; refer to the references as "image 1", "image 2", …; see [Writing prompts](#writing-prompts) |
+| `--image / --video / --audio` | none | references; `--image` can be repeated. `MODE=fl2va`: first (and last) frame, no video/audio; see [Mode](#mode-mode-ref2va-or-fl2va) |
 | `--size large\|medium\|small` | medium | output size: 768p (native; big GPU only), 480p, 320p; see [Output size](#output-size---size-and---aspect-ratio) |
-| `--aspect-ratio landscape\|portrait\|square` | landscape | output shape |
-| `--height/--width` | from `--size` and `--aspect-ratio` | exact dimensions instead, both together; the model downsamples 32×, so use multiples of 32 |
-| `--frames` | 22 | snaps up to 17k+5 (5, 22, 39, 56, …) at 24 fps |
-| `GPU_TYPE=t4\|big\|huge` (environment variable) | t4 | not an option: set once per machine. Sets the defaults of the next three rows and `--offload`, and which `--precision` values are allowed; see [GPU types](#gpu-types-gpu_type) |
-| `--match-composition` / `--pad-fill` | on / blur | pad reference images to the output's shape; see [Reference images](#reference-images---match-composition) |
-| `--ref-short-edge` / `--ref-video-short-edge` | t4: 512 / 384, big: 1024 / 768 | reference resize; DiffSynth's defaults (2048/768) run out of memory on a T4 |
-| `--tile-decode-batch` | t4: 4, big: 32 | VAE decode batch; DiffSynth's 32 runs out of memory on a T4 |
+| `--aspect-ratio landscape\|portrait\|square` | landscape | output shape; choose it from the image's shape |
+| `--frames` | 22 | snaps up to 17k+5 (22, 39, 56, …) at 24 fps |
+| `--quality turbo4\|turbo8\|full` | turbo4 | turbo LoRA with 4 or 8 steps, or no turbo (30 steps); see [Quality](#quality---quality) |
+| `--match-composition` / `--no-match-composition` | on | when the image's shape differs from `--aspect-ratio`: pad it, keeping its composition, or pass it as it is and let the model reframe it; see [Reference images](#reference-images---match-composition) |
+| `--pad-fill` | blur | border fill when padding: `blur` or a colour, e.g. `black` |
+| `--output` | `outputs/ref2va.mp4` | the mp4; a `.png` preview, `.json` settings and `.latents.pt` go next to it |
+
+### System and tuning options
+
+| flag | default | notes |
+|---|---|---|
+| `MODE=ref2va\|fl2va` (environment variable) | ref2va | not an option: set once per machine. Which model is downloaded and loaded; see [Mode](#mode-mode-ref2va-or-fl2va) |
+| `GPU_TYPE=t4\|big\|huge` (environment variable) | t4 | not an option: set once per machine. Sets the defaults marked "t4/big" below and which `--precision` values are allowed; see [GPU types](#gpu-types-gpu_type) |
+| `--lora SPEC[:strength]` | none | the LoRA(s) to apply, normally always `loras/lora1.safetensors:1.0`. A local `.safetensors` or `repo_id:file.safetensors`; can be repeated |
+| `--seed` | 42 | the random seed: same settings + same seed = same video; change it for a variation |
 | `--precision nf4\|int8\|fp8\|bf16` | nf4 | which weights to load; see [Model precision](#model-precision---precision) |
 | `--pruned` | off | ~20B AdaLN-pruned DiT, a smaller download |
 | `--offload disk\|cpu` | t4: disk, big: cpu | `cpu` is faster but needs ~35 GB RAM (High-RAM runtime) |
-| `--dtype bf16\|fp16` | bf16 | the T4 has no native bf16; fp16 may produce NaN/black frames |
+| `--dtype bf16\|fp16`, `--attention` | bf16, auto | the T4 has no native bf16; fp16 may produce NaN/black frames |
+| `--ref-short-edge` / `--ref-video-short-edge` | t4: 512 / 384, big: 1024 / 768 | reference resize (short edge); DiffSynth's defaults (2048/768) run out of memory on a T4 |
+| `--tile-decode-batch`, `--tile-size` | t4: 4, big: 32; 256 | VAE decode tiling; DiffSynth's batch of 32 runs out of memory on a T4 |
+| `--steps` | 30 | only with `--quality full` |
+| `--cfg`, `--flow-shift`, `--turbo-strength` | 1.0; 12 (fl2va turbo: 6); 1.0 | sampling settings that follow LightX2V's and DiffSynth's configs; the turbo LoRAs expect `--cfg 1.0` |
+| `--negative-prompt` | " " | only used when `--cfg` isn't 1.0 (DiffSynth skips the negative branch at 1.0), so it has no effect with the turbo qualities |
+| `--no-lora-alpha` | off | ignore a LoRA's alpha metadata (DiffSynth's behaviour; makes the turbo LoRA 16× too strong) |
+| `--height/--width` | from `--size` and `--aspect-ratio` | exact dimensions instead, both together; the model downsamples 32×, so use multiples of 32 |
+| `--from-latents` | none | decode a saved `.latents.pt` without sampling again, e.g. after a crash in the final decode |
 
 ## Measured on a Colab T4 (medium, landscape: 832×480)
 

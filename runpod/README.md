@@ -115,22 +115,33 @@ else:
 
 ### Request (`input`)
 
+As in the main README ([Options](../README.md#options)), request keys are of two kinds. **Generation keys** decide what video you get, and are all a normal request needs. **System and tuning keys** are accepted too, but are meant for whoever runs the endpoint, to fine-tune or troubleshoot. The model-load options (`precision`, `pruned`, `offload`, `dtype`, `attention`) and `MODE`/`GPU_TYPE` aren't request keys at all: they are endpoint environment variables (step 3).
+
+**Generation keys:**
+
 | key | example | notes |
 |---|---|---|
 | `prompt` | `"The robot in image 1 waves."` | required |
 | `images` | `["https://…/ref.jpg"]` | URL, `data:image/…;base64,…` or plain base64; numbered "image 1", "image 2", … in order. `MODE=fl2va`: the first frame, and a second image is the last frame; none gives text → video |
 | `video`, `audio` | `"https://…/clip.mp4"` | optional references, same forms (`ref2va` only) |
-| `lora` | `["lora1.safetensors:0.8"]` | file names in `LORA_DIR`, with optional strength; `repo_id:file` only works if that file is already on the volume |
 | `size` | `"large"` | `large` (768p, native), `medium` (480p, default), `small` (320p); see the main README |
 | `aspect_ratio` | `"portrait"` | `landscape` (default, ~16:9), `portrait` (~9:16) or `square` |
-| `match_composition` | `true` | pad each reference image to the output's shape (whole image, never cropped), so the model keeps its composition; `false` sends it whole and the model reframes it |
+| `frames` | `56` | 22 (default, ~0.9 s), 39, 56, … at 24 fps |
+| `quality` | `"turbo8"` | `turbo4` (default), `turbo8`, or `full` (no turbo, 30 steps); see [Quality](../README.md#quality---quality). `turbo8` needs the 8-step file on the volume (`download_models.py --turbo-steps 4 8`) |
+| `match_composition` | `true` | pad each reference image to the output's shape (whole image, never cropped), so the model keeps its composition; `false` sends it as it is and the model reframes it |
 | `pad_fill` | `"blur"` | border fill when padding: `"blur"` or a colour, e.g. `"black"` |
-| `quality`, `steps` | `"quality": "full", "steps": 50` | `turbo4` (default), `turbo8`, or `full` (no turbo, 30 steps unless `steps` is given; 50 is the optimum); see [Quality](../README.md#quality---quality). `turbo8` needs the 8-step file on the volume (`download_models.py --turbo-steps 4 8`) |
-| anything else | `"frames": 56`, `"seed": 7`, `"quality": "turbo8"` | any `infer_ref2va.py` option, by its long name with `_` |
 
-The GPU type and the model-load options (`precision`, `pruned`, `offload`, `dtype`, `attention`) are per worker (environment variables), not per request.
+**System and tuning keys** (any other `infer_ref2va.py` option, by its long name with `_`; see the main README's [System and tuning options](../README.md#system-and-tuning-options)):
 
-`aspect_ratio` doesn't have to match the reference image's shape. When it differs, `match_composition` decides what happens: `true` (default) pads the whole image to the output's shape, so the composition is kept (never cropped; same code as `--match-composition` and `prep_image.py`); `false` sends it as it is and the model reframes the subject freely, e.g. cutting off the top of a head. Padding costs part of the reference (~2/3 for a portrait image in a landscape video). When the shapes match, both give the same result. See the main README, [Reference images](../README.md#reference-images---match-composition). The old `fit` key is refused with a message: cropping is no longer offered. A reference video's frames are always center-cropped to the output's shape. `height` and `width` (both together) set exact dimensions instead of `size` and `aspect_ratio`.
+| key | example | notes |
+|---|---|---|
+| `lora` | `["lora1.safetensors:1.0"]` | normally always `lora1`. File names in `LORA_DIR`, with optional strength; `repo_id:file` only works if that file is already on the volume |
+| `seed` | `7` | default 42; same request + same seed = same video |
+| `steps` | `50` | only with `"quality": "full"` (default 30; 50 is the optimum) |
+| `height`, `width` | `576`, `1024` | exact dimensions (both together) instead of `size` and `aspect_ratio` |
+| `ref_short_edge`, `cfg`, `flow_shift`, … | `"ref_short_edge": 768` | defaults come from `GPU_TYPE` and `MODE` |
+
+`aspect_ratio` doesn't have to match the reference image's shape. When it differs, `match_composition` decides what happens: `true` (default) pads the whole image to the output's shape, so the composition is kept (never cropped; same code as `--match-composition` and `prep_image.py`); `false` sends it as it is and the model reframes the subject freely, e.g. cutting off the top of a head. Padding costs part of the reference (~2/3 for a portrait image in a landscape video). When the shapes match, both give the same result. See the main README, [Reference images](../README.md#reference-images---match-composition). The old `fit` key is refused with a message: cropping is no longer offered. A reference video's frames are always center-cropped to the output's shape.
 
 ### Response (`output`)
 
