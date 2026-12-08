@@ -53,7 +53,7 @@ In RunPod → Serverless → New Endpoint:
 | setting | value |
 |---|---|
 | container image | `<dockerhub-user>/natural-worker:v1` |
-| GPU | 48 GB or more (e.g. A6000, L40S, A100, H100) so the whole model stays on the GPU. **System RAM must be ≥ ~40 GB** (`--offload cpu` loads the weights into RAM first) |
+| GPU | 48 GB or more (e.g. A6000, L40S, A100, H100) so the whole model stays on the GPU. **System RAM must hold the weights** (`--offload cpu` loads them into RAM first): ≥ ~40 GB with nf4. For `GPU_TYPE=huge` (int8, fp8, bf16) use an 80 GB GPU with 150 GB+ RAM |
 | network volume | the one from step 1 |
 | container disk | ~20 GB |
 | execution timeout | ≥ 20 min at first; lower it once you know your timings |
@@ -63,8 +63,8 @@ Environment variables (all optional):
 
 | variable | default | meaning |
 |---|---|---|
-| `GPU_TYPE` | `big` | GPU type (`big` or `t4`), see the main README |
-| `PRECISION` | `nf4` | `nf4`, `int8`, `fp8` (needs `PRUNED=1`) or `bf16`; the weights must be on the volume. With `OFFLOAD=cpu` (the `big` default) system RAM must hold all of them: ~35 GB nf4, ~75 GB int8, ~100 GB fp8, ~145 GB bf16 |
+| `GPU_TYPE` | `big` | GPU type: `big` (48 GB GPU, ~64 GB+ RAM), `huge` (80 GB GPU, 150 GB+ RAM) or `t4`. It also limits `PRECISION`; see [GPU types](../README.md#gpu-types---gpu-type) |
+| `PRECISION` | `nf4` | `nf4`, `int8`, `fp8` (needs `PRUNED=1`) or `bf16`; the weights must be on the volume. `big` allows only `nf4` and `int8` with `PRUNED=1`; `huge` allows all. With `OFFLOAD=cpu` (the `big` default) system RAM must hold all of them: ~35 GB nf4, ~75 GB int8, ~100 GB fp8, ~145 GB bf16 |
 | `PRUNED` | `0` | `1` uses the pruned DiT (it must be on the volume) |
 | `OFFLOAD`, `DTYPE`, `ATTENTION` | from the GPU type | override `--offload`, `--dtype`, `--attention` |
 | `LORA_DIR` | `/runpod-volume/loras` | where LoRA names in a request are looked up |

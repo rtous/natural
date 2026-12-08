@@ -203,7 +203,7 @@ Video("outputs/example/rocket.mp4", embed=True)
 | `--aspect-ratio landscape\|portrait\|square` | landscape | output shape |
 | `--height/--width` | from `--size` and `--aspect-ratio` | exact dimensions instead, both together; the model downsamples 32×, so use multiples of 32 |
 | `--frames` | 22 | snaps up to 17k+5 (5, 22, 39, 56, …) at 24 fps |
-| `--gpu-type t4\|big` | t4 | sets the defaults of the next three rows and `--offload`; see [Running on a bigger GPU](#running-on-a-bigger-gpu---gpu-type-big) |
+| `--gpu-type t4\|big\|huge` | t4 | sets the defaults of the next three rows and `--offload`, and which `--precision` values are allowed; see [GPU types](#gpu-types---gpu-type) |
 | `--ref-short-edge` / `--ref-video-short-edge` | t4: 512 / 384, big: 1024 / 768 | reference resize; DiffSynth's defaults (2048/768) run out of memory on a T4 |
 | `--tile-decode-batch` | t4: 4, big: 32 | VAE decode batch; DiffSynth's 32 runs out of memory on a T4 |
 | `--precision nf4\|int8\|fp8\|bf16` | nf4 | which weights to load; see [Model precision](#model-precision---precision) |
@@ -220,13 +220,23 @@ Video("outputs/example/rocket.mp4", embed=True)
 
 Most of the per-step time is fixed: streaming and dequantizing the 17 GB DiT. Fewer frames therefore saves little. A GPU with more VRAM and RAM (L4, A100, G4) can keep the weights resident with `--offload cpu` and is much faster.
 
-## Running on a bigger GPU: `--gpu-type big`
+## GPU types: `--gpu-type`
 
-The defaults (`--gpu-type t4`) include several compromises made to fit a free Colab T4. `--gpu-type big` undoes the ones that are plain options:
+`--gpu-type` describes the machine. It sets memory-related defaults and limits which weights (`--precision`) can be used, so a combination that can't fit fails in seconds instead of running out of memory later:
 
-| option | `t4` (default) | `big` | effect |
+| `--gpu-type` | for | `--precision` allowed | `--quality` allowed |
 |---|---|---|---|
-| `--offload` | disk | cpu | weights load into system RAM (~35 GB needed) and move to the GPU as they're used, staying there while VRAM use is under the GPU's size minus 5 GB. On a 48 GB+ GPU the whole model ends up resident after the first step, so nothing is re-read per step |
+| `t4` (default) | free Colab T4: 15 GB GPU, 12 GB RAM | `nf4` | `turbo4`, `turbo8`, `full` |
+| `big` | 48 GB GPU (A6000, L40S…) with ~64 GB+ RAM | `nf4`; `int8` only with `--pruned` | `turbo4`, `turbo8`, `full` |
+| `huge` | 80 GB GPU (A100 80GB, H100…) with 150 GB+ RAM | `nf4`, `int8`, `fp8` (`--pruned`), `bf16` | `turbo4`, `turbo8`, `full` |
+
+All three default to `--precision nf4`. Asking for a precision the GPU type doesn't allow stops with an error that says which GPU type allows it. The lists are in `GPU_TYPES` in `infer_ref2va.py`.
+
+The `t4` defaults include several compromises made to fit a free Colab T4. `big` and `huge` undo the ones that are plain options:
+
+| option | `t4` (default) | `big`, `huge` | effect |
+|---|---|---|---|
+| `--offload` | disk | cpu | weights load into system RAM (~35 GB with nf4; see [Model precision](#model-precision---precision) for the others) and move to the GPU as they're used, staying there while VRAM use is under the GPU's size minus 5 GB. On a 48 GB+ GPU the whole model ends up resident after the first step, so nothing is re-read per step |
 | `--ref-short-edge` | 512 | 1024 | the model sees reference images at higher resolution, which helps identity |
 | `--ref-video-short-edge` | 384 | 768 | same for a reference video (DiffSynth's default) |
 | `--tile-decode-batch` | 4 | 32 | faster final VAE decode (DiffSynth's default); no quality change |
@@ -237,7 +247,7 @@ The defaults (`--gpu-type t4`) include several compromises made to fit a free Co
 ```
 
 - **Overrides:** an option given explicitly always wins, e.g. `--gpu-type big --ref-short-edge 2048`. In `run_batch.py`, `--gpu-type` goes on the command line, and jobs can still set `ref_short_edge` etc.
-- **Untested:** the `big` settings (`--offload cpu` in particular) haven't been run yet; test one short clip first. `--offload cpu` leaves 5 GB of VRAM headroom for activations.
+- **Untested:** `big` and `huge` (`--offload cpu` in particular) haven't been run yet; test one short clip first. `--offload cpu` leaves 5 GB of VRAM headroom for activations.
 
 ## Quality: `--quality`
 
@@ -262,7 +272,7 @@ The output dimensions come from two options. `--size` sets the resolution and `-
 
 | `--size` | landscape (default) | portrait | square | status |
 |---|---|---|---|---|
-| `large` (768p) | 1344×768 | 768×1344 | 768×768 | the model's and the turbo LoRA's native resolution; 2.6× the pixels of medium, big GPU only (`--gpu-type big`); not tested yet |
+| `large` (768p) | 1344×768 | 768×1344 | 768×768 | the model's and the turbo LoRA's native resolution; 2.6× the pixels of medium, big GPU only (`--gpu-type big` or `huge`); not tested yet |
 | `medium` (480p, default) | 832×480 | 480×832 | 480×480 | what all of DiffSynth's Ref2VA examples use; all 3 shapes tested, clean |
 | `small` (320p) | 544×320 | 320×544 | 320×320 | experimental, reference images at 384 px; all 3 shapes tested, clean |
 
@@ -288,19 +298,19 @@ By default the weights are the 4-bit NF4 ones, the only version that fits a T4. 
 
 | `--precision` | weights | download (full / `--pruned`) | notes |
 |---|---|---|---|
-| `nf4` (default) | 4-bit, [`DiffSynth-Studio/MiniMax-H3-NF4`](https://huggingface.co/DiffSynth-Studio/MiniMax-H3-NF4) | ~34 / ~28 GB | the only one tested so far, and the only one for a T4 |
-| `int8` | 8-bit integer, [`Comfy-Org/MiniMax-H3`](https://huggingface.co/Comfy-Org/MiniMax-H3) `int8_convrot` | ~72 / ~59 GB | runs fast on most server GPUs (A100, L40S, H100…) |
-| `fp8` | 8-bit float, `Comfy-Org/MiniMax-H3` `fp8_scaled` | – / ~98 GB | **pruned DiT only** (`--pruned` required); text encoder in bf16. Fast only on Ada/Hopper GPUs (L4, L40S, H100); elsewhere the weights are converted to 16-bit at every step |
-| `bf16` | full precision, the official [`MiniMaxAI/MiniMax-H3`](https://huggingface.co/MiniMaxAI/MiniMax-H3) | ~144 / ~118 GB | best quality |
+| `nf4` (default) | 4-bit, [`DiffSynth-Studio/MiniMax-H3-NF4`](https://huggingface.co/DiffSynth-Studio/MiniMax-H3-NF4) | ~34 / ~28 GB | the only one tested so far, and the only one for a T4. All GPU types |
+| `int8` | 8-bit integer, [`Comfy-Org/MiniMax-H3`](https://huggingface.co/Comfy-Org/MiniMax-H3) `int8_convrot` | ~72 / ~59 GB | runs fast on most server GPUs (A100, L40S, H100…). `huge`; `big` with `--pruned` only |
+| `fp8` | 8-bit float, `Comfy-Org/MiniMax-H3` `fp8_scaled` | – / ~98 GB | **pruned DiT only** (`--pruned` required); text encoder in bf16. Fast only on Ada/Hopper GPUs (L4, L40S, H100); elsewhere the weights are converted to 16-bit at every step. `huge` only |
+| `bf16` | full precision, the official [`MiniMaxAI/MiniMax-H3`](https://huggingface.co/MiniMaxAI/MiniMax-H3) | ~144 / ~118 GB | best quality. `huge` only |
 
 ```bash
 pip install comfy-kitchen                            # int8 and fp8 only
 python download_models.py --precision int8           # fetch the weights first
-python infer_ref2va.py --gpu-type big --precision int8 --image ref.png --prompt "..."
-python run_batch.py jobs/example.yaml --gpu-type big --precision int8
+python infer_ref2va.py --gpu-type huge --precision int8 --image ref.png --prompt "..."
+python run_batch.py jobs/example.yaml --gpu-type big --precision int8 --pruned   # 48 GB GPU
 ```
 
-- **Memory:** with `--offload cpu` (the `big` default) system RAM must hold all the weights: about the download size. `--offload disk` needs less RAM but streams the weights from disk at every step, which is slow at these sizes.
+- **Memory:** with `--offload cpu` (the `big`/`huge` default) system RAM must hold all the weights: about the download size. `--offload disk` needs less RAM but streams the weights from disk at every step, which is slow at these sizes.
 - **Not the same as `--dtype`.** `--dtype` is the computation precision (bf16 by default). `--precision` is how the weights are stored.
 - **Untested:** only `nf4` has been run. Before using the others, generate one short clip and check that the log shows `N tensors are patched by LoRA` for the turbo LoRA and `lora1`. Applying LoRAs on int8 and fp8 layers hasn't been verified.
 - In RunPod, set `PRECISION` on the endpoint ([`runpod/README.md`](runpod/README.md)).

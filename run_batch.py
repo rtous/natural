@@ -153,7 +153,8 @@ def main():
     plan = []
     for name, overrides in jobs:
         args = job_args(parser, overrides, os.path.join(outdir, name + ".mp4"))
-        args.gpu_type = cli.gpu_type
+        for opt in ir.PIPELINE_OPTIONS:  # shared by all jobs; also recorded in each job's .json
+            setattr(args, opt, getattr(cli, opt))
         ir.apply_defaults(args)  # job keys (e.g. ref_short_edge) override the GPU type
         done = os.path.exists(args.output) and not cli.force
         plan.append((name, args, done))

@@ -18,8 +18,8 @@ python infer_ref2va.py --image ref.png --prompt "..." --lora my_lora.safetensors
 # Portrait output at native 768p (big GPU only)
 python infer_ref2va.py --image ref.png --prompt "..." --gpu-type big --size large --aspect-ratio portrait
 
-# 8-bit weights on a big server (download first: download_models.py --precision int8)
-python infer_ref2va.py --image ref.png --prompt "..." --gpu-type big --precision int8
+# 8-bit weights on an 80 GB GPU (download first: download_models.py --precision int8)
+python infer_ref2va.py --image ref.png --prompt "..." --gpu-type huge --precision int8
 
 # Full sampling without the turbo LoRA (30 steps -- ~76 s/step on a T4); --steps 50 for more
 python infer_ref2va.py --image ref.png --prompt "..." --quality full
@@ -50,12 +50,25 @@ QUALITIES = {
 # Options fixed when the models are loaded; everything else can change per generation.
 PIPELINE_OPTIONS = ("gpu_type", "precision", "pruned", "offload", "dtype", "attention")
 
-# GPU types: defaults for the options below. An option given explicitly always wins.
-#   t4:  free Colab T4 (15 GB VRAM, 12 GB RAM); see docs/TECHNICAL_NOTES.md sections 1-2.
-#   big: a GPU with plenty of VRAM (L4/A100/H100...) and >= ~40 GB system RAM.
+# GPU types. "defaults": defaults for those options (an option given explicitly always wins).
+# "precisions": the --precision values allowed, each with the --pruned values allowed for it;
+# "qualities": the --quality values allowed. Anything else is refused: it wouldn't fit in memory
+# or would take far too long. All types default to --precision nf4.
+#   t4:   free Colab T4 (15 GB VRAM, 12 GB RAM); see docs/TECHNICAL_NOTES.md sections 1-2.
+#   big:  a 48 GB GPU (A6000, L40S...) with ~64 GB+ system RAM: nf4, or the pruned int8 (~55 GB in RAM).
+#   huge: an 80 GB GPU (A100 80GB, H100...) with 150 GB+ system RAM: every precision.
+_SERVER_DEFAULTS = dict(offload="cpu", ref_short_edge=1024, ref_video_short_edge=768, tile_decode_batch=32)
+_ALL_QUALITIES = ("turbo4", "turbo8", "full")
 GPU_TYPES = {
-    "t4": dict(offload="disk", ref_short_edge=512, ref_video_short_edge=384, tile_decode_batch=4),
-    "big": dict(offload="cpu", ref_short_edge=1024, ref_video_short_edge=768, tile_decode_batch=32),
+    "t4": dict(defaults=dict(offload="disk", ref_short_edge=512, ref_video_short_edge=384, tile_decode_batch=4),
+               precisions={"nf4": (False, True)},
+               qualities=_ALL_QUALITIES),
+    "big": dict(defaults=_SERVER_DEFAULTS,
+                precisions={"nf4": (False, True), "int8": (True,)},
+                qualities=_ALL_QUALITIES),
+    "huge": dict(defaults=_SERVER_DEFAULTS,
+                 precisions={"nf4": (False, True), "int8": (False, True), "fp8": (True,), "bf16": (False, True)},
+                 qualities=_ALL_QUALITIES),
 }
 # Output dimensions (per generation, independent of the GPU type): --size x --aspect-ratio
 # picks (height, width) from this table. All values are multiples of 32, the model's total
@@ -115,30 +128,32 @@ def build_parser():
     p.add_argument("--frames", type=int, default=22,
                    help="Snapped up to 17k+5: 22 (~0.9 s, minimum), 39, 56 (~2.3 s), ... at 24 fps")
     p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--gpu-type", choices=sorted(GPU_TYPES), default="t4",
-                   help="GPU type, setting the defaults of --offload, --ref-short-edge, "
-                        "--ref-video-short-edge and --tile-decode-batch (t4: 512/384/4 + disk; big: 1024/768/32 + cpu)")
+    p.add_argument("--gpu-type", choices=list(GPU_TYPES), default="t4",
+                   help="GPU type. Sets the defaults of --offload, --ref-short-edge, --ref-video-short-edge and "
+                        "--tile-decode-batch (t4: disk + 512/384/4; big and huge: cpu + 1024/768/32), and which "
+                        "--precision values are allowed. t4: Colab T4, nf4 only. big: 48 GB GPU + ~64 GB RAM, "
+                        "nf4 or int8 --pruned. huge: 80 GB GPU + 150 GB+ RAM, every precision")
     p.add_argument("--ref-short-edge", type=int, default=None,
-                   help="Reference images are resized to this short edge (gpu-type t4: 512, big 1024; "
+                   help="Reference images are resized to this short edge (gpu-type t4: 512, big/huge 1024; "
                         "DiffSynth default 2048 OOMs on a T4)")
     p.add_argument("--ref-video-short-edge", type=int, default=None,
-                   help="Reference video short edge (gpu-type t4: 384, big 768; DiffSynth default 768)")
+                   help="Reference video short edge (gpu-type t4: 384, big/huge 768; DiffSynth default 768)")
     p.add_argument("--precision", choices=list(PRECISIONS), default="nf4",
                    help="Which weights to load (the file table is in download_models.py). nf4: 4-bit, ~34 GB, "
-                        "the only one that fits a T4. int8: 8-bit integer, ~72 GB. fp8: 8-bit float, pruned DiT "
+                        "the only one that fits a T4. Which ones are allowed depends on --gpu-type. int8: 8-bit integer, ~72 GB. fp8: 8-bit float, pruned DiT "
                         "only, ~98 GB, fast only on Ada/Hopper (L4, L40S, H100). bf16: full precision, ~144 GB. "
                         "int8 and fp8 need `pip install comfy-kitchen`. Not to be confused with --dtype, the "
                         "computation dtype")
     p.add_argument("--pruned", action="store_true", help="Use the ~20B AdaLN-pruned DiT (smaller download)")
     p.add_argument("--offload", choices=["disk", "cpu"], default=None,
                    help="disk: fits 12 GB RAM (gpu-type t4). cpu: faster, needs system RAM for all the weights "
-                        "(gpu-type big): ~35 GB with nf4, more with --precision int8/fp8/bf16")
+                        "(gpu-type big/huge): ~35 GB with nf4, more with --precision int8/fp8/bf16")
     p.add_argument("--dtype", choices=["bf16", "fp16"], default="bf16",
                    help="T4 has no native bf16 (emulated); fp16 may overflow -> NaN/black output")
     p.add_argument("--attention", default=None,
                    help="Attention backend override (torch, xformers, sage_attention...)")
     p.add_argument("--tile-decode-batch", type=int, default=None,
-                   help="VAE decode tiles per batch (gpu-type t4: 4, big 32; DiffSynth default 32 OOMs on a T4 at 480x832)")
+                   help="VAE decode tiles per batch (gpu-type t4: 4, big/huge 32; DiffSynth default 32 OOMs on a T4 at 480x832)")
     p.add_argument("--tile-size", type=int, default=256)
     p.add_argument("--from-latents", help="Skip sampling; decode a saved *.latents.pt (e.g. after a decode crash)")
     p.add_argument("--output", default="outputs/ref2va.mp4")
@@ -156,7 +171,8 @@ def apply_defaults(args):
         raise ValueError(f"aspect_ratio must be one of {list(ASPECT_RATIOS)}, got {aspect!r}")
     size = dict(SIZES[size_name])
     dims = size.pop("dims")
-    for defaults in (size, GPU_TYPES[args.gpu_type]):
+    gpu = GPU_TYPES[args.gpu_type]
+    for defaults in (size, gpu["defaults"]):
         for k, v in defaults.items():
             if getattr(args, k, None) is None:
                 setattr(args, k, v)
@@ -167,6 +183,7 @@ def apply_defaults(args):
         args.height, args.width = dims[aspect]
     _apply_quality(args)
     model_files(getattr(args, "precision", "nf4"), getattr(args, "pruned", False))  # fail early on e.g. fp8 without --pruned
+    _check_gpu_type(args, gpu)
     return args
 
 
@@ -186,6 +203,27 @@ def _apply_quality(args):
                          "For another step count use quality full")
     args.quality, args.no_turbo, args.turbo_steps = quality, q["no_turbo"], q["turbo_steps"]
     args.steps = steps or q["steps"]
+
+
+def _allowed_precisions(gpu):
+    out = []
+    for p, pruned in gpu["precisions"].items():
+        out.append(p if len(pruned) == 2 else f"{p} (only with --pruned)" if pruned[0] else f"{p} (not --pruned)")
+    return ", ".join(out)
+
+
+def _check_gpu_type(args, gpu):
+    """Refuse a --precision / --pruned / --quality that GPU_TYPES doesn't allow for this GPU type."""
+    precision, pruned = getattr(args, "precision", "nf4"), bool(getattr(args, "pruned", False))
+    if pruned not in gpu["precisions"].get(precision, ()):
+        what = f"--precision {precision}" + (" --pruned" if pruned else "")
+        bigger = [g for g, s in GPU_TYPES.items() if pruned in s["precisions"].get(precision, ())]
+        raise ValueError(f"{what} isn't allowed on --gpu-type {args.gpu_type} (it needs more memory). "
+                         f"Allowed there: {_allowed_precisions(gpu)}."
+                         + (f" It is allowed on --gpu-type {', '.join(bigger)}." if bigger else ""))
+    if args.quality not in gpu["qualities"]:
+        raise ValueError(f"--quality {args.quality} isn't allowed on --gpu-type {args.gpu_type}. "
+                         f"Allowed there: {', '.join(gpu['qualities'])}")
 
 
 def setup_env(args):
@@ -288,9 +326,6 @@ def load_models(args):
         vram_limit = torch.cuda.mem_get_info("cuda")[1] / 1024**3 - 5
 
     files = model_files(args.precision, args.pruned)  # DiT, text encoder, video VAE, audio VAE
-    if args.precision != "nf4" and args.gpu_type == "t4":
-        print(f"Warning: --precision {args.precision} on --gpu-type t4: the weights are much larger than NF4, "
-              "so streaming them from disk will be far slower; meant for bigger servers")
     print(f"GPU: {torch.cuda.get_device_name(0)}, "
           f"{torch.cuda.mem_get_info()[1] / 1024**3:.1f} GB VRAM, precision={args.precision}"
           f"{' (pruned)' if args.pruned else ''}, dtype={args.dtype}, offload={args.offload}")
