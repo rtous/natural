@@ -1,5 +1,5 @@
 """Run many generations (different images / prompts / LoRAs / settings) with ONE model load, in the
-mode the MODE environment variable picks (ref2va by default, or fl2va; see infer_ref2va.py).
+mode the MODE environment variable picks (ref2va by default, or fl2va; see infer.py).
 
 Usage
 -----
@@ -11,7 +11,7 @@ python run_batch.py jobs/example.yaml --force         # re-run jobs that already
 Jobs file (YAML or JSON)
 ------------------------
 name: my_test                 # batch name -> outputs/my_test/
-defaults:                     # any infer_ref2va.py option (dashes or underscores)
+defaults:                     # any infer.py option (dashes or underscores)
   frames: 22
   lora: [loras/lora1.safetensors:1.0]
 jobs:
@@ -41,7 +41,7 @@ import sys
 import time
 import traceback
 
-import infer_ref2va as ir
+import infer as ir
 
 DRIVE_DIR = "/content/drive/MyDrive/natural_work/outputs"
 LIST_OPTIONS = ("image", "lora")
@@ -94,7 +94,7 @@ def job_args(parser, overrides, output):
     args = parser.parse_args([])
     for k, v in overrides.items():
         if not hasattr(args, k):
-            raise ValueError(f"Unknown option '{k}' (see python infer_ref2va.py --help)")
+            raise ValueError(f"Unknown option '{k}' (see python infer.py --help)")
         if k in ir.PIPELINE_OPTIONS:
             raise ValueError(f"'{k}' is fixed when models load; pass it on the run_batch.py command line")
         setattr(args, k, copy.deepcopy(v))

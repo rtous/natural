@@ -68,7 +68,7 @@ IMAGE  = "/content/drive/MyDrive/natural_work/my_image.jpg"   # your image in Dr
 PROMPT = "The subject in image 1 ..."                          # refer to the image as "image 1"
 OUT    = "/content/drive/MyDrive/natural_work/outputs/my_test.mp4"
 
-!python infer_ref2va.py --image "{IMAGE}" --prompt "{PROMPT}" \
+!python infer.py --image "{IMAGE}" --prompt "{PROMPT}" \
     --frames 22 --output "{OUT}"
 ```
 
@@ -87,7 +87,7 @@ Video(OUT, embed=True)
 - **Prompts:** see [Writing prompts](#writing-prompts) below for how to refer to the image.
 - **If it crashes during the final decode:** decode the saved latents without re-sampling:
   ```python
-  !python infer_ref2va.py --from-latents "{OUT[:-4]}.latents.pt" --output "{OUT}"
+  !python infer.py --from-latents "{OUT[:-4]}.latents.pt" --output "{OUT}"
   ```
 
 ## Reference images: `--match-composition`
@@ -179,7 +179,7 @@ Write a jobs file (start from [`jobs/example.yaml`](jobs/example.yaml)), then ru
 - **Output files:** each job writes `outputs/<batch>/<job>.mp4`, a `.png` preview (first, middle and last frames), a `.json` with the settings and timing, and a `.latents.pt`. Each finished job is copied to Drive at `natural_work/outputs/<batch>/` and logged in `results.md`.
 - **Resume after a crash:** run the same command again. Jobs that already have an mp4 are skipped; `--force` re-runs them.
 - **Sweeps:** `sweep:` runs every combination of the listed values, for example LoRA strengths × seeds.
-- **Per-job options:** any `infer_ref2va.py` option works as a job key. The model-load options `--precision`, `--offload`, `--pruned`, `--dtype` and `--attention` go on the `run_batch.py` command line.
+- **Per-job options:** any `infer.py` option works as a job key. The model-load options `--precision`, `--offload`, `--pruned`, `--dtype` and `--attention` go on the `run_batch.py` command line.
 
 Show a result in Colab:
 
@@ -188,14 +188,14 @@ from IPython.display import Video, Image
 Video("outputs/example/rocket.mp4", embed=True)
 ```
 
-## Single run: `infer_ref2va.py`
+## Single run: `infer.py`
 
 ```python
-!python infer_ref2va.py --image ref.png \
+!python infer.py --image ref.png \
     --prompt "The rocket in image 1 lifts off with a roar." \
     --frames 5 --output outputs/test.mp4
 # re-decode after a crash during VAE decode:
-!python infer_ref2va.py --from-latents outputs/test.latents.pt --output outputs/test.mp4
+!python infer.py --from-latents outputs/test.latents.pt --output outputs/test.mp4
 ```
 
 ## Options
@@ -222,7 +222,7 @@ There are two kinds of options. **Generation options** decide *what* video you g
 |---|---|---|
 | `MODE=ref2va\|fl2va` (environment variable) | ref2va | not an option: set once per machine. Which model is downloaded and loaded; see [Mode](#mode-mode-ref2va-or-fl2va) |
 | `GPU_TYPE=t4\|big\|huge` (environment variable) | t4 | not an option: set once per machine. Sets the defaults marked "t4/big" below and which `--precision` values are allowed; see [GPU types](#gpu-types-gpu_type) |
-| `--lora SPEC[:strength]` / `--no-lora` | `lora1.safetensors:1.0` | the LoRA(s) to apply; `lora1` by default (`DEFAULT_LORAS` in `infer_ref2va.py`). A local `.safetensors`, a file name in `LORA_DIR` (default `./loras`) or `repo_id:file.safetensors`; can be repeated. Giving `--lora` replaces the default; `--no-lora` (`lora: []` in a jobs file or request) applies none. If `lora1` hasn't been downloaded, generation stops at once and says so |
+| `--lora SPEC[:strength]` / `--no-lora` | `lora1.safetensors:1.0` | the LoRA(s) to apply; `lora1` by default (`DEFAULT_LORAS` in `infer.py`). A local `.safetensors`, a file name in `LORA_DIR` (default `./loras`) or `repo_id:file.safetensors`; can be repeated. Giving `--lora` replaces the default; `--no-lora` (`lora: []` in a jobs file or request) applies none. If `lora1` hasn't been downloaded, generation stops at once and says so |
 | `--seed` | 42 | the random seed: same settings + same seed = same video; change it for a variation |
 | `--precision nf4\|int8\|fp8\|bf16` | nf4 | which weights to load; see [Model precision](#model-precision---precision) |
 | `--pruned` | off | ~20B AdaLN-pruned DiT, a smaller download |
@@ -258,9 +258,9 @@ MiniMax H3 has two image-to-video models, with separate DiTs and turbo LoRAs. Th
 ```python
 %env MODE=fl2va                                   # Colab: before downloading or generating
 !python download_models.py                        # FL2VA's DiT (17 GB) + shared files + FL2VA turbo LoRA
-!python infer_ref2va.py --image first.png \
+!python infer.py --image first.png \
     --prompt "She turns toward the camera and smiles" --output outputs/fl2va.mp4   # video in first.png's shape
-!python infer_ref2va.py --image first.png --image last.png --prompt "..."   # first and last frame
+!python infer.py --image first.png --image last.png --prompt "..."   # first and last frame
 ```
 
 - **Files:** each mode has its own DiT (17 GB NF4, 10.5 GB pruned; same sizes for every `--precision`), processor and turbo LoRAs. With NF4, the text encoder and VAEs are the same files in both modes, so switching a Colab session's mode downloads only ~17 GB more. With the other precisions the official text encoder/VAEs are per mode too. The file table is in `download_models.py` (`_precisions`).
@@ -271,7 +271,7 @@ MiniMax H3 has two image-to-video models, with separate DiTs and turbo LoRAs. Th
 - **Defaults that differ:** `--flow-shift` 6 with a turbo quality (DiffSynth's FL2VA-Turbo example), 12 otherwise. `--ref-short-edge` doesn't apply.
 - **`lora1` and other LoRAs:** the two DiTs have identical layers, so a LoRA made for one *loads* on the other, but the weights differ by ~0.5–4%, so its effect may differ. `lora1` loads on FL2VA (210 tensors patched) and the round-3 videos are good, but no run without it was made, so whether its effect carries over is still unknown; see [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) §9.
 - **Tested** on a T4 ([`docs/TESTS.md`](docs/TESTS.md) round 3, with lora1, before `--aspect-ratio image` existed): ~450 s per 22-frame clip at small, like Ref2VA. Frame 0 is the image exactly and the composition is kept (Ref2VA restages it). The code follows DiffSynth's FL2VA examples (`MiniMax-H3-NF4-FL2VA.py`, `MiniMax-H3-FL2VA-Turbo.py`).
-- **Recorded:** the mode is in each generation's `.json` (`mode`). The script keeps its name, `infer_ref2va.py`, in both modes.
+- **Recorded:** the mode is in each generation's `.json` (`mode`). One script, `infer.py` (called `infer_ref2va.py` until 2026-12-09), runs both modes.
 
 ## GPU types: `GPU_TYPE`
 
@@ -283,7 +283,7 @@ The `GPU_TYPE` environment variable describes the machine, so it is set once per
 | `big` | 48 GB GPU (A6000, L40S…) with ~64 GB+ RAM | `nf4`; `int8` only with `--pruned` | `turbo4`, `turbo8`, `full` |
 | `huge` | 80 GB GPU (A100 80GB, H100…) with 150 GB+ RAM | `nf4`, `int8`, `fp8` (`--pruned`), `bf16` | `turbo4`, `turbo8`, `full` |
 
-All three default to `--precision nf4`. Asking for a precision the GPU type doesn't allow stops with an error that says which GPU type allows it. The lists are in `GPU_TYPES` in `infer_ref2va.py`.
+All three default to `--precision nf4`. Asking for a precision the GPU type doesn't allow stops with an error that says which GPU type allows it. The lists are in `GPU_TYPES` in `infer.py`.
 
 The `t4` defaults include several compromises made to fit a free Colab T4. `big` and `huge` undo the ones that are plain options:
 
@@ -298,7 +298,7 @@ Set it once, then run the tools as usual:
 
 ```python
 %env GPU_TYPE=big          # Colab: one cell per session (os.environ["GPU_TYPE"] = "big" also works)
-!python infer_ref2va.py --image ref.png --prompt "..."
+!python infer.py --image ref.png --prompt "..."
 !python run_batch.py jobs/example.yaml
 ```
 
@@ -343,10 +343,10 @@ The output dimensions come from two options. `--size` sets the resolution and `-
 Every shape of a size has the same short side, so a square has about 57% of the pixels of landscape or portrait (cheaper, less detail). All values are multiples of 32 (the model's total downsample). Landscape and portrait are close to 16:9 and 9:16 (832×480 is 1.73:1, 1344×768 is 1.75:1, true 16:9 is 1.78:1); crop afterwards if you need exact 16:9.
 
 ```python
-!python infer_ref2va.py --size small --image ref.png --prompt "..."
-!python infer_ref2va.py --aspect-ratio portrait ...                 # 480×832
-!python infer_ref2va.py --size large ...                            # native 768p, big GPU only (GPU_TYPE=big)
-!python infer_ref2va.py --height 576 --width 1024 ...              # exact dimensions, overrides both
+!python infer.py --size small --image ref.png --prompt "..."
+!python infer.py --aspect-ratio portrait ...                 # 480×832
+!python infer.py --size large ...                            # native 768p, big GPU only (GPU_TYPE=big)
+!python infer.py --height 576 --width 1024 ...              # exact dimensions, overrides both
 ```
 
 - **Combining:** `--size` and `--aspect-ratio` are independent of `GPU_TYPE`. Explicit options win over all of them, e.g. `--size small --ref-short-edge 768`. In `run_batch.py`, set `size: small` / `aspect_ratio: portrait` per job; in the RunPod API, `"size"` / `"aspect_ratio"`.
@@ -370,7 +370,7 @@ By default the weights are the 4-bit NF4 ones, the only version that fits a T4. 
 ```bash
 pip install comfy-kitchen                            # int8 and fp8 only
 python download_models.py --precision int8           # fetch the weights first
-GPU_TYPE=huge python infer_ref2va.py --precision int8 --image ref.png --prompt "..."
+GPU_TYPE=huge python infer.py --precision int8 --image ref.png --prompt "..."
 GPU_TYPE=big python run_batch.py jobs/example.yaml --precision int8 --pruned   # 48 GB GPU
 ```
 

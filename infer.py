@@ -17,24 +17,24 @@ It is set once per machine, like GPU_TYPE: only that mode's files are downloaded
 Examples
 --------
 # Reference image + prompt, with the lightx2v 4-step Ref2VA turbo LoRA (default)
-python infer_ref2va.py --image ref.png --prompt "The woman in image 1 waves and says 'hello!'"
+python infer.py --image ref.png --prompt "The woman in image 1 waves and says 'hello!'"
 
 # lora1 is applied by default (loras/lora1.safetensors, strength 1.0). Another LoRA instead
 # (local file, a name in LORA_DIR, or hf repo:file), with a strength; or none
-python infer_ref2va.py --image ref.png --prompt "..." --lora my_lora.safetensors:0.8
-python infer_ref2va.py --image ref.png --prompt "..." --no-lora
+python infer.py --image ref.png --prompt "..." --lora my_lora.safetensors:0.8
+python infer.py --image ref.png --prompt "..." --no-lora
 
 # Portrait output at native 768p (big GPU only)
-GPU_TYPE=big python infer_ref2va.py --image ref.png --prompt "..." --size large --aspect-ratio portrait
+GPU_TYPE=big python infer.py --image ref.png --prompt "..." --size large --aspect-ratio portrait
 
 # 8-bit weights on an 80 GB GPU (download first: download_models.py --precision int8)
-GPU_TYPE=huge python infer_ref2va.py --image ref.png --prompt "..." --precision int8
+GPU_TYPE=huge python infer.py --image ref.png --prompt "..." --precision int8
 
 # Full sampling without the turbo LoRA (30 steps -- ~76 s/step on a T4); --steps 50 for more
-python infer_ref2va.py --image ref.png --prompt "..." --quality full
+python infer.py --image ref.png --prompt "..." --quality full
 
 # FL2VA: the video starts from first.png (download first: MODE=fl2va python download_models.py)
-MODE=fl2va python infer_ref2va.py --image first.png --prompt "She turns and walks away"   # video in the image's shape
+MODE=fl2va python infer.py --image first.png --prompt "She turns and walks away"   # video in the image's shape
 """
 
 import argparse

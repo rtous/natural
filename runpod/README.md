@@ -4,7 +4,7 @@ This folder turns the generator into a RunPod **serverless endpoint**: you send 
 
 | file | what it is |
 |---|---|
-| `handler.py` | the worker: loads the models once, then turns each job into a video with `infer_ref2va.py` |
+| `handler.py` | the worker: loads the models once, then turns each job into a video with `infer.py` |
 | `Dockerfile` | the image: PyTorch + DiffSynth-Studio (pinned) + this repo's code. **No model files**: they live on a network volume |
 | `test_input.json` | an example job, for local tests and for the RunPod console |
 | `../.dockerignore` | keeps `models/`, `loras/` and `outputs/` out of the Docker build |
@@ -131,7 +131,7 @@ As in the main README ([Options](../README.md#options)), request keys are of two
 | `match_composition` | `true` | pad each reference image to the output's shape (whole image, never cropped), so the model keeps its composition; `false` sends it as it is and the model reframes it |
 | `pad_fill` | `"black"` | border fill when padding: a colour or `"blur"`. The borders appear in the video (black bars, or soft blurred bands) |
 
-**System and tuning keys** (any other `infer_ref2va.py` option, by its long name with `_`; see the main README's [System and tuning options](../README.md#system-and-tuning-options)):
+**System and tuning keys** (any other `infer.py` option, by its long name with `_`; see the main README's [System and tuning options](../README.md#system-and-tuning-options)):
 
 | key | example | notes |
 |---|---|---|

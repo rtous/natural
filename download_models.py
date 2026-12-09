@@ -1,6 +1,6 @@
 """Download every model file the generators need, ahead of time.
 
-infer_ref2va.py / run_batch.py download missing weights on first use; this script does the same
+infer.py / run_batch.py download missing weights on first use; this script does the same
 downloads up front, into the same places, so a later generation starts straight away:
 
   ./models/DiffSynth-Studio/MiniMax-H3-NF4/   the mode's DiT (17 GB, or 10.5 GB with --pruned),
@@ -100,7 +100,7 @@ def _precisions(mode):
     }
 
 
-# infer_ref2va.py imports these tables, so the two scripts always agree; they live here because
+# infer.py imports these tables, so the two scripts always agree; they live here because
 # this file must run without torch (download_local.sh).
 PRECISIONS_BY_MODE = {m: _precisions(m) for m in MODES}
 PRECISIONS = PRECISIONS_BY_MODE["ref2va"]  # the --precision names (the same in every mode)

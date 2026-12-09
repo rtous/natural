@@ -1,6 +1,6 @@
 """Pad (or crop) a reference image to the video's aspect ratio (landscape, portrait, square).
 
-infer_ref2va.py already does this by default (--match-composition: pads each reference to the
+infer.py already does this by default (--match-composition: pads each reference to the
 output's shape, never crops), so this script is only needed to see or save the result, to crop
 instead, or to pick an output aspect ratio from the image's shape.
 
@@ -20,7 +20,7 @@ python prep_image.py photo.jpg --dims 832x480        # force exact dimensions (H
 python prep_image.py photo.jpg --mode crop --anchor top  # crop keeping the top (e.g. faces)
 
 It prints the matching --aspect-ratio (or --height/--width for --dims) to pass to
-infer_ref2va.py / run_batch.py.
+infer.py / run_batch.py.
 """
 
 import argparse
@@ -28,7 +28,7 @@ import os
 
 from PIL import Image, ImageFilter, ImageOps
 
-# (height, width) per aspect ratio: the "medium" size of infer_ref2va.SIZES (keep in sync). Only
+# (height, width) per aspect ratio: the "medium" size of infer.SIZES (keep in sync). Only
 # the ratio is used: images keep their resolution. Other sizes differ from these ratios by <3%.
 ASPECT_RATIOS = {"landscape": (480, 832), "portrait": (832, 480), "square": (480, 480)}
 
@@ -101,7 +101,7 @@ def load_image(path):
 
 def prepare(path, dims=None, aspect_ratio=None, mode="pad", anchor="center", fill="black"):
     """Returns (source image, prepared image, use_with) where use_with is the option string for
-    infer_ref2va.py: '--aspect-ratio X', or '--height H --width W' when exact dims were given."""
+    infer.py: '--aspect-ratio X', or '--height H --width W' when exact dims were given."""
     img = load_image(path)
     if dims:
         th, tw = dims

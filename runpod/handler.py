@@ -14,7 +14,7 @@ Job input (JSON), all keys optional except prompt and at least one reference:
   "size": "medium", "aspect_ratio": "portrait", "frames": 22, "seed": 42, ...   # aspect_ratio "image": the image's shape
   "match_composition": true   # pad each reference image to the output's shape (default); false: send it whole
 }
-Any other infer_ref2va.py option can be given by its long name with '_' (e.g. "quality": "full",
+Any other infer.py option can be given by its long name with '_' (e.g. "quality": "full",
 "steps": 50, "ref_short_edge": 1024). The GPU type and the model-load options (precision, pruned,
 offload, dtype, attention) are set per worker with environment variables instead.
 
@@ -28,7 +28,7 @@ Environment variables (defaults in brackets):
   MODE [ref2va]                                ref2va or fl2va: which model this endpoint runs
                                                (its files must be on the volume)
   GPU_TYPE [big], PRECISION [nf4], PRUNED [0], OFFLOAD, DTYPE, ATTENTION
-                                               model-load options (see infer_ref2va.py)
+                                               model-load options (see infer.py)
   BUCKET_ENDPOINT_URL, BUCKET_ACCESS_KEY_ID, BUCKET_SECRET_ACCESS_KEY, BUCKET_NAME
                                                if set, results are uploaded and returned as URLs
 """
@@ -45,14 +45,14 @@ import urllib.parse
 import urllib.request
 
 VOLUME = os.environ.get("VOLUME", "/runpod-volume")
-os.environ.setdefault("GPU_TYPE", "big")  # read by infer_ref2va.apply_defaults
+os.environ.setdefault("GPU_TYPE", "big")  # read by infer.apply_defaults
 os.environ.setdefault("DIFFSYNTH_MODEL_BASE_PATH", os.path.join(VOLUME, "models"))
 os.environ.setdefault("DIFFSYNTH_SKIP_DOWNLOAD", "true")  # a missing file fails instead of downloading 35 GB
-os.environ.setdefault("LORA_DIR", os.path.join(VOLUME, "loras"))  # also read by infer_ref2va (default LoRA)
+os.environ.setdefault("LORA_DIR", os.path.join(VOLUME, "loras"))  # also read by infer (default LoRA)
 LORA_DIR = os.environ["LORA_DIR"]
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-import infer_ref2va as ir  # noqa: E402
+import infer as ir  # noqa: E402
 import runpod  # noqa: E402
 
 # Keys handled by the handler itself, or fixed per worker.
@@ -122,7 +122,7 @@ def build_args(job_input, workdir):
                          "or false (send references whole); cropping is no longer offered")
     unknown = [k for k in job_input if not hasattr(args, k) and k != "images"]
     if unknown:
-        raise ValueError(f"Unknown input keys: {unknown} (see python infer_ref2va.py --help)")
+        raise ValueError(f"Unknown input keys: {unknown} (see python infer.py --help)")
     for k, v in job_input.items():
         if k in RESERVED or k == "images":
             continue
@@ -138,7 +138,7 @@ def build_args(job_input, workdir):
         args.video = fetch(job_input["video"], workdir, "ref_video", ".mp4")
     if job_input.get("audio"):
         args.audio = fetch(job_input["audio"], workdir, "ref_audio", ".wav")
-    if "lora" in job_input:  # absent: the default LoRA (infer_ref2va.DEFAULT_LORAS); []: none
+    if "lora" in job_input:  # absent: the default LoRA (infer.DEFAULT_LORAS); []: none
         loras = job_input["lora"] or []
         args.lora = [resolve_lora(s) for s in ([loras] if isinstance(loras, str) else loras)]
     args.output = os.path.join(workdir, "out.mp4")
