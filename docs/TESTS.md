@@ -3,7 +3,7 @@
 Three rounds:
 1. [Size, aspect-ratio and reference tests, 2026-12-07](#round-1-size-aspect-ratio-and-reference-tests-2026-12-07)
 2. [Reference size 512 and padding references (`--match-composition`), 2026-12-08](#round-2-reference-size-512-and-padding-references-2026-12-08)
-3. [First FL2VA runs, with lora1, 2026-12-09](#round-3-first-fl2va-runs-with-lora1-2026-12-09) (in progress)
+3. [First FL2VA runs, with lora1, 2026-12-09](#round-3-first-fl2va-runs-with-lora1-2026-12-09)
 
 ## Round 1: size, aspect-ratio and reference tests (2026-12-07)
 
@@ -156,9 +156,28 @@ Each preview shows the first, middle and last frame.
 
 ## Round 3: first FL2VA runs, with lora1 (2026-12-09)
 
-**In progress.** FL2VA (`MODE=fl2va`) hadn't been run in this repo before. Questions: does it work on the T4? Does the video start from the given frame (and end at the last one)? Do black padding borders stay in the video? How does `lora1`, a Ref2VA LoRA, behave on the FL2VA DiT?
+FL2VA (`MODE=fl2va`) hadn't been run in this repo before. Questions: does it work on the T4? Does the video start from the given frame (and end at the last one)? Do black padding borders stay in the video? How does `lora1`, a Ref2VA LoRA, behave on the FL2VA DiT?
 
 - **Setup:** Colab T4, `GPU_TYPE=t4`, `MODE=fl2va`, DiffSynth-Studio `59e064d`, turbo 4 steps (flow_shift 6), 22 frames, seed 42, size small, **lora1 in every job**, black padding (the default).
 - **Jobs file:** [`jobs/tests/tests3_fl2va.yaml`](../jobs/tests/tests3_fl2va.yaml). The outputs and the running log (`progress.md`) are on Drive in `natural_work/tests3/`. It uses the same images as rounds 1–2, plus `B_last_from_t2.png`: the last frame of round 2's `t2_B_small_landscape`, used as the last frame for the first+last test.
 - **Jobs:** B (dog) first frame → small landscape; A (Mona Lisa) first frame → small portrait; C (panorama) first frame → small landscape (black bars top and bottom); B first frame + last frame → small landscape; and no image (text → video).
+
+### Results
+
+4 of 5 jobs ran (stopped before the text → video job). All with lora1 (210 tensors patched), 544×320 or 320×544.
+
+| job | first frame (→ padded) | last frame | time | result |
+|---|---|---|---|---|
+| t3_B_first_small_landscape | B 500×412 → 700×412 | – | 451 s | ✅ frame 0 = the image; the dog turns, barks, wags its tail, feet stay in frame. Black side bars in every frame. Nit: an anatomical detail appears under the belly |
+| t3_A_first_small_portrait | A 3840×5723 → 3840×6528 | – | 451 s | ✅ frame 0 = the painting; clear smile. Thin black bars top/bottom. Unprompted, a real hand enters and points at the painting |
+| t3_C_first_small_landscape | C 3840×1464 → 3840×2259 | – | 457 s | ✅ panorama kept exactly (no reframing); boats move, clouds drift. Wide black bars top/bottom |
+| t3_B_firstlast_small_landscape | B → 700×412 | last frame of t2_B_small_landscape (544×320) | 497 s | ⚠️ ends on the last frame, but frame 0 isn't the first image: a zoomed, ghosted blend with no bars |
+
+### Findings
+
+1. **FL2VA works on the T4** at the same speed as Ref2VA (~450 s at small, 22 frames), and with no extra cost for large images.
+2. **Frame 0 is the input image exactly** (single first frame), and the composition is kept, unlike Ref2VA, which restages.
+3. **Padding becomes letterboxing:** the black borders stay in every frame. For FL2VA the output shape should follow the image (proposed: `--aspect-ratio image`) or the image should be cropped first.
+4. **First + last frame with different padding** (bars on one, none on the other) fails at the start: the model follows the unpadded last frame and the first frame is lost. Give both frames the same shape.
+5. **lora1's effect on FL2VA is untested:** it loads, but no run without it was made.
 
