@@ -34,7 +34,7 @@ GPU_TYPE=huge python infer_ref2va.py --image ref.png --prompt "..." --precision 
 python infer_ref2va.py --image ref.png --prompt "..." --quality full
 
 # FL2VA: the video starts from first.png (download first: MODE=fl2va python download_models.py)
-MODE=fl2va python infer_ref2va.py --image first.png --prompt "She turns and walks away" --aspect-ratio portrait
+MODE=fl2va python infer_ref2va.py --image first.png --prompt "She turns and walks away"   # video in the image's shape
 """
 
 import argparse
@@ -93,7 +93,12 @@ GPU_TYPES = {
 # Every aspect ratio of a size shares the same short side (768, 480, 320 px).
 # Tested on a T4 (docs/TESTS.md): small and medium are clean in all 3 shapes. A 160p "tiny" size was
 # removed after those tests: its square came out blocky, its portrait had seams, and it saved little time.
-ASPECT_RATIOS = ("landscape", "portrait", "square")
+ASPECT_RATIOS = ("landscape", "portrait", "square", "image")
+# "image": the output takes the shape of the first image (image 1 / the first frame) at the size's
+# pixel count (its landscape width x height), in multiples of 32. The default with MODE=fl2va and an
+# image: FL2VA copies its frames exactly, so padding them to another shape gives black bars in every
+# frame (docs/TESTS.md round 3). Shapes beyond 3:1 are clamped to 3:1.
+IMAGE_ASPECT_MAX = 3.0
 SIZES = {
     # 768p, the model's and turbo LoRA's native resolution; needs a big GPU, not a T4
     "large": dict(dims={"landscape": (768, 1344), "portrait": (1344, 768), "square": (768, 768)}),
@@ -142,8 +147,11 @@ def build_parser():
                    help="Output size. large: 768p, the model's native resolution (1344x768 landscape; needs a big "
                         "GPU, not a T4). medium: 480p (832x480). small: 320p (544x320), "
                         "experimental: the model was trained at 768p")
-    p.add_argument("--aspect-ratio", choices=ASPECT_RATIOS, default="landscape",
-                   help="Shape of the output video: landscape (~16:9), portrait (~9:16) or square; see docs/TESTS.md")
+    p.add_argument("--aspect-ratio", choices=ASPECT_RATIOS, default=None,
+                   help="Shape of the output video: landscape (~16:9), portrait (~9:16), square, or image: the "
+                        "first image's own shape at --size's pixel count (multiples of 32). Default: image with "
+                        "MODE=fl2va and an image (frames are then center-cropped by the rounding, not padded), "
+                        "landscape otherwise; see docs/TESTS.md")
     p.add_argument("--height", type=int, default=None,
                    help="Explicit height; with --width, overrides --size/--aspect-ratio. "
                         "Total downsample is 32x (VAE 16 x patch 2), so use multiples of 32")
@@ -199,7 +207,11 @@ def apply_defaults(args):
     from --size and --aspect-ratio unless both were given. Safe to call more than once.
     Also sets args.gpu_type and args.mode, so they are recorded in each generation's .json."""
     size_name = getattr(args, "size", "medium")
-    aspect = getattr(args, "aspect_ratio", "landscape")
+    aspect = getattr(args, "aspect_ratio", None)
+    if aspect is None:
+        aspect = "image" if get_mode() == "fl2va" and getattr(args, "image", None) else "landscape"
+        if hasattr(args, "aspect_ratio"):
+            args.aspect_ratio = aspect  # recorded in the .json
     if size_name not in SIZES:
         raise ValueError(f"size must be one of {list(SIZES)}, got {size_name!r}")
     if aspect not in ASPECT_RATIOS:
@@ -216,7 +228,12 @@ def apply_defaults(args):
     height, width = getattr(args, "height", None), getattr(args, "width", None)
     if (height is None) != (width is None):
         raise ValueError("height and width must be given together (or neither: use size/aspect_ratio)")
-    if height is None:
+    if height is None and aspect == "image":
+        if not getattr(args, "image", None):
+            raise ValueError("aspect_ratio image takes the output's shape from the first image: give an image "
+                             "(or choose landscape, portrait or square)")
+        args.height, args.width = dims_from_image(args.image[0], *dims["landscape"])
+    elif height is None:
         args.height, args.width = dims[aspect]
     _apply_quality(args)
     _apply_lora_default(args)
@@ -226,6 +243,19 @@ def apply_defaults(args):
     _check_gpu_type(args, gpu)
     _check_mode_inputs(args)
     return args
+
+
+def dims_from_image(path, budget_h, budget_w, multiple=32):
+    """(height, width) with the image's aspect ratio (clamped to IMAGE_ASPECT_MAX), about
+    budget_h x budget_w pixels, in multiples of `multiple` (VAE 16 x patch 2)."""
+    from prep_image import load_image
+    if not os.path.exists(path):
+        raise ValueError(f"aspect_ratio image: file not found: {path}")
+    w, h = load_image(path).size
+    r = min(max(w / h, 1 / IMAGE_ASPECT_MAX), IMAGE_ASPECT_MAX)
+    height = max(multiple, round((budget_h * budget_w / r) ** 0.5 / multiple) * multiple)
+    width = max(multiple, round(height * r / multiple) * multiple)
+    return height, width
 
 
 def _apply_lora_default(args):
@@ -256,7 +286,8 @@ def _check_mode_inputs(args):
         raise ValueError("MODE=fl2va takes at most 2 images: the first frame and the last frame")
     if getattr(args, "image", None) and getattr(args, "match_composition", True) is False:
         raise ValueError("MODE=fl2va needs its frames in the output's shape, so it always pads them: "
-                         "drop --no-match-composition (or choose --aspect-ratio to match the image)")
+                         "drop --no-match-composition (with --aspect-ratio image, the default, they are only cropped "
+                         "by the rounding to multiples of 32)")
 
 
 def _apply_quality(args):
@@ -504,20 +535,30 @@ def build_references(args, pipe, num_frames):
 
 
 def build_keyframes(args):
-    """MODE=fl2va: the first (and last) frame, padded to the output's shape (never cropped); the
-    pipeline then resizes them to exactly --width x --height. Returns pipe() keyword arguments."""
+    """MODE=fl2va: the first (and last) frame fitted to the output's shape; the pipeline then resizes
+    them to exactly --width x --height (it would stretch them otherwise). With --aspect-ratio image
+    (the default) the output already has the first frame's shape, so frames are center-cropped (by the
+    rounding to multiples of 32; a last frame of another shape loses more). With landscape/portrait/
+    square they are padded (--pad-fill), and the borders stay in every frame of the video.
+    Returns pipe() keyword arguments."""
     if not args.image:
         return {}  # text -> video
-    from prep_image import load_image, pad_to_aspect
+    from prep_image import crop_to_aspect, load_image, pad_to_aspect
 
+    crop = getattr(args, "aspect_ratio", None) == "image"
     frames = []
     for path in args.image:
         img = load_image(path)
-        padded = pad_to_aspect(img, args.width, args.height, fill=getattr(args, "pad_fill", "black"))
-        if padded.size != img.size:
+        if crop:
+            fitted = crop_to_aspect(img, args.width, args.height)
+        else:
+            fitted = pad_to_aspect(img, args.width, args.height, fill=getattr(args, "pad_fill", "black"))
+        if fitted.size != img.size:
+            how = "center-cropped" if crop else "padded"
+            lost = f", {1 - fitted.width * fitted.height / (img.width * img.height):.0%} cut" if crop else ""
             print(f"Frame {os.path.basename(path)}: {img.width}x{img.height} -> "
-                  f"{padded.width}x{padded.height} (padded to the output's shape)")
-        frames.append(padded)
+                  f"{fitted.width}x{fitted.height} ({how} to the output's shape{lost})")
+        frames.append(fitted)
     return {"keyframes": frames, "keyframe_indices": [0, -1][:len(frames)]}
 
 

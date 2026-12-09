@@ -1,5 +1,6 @@
 # tests3: first FL2VA runs (MODE=fl2va). The image is the video's FIRST frame (a second image = LAST frame),
-# padded (never cropped) to the output's shape with black borders (repo default --pad-fill black).
+# padded (never cropped) to the output's shape with black borders. Run before --aspect-ratio image existed: the jobs set
+# aspect_ratio explicitly, so a rerun still pads (drop aspect_ratio to get the image's shape instead).
 # A = Mona Lisa 3840x5723 (tall), B = Labrador 500x412 (wide, small), C = Manhattan 3840x1464 (panorama)
 # B_last_from_t2.png = last frame of tests2's t2_B_small_landscape (Ref2VA, 544x320): same dog, turned, mouth open.
 # Prompts refer to "Picture 1"/"Picture 2" (FL2VA's labels), not "image 1".

@@ -158,7 +158,7 @@ Each preview shows the first, middle and last frame.
 
 FL2VA (`MODE=fl2va`) hadn't been run in this repo before. Questions: does it work on the T4? Does the video start from the given frame (and end at the last one)? Do black padding borders stay in the video? How does `lora1`, a Ref2VA LoRA, behave on the FL2VA DiT?
 
-- **Setup:** Colab T4, `GPU_TYPE=t4`, `MODE=fl2va`, DiffSynth-Studio `59e064d`, turbo 4 steps (flow_shift 6), 22 frames, seed 42, size small, **lora1 in every job**, black padding (the default).
+- **Setup:** Colab T4, `GPU_TYPE=t4`, `MODE=fl2va`, DiffSynth-Studio `59e064d`, turbo 4 steps (flow_shift 6), 22 frames, seed 42, size small, **lora1 in every job**. The jobs set `aspect_ratio` explicitly and frames were padded with black borders: `--aspect-ratio image` didn't exist yet (it was added after this round, because of findings 3–4).
 - **Jobs file:** [`jobs/tests/tests3_fl2va.yaml`](../jobs/tests/tests3_fl2va.yaml). The outputs and the running log (`progress.md`) are on Drive in `natural_work/tests3/`. It uses the same images as rounds 1–2, plus `B_last_from_t2.png`: the last frame of round 2's `t2_B_small_landscape`, used as the last frame for the first+last test.
 - **Jobs:** B (dog) first frame → small landscape; A (Mona Lisa) first frame → small portrait; C (panorama) first frame → small landscape (black bars top and bottom); B first frame + last frame → small landscape; and no image (text → video).
 
@@ -177,7 +177,19 @@ FL2VA (`MODE=fl2va`) hadn't been run in this repo before. Questions: does it wor
 
 1. **FL2VA works on the T4** at the same speed as Ref2VA (~450 s at small, 22 frames), and with no extra cost for large images.
 2. **Frame 0 is the input image exactly** (single first frame), and the composition is kept, unlike Ref2VA, which restages.
-3. **Padding becomes letterboxing:** the black borders stay in every frame. For FL2VA the output shape should follow the image (proposed: `--aspect-ratio image`) or the image should be cropped first.
-4. **First + last frame with different padding** (bars on one, none on the other) fails at the start: the model follows the unpadded last frame and the first frame is lost. Give both frames the same shape.
+3. **Padding becomes letterboxing:** the black borders stay in every frame. **Fixed after this round:** FL2VA now defaults to `--aspect-ratio image`. The video takes the first frame's shape at the size's pixel count (here: B 480×384, A 352×512, C 672×256), and frames are only center-cropped by the rounding to multiples of 32 (3%, 2%, 0%). Not yet run on a GPU: these non-standard shapes need a check, like the 160×160 square that failed in round 1.
+4. **First + last frame with different padding** (bars on one, none on the other) fails at the start: the model follows the unpadded last frame and the first frame is lost. Give both frames the same shape. With `--aspect-ratio image`, the last frame is center-cropped to the first frame's shape (here B_last_from_t2.png would lose 26%), so there is no padding mismatch.
 5. **lora1's effect on FL2VA is untested:** it loads, but no run without it was made.
+6. **Text → video** (no image) was not run: the round was stopped before it.
+
+### Previews (first / middle / last frame)
+
+- t3_B_first_small_landscape: frame 0 = the photo; black side bars
+  ![t3_B_first_small_landscape](tests3/t3_B_first_small_landscape.jpg)
+- t3_A_first_small_portrait: smile; a hand enters at the bottom right
+  ![t3_A_first_small_portrait](tests3/t3_A_first_small_portrait.jpg)
+- t3_C_first_small_landscape: the panorama kept exactly; wide bars top and bottom
+  ![t3_C_first_small_landscape](tests3/t3_C_first_small_landscape.jpg)
+- t3_B_firstlast_small_landscape: frame 0 is a ghosted blend, not the photo; ends on the given last frame
+  ![t3_B_firstlast_small_landscape](tests3/t3_B_firstlast_small_landscape.jpg)
 

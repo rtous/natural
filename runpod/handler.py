@@ -11,7 +11,7 @@ Job input (JSON), all keys optional except prompt and at least one reference:
   "video": "https://...",  "audio": "https://...",                  # optional references (ref2va only)
   "lora": ["lora1.safetensors:1.0"],     # the default (lora1) when absent; [] for none. Names are
                                          # looked up in LORA_DIR; "repo_id:file" also works
-  "size": "medium", "aspect_ratio": "portrait", "frames": 22, "seed": 42, ...
+  "size": "medium", "aspect_ratio": "portrait", "frames": 22, "seed": 42, ...   # aspect_ratio "image": the image's shape
   "match_composition": true   # pad each reference image to the output's shape (default); false: send it whole
 }
 Any other infer_ref2va.py option can be given by its long name with '_' (e.g. "quality": "full",

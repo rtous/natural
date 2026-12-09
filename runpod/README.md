@@ -125,7 +125,7 @@ As in the main README ([Options](../README.md#options)), request keys are of two
 | `images` | `["https://…/ref.jpg"]` | URL, `data:image/…;base64,…` or plain base64; numbered "image 1", "image 2", … in order. `MODE=fl2va`: the first frame, and a second image is the last frame; none gives text → video |
 | `video`, `audio` | `"https://…/clip.mp4"` | optional references, same forms (`ref2va` only) |
 | `size` | `"large"` | `large` (768p, native), `medium` (480p, default), `small` (320p); see the main README |
-| `aspect_ratio` | `"portrait"` | `landscape` (default, ~16:9), `portrait` (~9:16) or `square` |
+| `aspect_ratio` | `"portrait"` | `landscape` (default, ~16:9), `portrait` (~9:16), `square`, or `image`: the first image's own shape at `size`'s pixel count (the default with `MODE=fl2va` and an image; see [Mode](../README.md#mode-mode-ref2va-or-fl2va)) |
 | `frames` | `56` | 22 (default, ~0.9 s), 39, 56, … at 24 fps |
 | `quality` | `"turbo8"` | `turbo4` (default), `turbo8`, or `full` (no turbo, 30 steps); see [Quality](../README.md#quality---quality). `turbo8` needs the 8-step file on the volume (`download_models.py --turbo-steps 4 8`) |
 | `match_composition` | `true` | pad each reference image to the output's shape (whole image, never cropped), so the model keeps its composition; `false` sends it as it is and the model reframes it |

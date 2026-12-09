@@ -209,7 +209,7 @@ There are two kinds of options. **Generation options** decide *what* video you g
 | `--prompt` | (required) | what happens; refer to the references as "image 1", "image 2", …; see [Writing prompts](#writing-prompts) |
 | `--image / --video / --audio` | none | references; `--image` can be repeated. `MODE=fl2va`: first (and last) frame, no video/audio; see [Mode](#mode-mode-ref2va-or-fl2va) |
 | `--size large\|medium\|small` | medium | output size: 768p (native; big GPU only), 480p, 320p; see [Output size](#output-size---size-and---aspect-ratio) |
-| `--aspect-ratio landscape\|portrait\|square` | landscape | output shape; choose it from the image's shape |
+| `--aspect-ratio landscape\|portrait\|square\|image` | landscape (`image` with `MODE=fl2va` and an image) | output shape; `image` takes the first image's own shape; see [Output size](#output-size---size-and---aspect-ratio) |
 | `--frames` | 22 | snaps up to 17k+5 (22, 39, 56, …) at 24 fps |
 | `--quality turbo4\|turbo8\|full` | turbo4 | turbo LoRA with 4 or 8 steps, or no turbo (30 steps); see [Quality](#quality---quality) |
 | `--match-composition` / `--no-match-composition` | on | when the image's shape differs from `--aspect-ratio`: pad it, keeping its composition, or pass it as it is and let the model reframe it; see [Reference images](#reference-images---match-composition) |
@@ -258,17 +258,19 @@ MiniMax H3 has two image-to-video models, with separate DiTs and turbo LoRAs. Th
 ```python
 %env MODE=fl2va                                   # Colab: before downloading or generating
 !python download_models.py                        # FL2VA's DiT (17 GB) + shared files + FL2VA turbo LoRA
-!python infer_ref2va.py --image first.png --aspect-ratio portrait \
-    --prompt "She turns toward the camera and smiles" --output outputs/fl2va.mp4
+!python infer_ref2va.py --image first.png \
+    --prompt "She turns toward the camera and smiles" --output outputs/fl2va.mp4   # video in first.png's shape
 !python infer_ref2va.py --image first.png --image last.png --prompt "..."   # first and last frame
 ```
 
 - **Files:** each mode has its own DiT (17 GB NF4, 10.5 GB pruned; same sizes for every `--precision`), processor and turbo LoRAs. With NF4, the text encoder and VAEs are the same files in both modes, so switching a Colab session's mode downloads only ~17 GB more. With the other precisions the official text encoder/VAEs are per mode too. The file table is in `download_models.py` (`_precisions`).
-- **Frames have the output's shape:** an FL2VA frame becomes exactly frame 0 (or the last frame), so it is always padded to `--aspect-ratio`, never cropped or stretched (`--pad-fill` applies; `--no-match-composition` is refused). Choose the aspect ratio from the image, or the borders become part of the video.
+- **The video takes the first frame's shape** (`--aspect-ratio image`, the FL2VA default when there's an image). An FL2VA frame becomes exactly frame 0 (or the last frame), so a frame of another shape would have to be stretched or padded, and padding borders stay in every frame of the video (tested, [`docs/TESTS.md`](docs/TESTS.md) round 3). With `image` the output keeps the first frame's proportions at `--size`'s pixel count, in multiples of 32. The frames are then only center-cropped by that rounding (≤ ~3%); the log prints how much is cut. At `small`: a 500×412 photo → 480×384, a 2:3 painting → 352×512, a 2.6:1 panorama → 672×256. Shapes beyond 3:1 are clamped to 3:1 and cropped.
+- **A last frame of another shape** is center-cropped to the first frame's shape. Give both frames the same shape: in round 3, a padded first frame and an unpadded last frame lost the first frame.
+- **`--aspect-ratio landscape|portrait|square`** still works: the frames are then padded (`--pad-fill`), and the borders become black (or blurred) bars in the video. `--no-match-composition` is refused.
 - **Prompts:** describe the scene and what happens; the frames are given to the model as "Picture 1" (first) and "Picture 2" (last).
 - **Defaults that differ:** `--flow-shift` 6 with a turbo quality (DiffSynth's FL2VA-Turbo example), 12 otherwise. `--ref-short-edge` doesn't apply.
-- **`lora1` and other LoRAs:** the two DiTs have identical layers, so a LoRA made for one *loads* on the other, but the weights differ by ~0.5–4%, so its effect may differ. `lora1` is assumed to be a Ref2VA LoRA and hasn't been tested on FL2VA; see [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) §9.
-- **Untested:** FL2VA hasn't been run in this repo yet. The code follows DiffSynth's FL2VA examples (`MiniMax-H3-NF4-FL2VA.py`, `MiniMax-H3-FL2VA-Turbo.py`).
+- **`lora1` and other LoRAs:** the two DiTs have identical layers, so a LoRA made for one *loads* on the other, but the weights differ by ~0.5–4%, so its effect may differ. `lora1` loads on FL2VA (210 tensors patched) and the round-3 videos are good, but no run without it was made, so whether its effect carries over is still unknown; see [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) §9.
+- **Tested** on a T4 ([`docs/TESTS.md`](docs/TESTS.md) round 3, with lora1, before `--aspect-ratio image` existed): ~450 s per 22-frame clip at small, like Ref2VA. Frame 0 is the image exactly and the composition is kept (Ref2VA restages it). The code follows DiffSynth's FL2VA examples (`MiniMax-H3-NF4-FL2VA.py`, `MiniMax-H3-FL2VA-Turbo.py`).
 - **Recorded:** the mode is in each generation's `.json` (`mode`). The script keeps its name, `infer_ref2va.py`, in both modes.
 
 ## GPU types: `GPU_TYPE`
@@ -335,6 +337,8 @@ The output dimensions come from two options. `--size` sets the resolution and `-
 | `large` (768p) | 1344×768 | 768×1344 | 768×768 | the model's and the turbo LoRA's native resolution; 2.6× the pixels of medium, big GPU only (`GPU_TYPE=big` or `huge`); not tested yet |
 | `medium` (480p, default) | 832×480 | 480×832 | 480×480 | what all of DiffSynth's Ref2VA examples use; all 3 shapes tested, clean |
 | `small` (320p) | 544×320 | 320×544 | 320×320 | experimental (below the training resolution); all 3 shapes tested, clean |
+
+**`--aspect-ratio image`** takes the shape from the first image instead, at about the size's landscape pixel count, in multiples of 32. Examples at `small`: 480×384 for a 500×412 photo, 352×512 for a 2:3 painting, 672×256 for a 2.6:1 panorama (clamped at 3:1). It's the default for FL2VA with an image ([Mode](#mode-mode-ref2va-or-fl2va)), and it works for Ref2VA too: image 1 decides the shape. Shapes other than the three in the table above haven't been tested yet.
 
 Every shape of a size has the same short side, so a square has about 57% of the pixels of landscape or portrait (cheaper, less detail). All values are multiples of 32 (the model's total downsample). Landscape and portrait are close to 16:9 and 9:16 (832×480 is 1.73:1, 1344×768 is 1.75:1, true 16:9 is 1.78:1); crop afterwards if you need exact 16:9.
 
