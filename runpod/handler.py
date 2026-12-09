@@ -1,7 +1,7 @@
 """RunPod serverless worker: Ref2VA (or, with MODE=fl2va, FL2VA) video generation with the models
 on a network volume. One endpoint runs one mode; for both, create two endpoints.
 
-The models load once per worker (cold start); each job then only generates. See runpod/README.md.
+The models load once per worker (cold start); each job then only generates. See runpod/README.md (the API) and runpod/DEPLOY.md (deployment).
 
 Job input (JSON), all keys optional except prompt and at least one reference:
 {

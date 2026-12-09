@@ -1,5 +1,14 @@
 # Tests (Colab T4)
 
+What the tests established so far (details and previews below):
+- **Ref2VA, small and medium, all 3 shapes:** clean. A 160p size was broken and was removed (round 1).
+- **References:** any shape and size works, and two references combine well (round 1). 512-px references are as fast as 384 px and more faithful (round 2).
+- **Composition:** passed whole, a reference keeps its framing only when its shape matches the video's; padded, the framing is kept and the borders show in the video (round 2). Hence `--match-composition` (default) and `--aspect-ratio image`.
+- **FL2VA:** works at the same speed as Ref2VA; frame 0 is the image exactly. Padding a frame gives bars in every frame, hence `--aspect-ratio image` as FL2VA's default (round 3).
+- **Open:** `--aspect-ratio image` shapes, FL2VA text → video, `lora1`'s effect (with vs without), `turbo8`/`full` vs `turbo4`, `--size large` and any GPU other than a T4.
+
+Option names below are the ones used at the time of each round; later renames are noted where they matter.
+
 Three rounds:
 1. [Size, aspect-ratio and reference tests, 2026-12-07](#round-1-size-aspect-ratio-and-reference-tests-2026-12-07)
 2. [Reference size 512 and padding references (`--match-composition`), 2026-12-08](#round-2-reference-size-512-and-padding-references-2026-12-08)

@@ -1,6 +1,6 @@
 # RunPod serverless worker for natural (Ref2VA, or FL2VA with the MODE env var). Build from the REPO ROOT:
 #   docker build --platform linux/amd64 -f runpod/Dockerfile -t <you>/natural-worker:v1 .
-# Models are NOT in the image: they live on a network volume (see runpod/README.md).
+# Models are NOT in the image: they live on a network volume (see runpod/DEPLOY.md).
 
 # CUDA 12.6 runs on more RunPod hosts than 13.x (which needs a very recent driver).
 # Colab, where this was developed, used torch 2.14.1 + CUDA 13.0.

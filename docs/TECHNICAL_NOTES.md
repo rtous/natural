@@ -6,7 +6,7 @@ A "straightforward" MiniMax H3 Ref2VA + LoRA run would be one of these:
 
 Neither works on a Colab T4 (15 GB VRAM, 12 GB RAM, Turing, no native bf16). This file lists every change needed to make it work, why each one is needed, and how it was verified. The dated story is in `natural_work/PROGRESS.md` on Drive.
 
-Everything below is applied automatically by `infer.py` / `run_batch.py`.
+Everything below is applied automatically by `infer.py` / `run_batch.py`. How to use the options mentioned here is in the [README](../README.md) (generation options) and [`CONFIGURATION.md`](CONFIGURATION.md) (machine settings and tuning); test results are in [`TESTS.md`](TESTS.md).
 
 ---
 
@@ -46,7 +46,7 @@ LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is 
 
 **Sampler settings:** these come from LightX2V's official Ref2VA 4-step config (`configs/minimax_h3/distill/4steps/minimax_h3_ref2av_4step.json`):
 - `video_flow_shift = 12.0`, `audio_flow_shift = 3.0`, no CFG (`cfg = 1.0`), 4 steps.
-- DiffSynth's turbo example (for FL2VA) uses `flow_shift = 6.0`; that is not what the Ref2VA LoRA was trained for.
+- DiffSynth's turbo example (for FL2VA) uses `flow_shift = 6.0`; that is not what the Ref2VA LoRA was trained for, but it is the FL2VA default (§9).
 
 **Verification:** after the fix, run 7 produced a recognisable, talking astronaut with latent std ≈0.9.
 
@@ -66,7 +66,7 @@ LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is 
 
 ## 5. Resolution
 
-- 480×832 is used; the model and the turbo LoRA were trained at 768p.
+- The default is 480p (`--size medium`, 832×480), as in DiffSynth's examples; the model and the turbo LoRA were trained at 768p (`--size large`, big GPUs only).
 - The total spatial downsample is 32× (VAE 16 × DiT patch 2), so 480×832 is a 15×26 token grid.
 - 320×576 was tried *before* the LoRA alpha fix and gave mush, but that was caused by the alpha bug.
 - **Small-size test (after the fix), 2026-12-04.** The presets were renamed afterwards: `normal`→`--size medium`, `tiny`→`small`, `nano`→`tiny` (later removed), `hd`→`large`. The table keeps the names used at the time.
@@ -92,7 +92,7 @@ LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is 
 
 ## 7. Using `lora1.safetensors` (the user's LoRA)
 
-**Default since 2026-12-08:** `lora1.safetensors:1.0` is applied when no `--lora` is given (`DEFAULT_LORAS` in `infer.py`, looked up in `LORA_DIR`, default `./loras`). `--lora` replaces it and `--no-lora` / `lora: []` removes it. A missing file stops before the models load. The tests in `docs/TESTS.md` ran without it, and their jobs files say `lora: []`.
+**Default since 2026-12-08:** `lora1.safetensors:1.0` is applied when no `--lora` is given (`DEFAULT_LORAS` in `infer.py`, looked up in `LORA_DIR`, default `./loras`). `--lora` replaces it and `--no-lora` / `lora: []` removes it. A missing file stops before the models load. Test rounds 1–2 in [`TESTS.md`](TESTS.md) ran without it (their jobs files say `lora: []`); round 3 (FL2VA) ran with it.
 
 **What it is:**
 - Native MiniMax/ComfyUI key layout (`diffusion_model.blocks.N.attn.qkv_proj`, `attn.out_proj`, `mlp.fc1/fc2`, plus `audio_patch_proj` and `final_layer.audio_out`), 420 tensors, rank 16.
@@ -117,10 +117,10 @@ LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is 
 | no LoRA, 5 frames, 30 steps | ~76 s | ~40 min |
 
 - The step time is mostly fixed cost (streaming and dequantizing the 17 GB DiT), so fewer frames help little.
-- On an L4, A100 or G4 with a High-RAM runtime, set `GPU_TYPE=big` (or `huge` on an 80 GB GPU with 150 GB+ RAM, which also allows the int8/fp8/bf16 weights): it sets `--offload cpu`, `--ref-short-edge 1024`, `--ref-video-short-edge 768` and `--tile-decode-batch 32`. Explicit options override the GPU type. Not yet tested on such a GPU.
-- **T4 compromises `GPU_TYPE=big` does not undo:**
-  - **NF4 weights (4-bit):** the full-precision `MiniMaxAI/MiniMax-H3` weights (~130 GB) would need a new loading option. NF4 was checked to compute correctly, but its output hasn't been compared with full precision.
-  - **Resolution:** 480×832 is used, while the model and turbo LoRA were trained at 768p.
+- On an L4, A100 or G4 with a High-RAM runtime, set `GPU_TYPE=big` (or `huge` on an 80 GB GPU with 150 GB+ RAM): it sets `--offload cpu`, `--ref-short-edge 1024`, `--ref-video-short-edge 768` and `--tile-decode-batch 32` ([`CONFIGURATION.md`](CONFIGURATION.md#gpu-types-gpu_type)). Not yet tested on such a GPU.
+- **T4 compromises `GPU_TYPE=big` doesn't change by itself** (each is a separate choice):
+  - **NF4 weights (4-bit):** the default on every GPU type. `--precision int8|fp8|bf16` loads more precise weights on `big`/`huge`; NF4 was checked to compute correctly, but its output hasn't been compared with them.
+  - **Resolution:** medium (480p) by default; `--size large` is the model's native 768p.
   - **Turbo LoRA:** on by default for speed; `--quality full` is affordable on a fast GPU (see §7 on stacking with `lora1`).
   - **bf16 emulation:** a T4 limitation only; newer GPUs run bf16 natively with no setting change.
 
