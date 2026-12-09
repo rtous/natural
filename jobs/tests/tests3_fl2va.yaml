@@ -1,0 +1,33 @@
+# tests3: first FL2VA runs (MODE=fl2va). The image is the video's FIRST frame (a second image = LAST frame),
+# padded (never cropped) to the output's shape with black borders (repo default --pad-fill black).
+# A = Mona Lisa 3840x5723 (tall), B = Labrador 500x412 (wide, small), C = Manhattan 3840x1464 (panorama)
+# B_last_from_t2.png = last frame of tests2's t2_B_small_landscape (Ref2VA, 544x320): same dog, turned, mouth open.
+# Prompts refer to "Picture 1"/"Picture 2" (FL2VA's labels), not "image 1".
+name: fl2va
+defaults:
+  frames: 22
+  seed: 42
+  size: small
+  lora: [lora1.safetensors:1.0]   # always lora1 (also the repo default; explicit so tests3 doesn't depend on it)
+jobs:
+  - name: t3_B_first_small_landscape      # shape close to the image (1.21:1 -> 1.7:1): narrow black side bars
+    aspect_ratio: landscape
+    image: /content/drive/MyDrive/natural_work/tests3/inputs/B_labrador_small_wide.jpg
+    prompt: "A Labrador standing on the grass in Picture 1 turns its head, wags its tail and barks happily, sound of barking and birds."
+  - name: t3_A_first_small_portrait       # tall painting into portrait: small bars
+    aspect_ratio: portrait
+    image: /content/drive/MyDrive/natural_work/tests3/inputs/A_monalisa_tall.jpg
+    prompt: "The woman in Picture 1 slowly smiles and turns her head slightly toward the camera, soft ambient room sound."
+  - name: t3_C_first_small_landscape      # 2.6:1 panorama into 1.7:1: black bars top and bottom (do they stay?)
+    aspect_ratio: landscape
+    image: /content/drive/MyDrive/natural_work/tests3/inputs/C_manhattan_panorama.jpg
+    prompt: "The city skyline in Picture 1 seen from the water as clouds drift by and boats pass, sound of waves and distant horns."
+  - name: t3_B_firstlast_small_landscape  # first + last frame (last frame already 544x320: no padding)
+    aspect_ratio: landscape
+    image:
+      - /content/drive/MyDrive/natural_work/tests3/inputs/B_labrador_small_wide.jpg
+      - /content/drive/MyDrive/natural_work/tests3/inputs/B_last_from_t2.png
+    prompt: "The Labrador in Picture 1 turns toward the camera, wags its tail and barks happily, ending as in Picture 2, sound of barking."
+  - name: t3_text_small_landscape         # no image: text -> video with the FL2VA DiT
+    aspect_ratio: landscape
+    prompt: "A Labrador standing on a green lawn wags its tail and barks happily at the camera, sound of barking and birds."

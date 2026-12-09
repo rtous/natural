@@ -1,8 +1,9 @@
 # Tests (Colab T4)
 
-Two rounds:
+Three rounds:
 1. [Size, aspect-ratio and reference tests, 2026-12-07](#round-1-size-aspect-ratio-and-reference-tests-2026-12-07)
 2. [Reference size 512 and padding references (`--match-composition`), 2026-12-08](#round-2-reference-size-512-and-padding-references-2026-12-08)
+3. [First FL2VA runs, with lora1, 2026-12-09](#round-3-first-fl2va-runs-with-lora1-2026-12-09) (in progress)
 
 ## Round 1: size, aspect-ratio and reference tests (2026-12-07)
 
@@ -152,3 +153,12 @@ Each preview shows the first, middle and last frame.
   ![t2pad_B_small_landscape_blur](tests2/t2pad_B_small_landscape_blur.jpg)
 - t2pad_B_small_landscape_black: black bars
   ![t2pad_B_small_landscape_black](tests2/t2pad_B_small_landscape_black.jpg)
+
+## Round 3: first FL2VA runs, with lora1 (2026-12-09)
+
+**In progress.** FL2VA (`MODE=fl2va`) hadn't been run in this repo before. Questions: does it work on the T4? Does the video start from the given frame (and end at the last one)? Do black padding borders stay in the video? How does `lora1`, a Ref2VA LoRA, behave on the FL2VA DiT?
+
+- **Setup:** Colab T4, `GPU_TYPE=t4`, `MODE=fl2va`, DiffSynth-Studio `59e064d`, turbo 4 steps (flow_shift 6), 22 frames, seed 42, size small, **lora1 in every job**, black padding (the default).
+- **Jobs file:** [`jobs/tests/tests3_fl2va.yaml`](../jobs/tests/tests3_fl2va.yaml). The outputs and the running log (`progress.md`) are on Drive in `natural_work/tests3/`. It uses the same images as rounds 1–2, plus `B_last_from_t2.png`: the last frame of round 2's `t2_B_small_landscape`, used as the last frame for the first+last test.
+- **Jobs:** B (dog) first frame → small landscape; A (Mona Lisa) first frame → small portrait; C (panorama) first frame → small landscape (black bars top and bottom); B first frame + last frame → small landscape; and no image (text → video).
+
