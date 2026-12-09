@@ -65,30 +65,23 @@ PIPELINE_OPTIONS = ("precision", "pruned", "offload", "dtype", "attention")
 # GPU types, chosen with the GPU_TYPE environment variable (default t4): it describes the machine,
 # so it is set once per machine (Colab cell, shell profile, RunPod endpoint), not per run.
 # "defaults": defaults for those options (an option given explicitly always wins).
-# "precisions": the --precision values allowed, each with the --pruned values allowed for it;
-# "qualities": the --quality values allowed. Anything else is refused: it wouldn't fit in memory
-# or would take far too long. All types default to --precision nf4.
+# "precisions": the --precision values allowed, each with the --pruned values allowed for it.
+# Anything else is refused: it wouldn't fit in memory. All types default to --precision nf4.
 #   t4:   free Colab T4 (15 GB VRAM, 12 GB RAM); see docs/TECHNICAL_NOTES.md sections 1-2.
 #   big:  a 48 GB GPU (A6000, L40S...) with ~64 GB+ system RAM: nf4, or the pruned int8 (~55 GB in RAM).
 #   huge: an 80 GB GPU (A100 80GB, H100...) with 150 GB+ system RAM: every precision.
 _SERVER_DEFAULTS = dict(offload="cpu", ref_short_edge=1024, ref_video_short_edge=768, tile_decode_batch=32)
-_ALL_QUALITIES = ("turbo4", "turbo8", "full")
 GPU_TYPES = {
     "t4": dict(defaults=dict(offload="disk", ref_short_edge=512, ref_video_short_edge=384, tile_decode_batch=4),
-               precisions={"nf4": (False, True)},
-               qualities=_ALL_QUALITIES),
+               precisions={"nf4": (False, True)}),
     "big": dict(defaults=_SERVER_DEFAULTS,
-                precisions={"nf4": (False, True), "int8": (True,)},
-                qualities=_ALL_QUALITIES),
+                precisions={"nf4": (False, True), "int8": (True,)}),
     "huge": dict(defaults=_SERVER_DEFAULTS,
-                 precisions={"nf4": (False, True), "int8": (False, True), "fp8": (True,), "bf16": (False, True)},
-                 qualities=_ALL_QUALITIES),
+                 precisions={"nf4": (False, True), "int8": (False, True), "fp8": (True,), "bf16": (False, True)}),
 }
 # Output dimensions (per generation, independent of the GPU type): --size x --aspect-ratio
-# picks (height, width) from this table. All values are multiples of 32, the model's total
-# downsample (VAE 16 x DiT patch 2). Other keys would be defaults that win over the GPU type's
-# (explicit options still win over both); there are none: the reference size (--ref-short-edge)
-# depends only on the GPU type. Small used 384-px references until tests2 (2026-12-08) showed
+# picks (height, width) from this table. All values are multiples of 32 (DIM_MULTIPLE). The
+# reference size (--ref-short-edge) depends only on the GPU type, not on the size. Small used 384-px references until tests2 (2026-12-08) showed
 # 512 as fast and closer to the reference. --height/--width, given together, override the table.
 # Every aspect ratio of a size shares the same short side (768, 480, 320 px).
 # Tested on a T4 (docs/TESTS.md): small and medium are clean in all 3 shapes. A 160p "tiny" size was
@@ -101,12 +94,13 @@ ASPECT_RATIOS = ("landscape", "portrait", "square", "image")
 IMAGE_ASPECT_MAX = 3.0
 SIZES = {
     # 768p, the model's and turbo LoRA's native resolution; needs a big GPU, not a T4
-    "large": dict(dims={"landscape": (768, 1344), "portrait": (1344, 768), "square": (768, 768)}),
+    "large": {"landscape": (768, 1344), "portrait": (1344, 768), "square": (768, 768)},
     # 480p, used by all of DiffSynth's Ref2VA examples
-    "medium": dict(dims={"landscape": (480, 832), "portrait": (832, 480), "square": (480, 480)}),
+    "medium": {"landscape": (480, 832), "portrait": (832, 480), "square": (480, 480)},
     # experimental: below what the model was trained on
-    "small": dict(dims={"landscape": (320, 544), "portrait": (544, 320), "square": (320, 320)}),
+    "small": {"landscape": (320, 544), "portrait": (544, 320), "square": (320, 320)},
 }
+DIM_MULTIPLE = 32  # the model's total downsample: VAE 16 x DiT patch 2
 
 
 # ----------------------------------------------------------------------------- CLI
@@ -129,10 +123,6 @@ def build_parser():
                    help="turbo4: lightx2v turbo LoRA, 4 steps (fastest). turbo8: 8-step turbo LoRA, ~2x slower "
                         "(download it with download_models.py --turbo-steps 4 8). full: no turbo LoRA, 30 steps "
                         "(--steps sets another count, e.g. 50), ~7x slower than turbo4")
-    # Older spellings of --quality, kept so existing jobs files and requests still work:
-    # --no-turbo = --quality full, --turbo-steps 8 = --quality turbo8. Not shown in --help.
-    p.add_argument("--no-turbo", action="store_true", help=argparse.SUPPRESS)
-    p.add_argument("--turbo-steps", type=int, choices=[4, 8], default=None, help=argparse.SUPPRESS)
     p.add_argument("--turbo-strength", type=float, default=1.0)
     p.add_argument("--no-lora-alpha", action="store_true",
                    help="Ignore alpha in LoRA metadata (DiffSynth's behaviour; 16x too strong for lightx2v turbo)")
@@ -154,7 +144,7 @@ def build_parser():
                         "landscape otherwise; see docs/TESTS.md")
     p.add_argument("--height", type=int, default=None,
                    help="Explicit height; with --width, overrides --size/--aspect-ratio. "
-                        "Total downsample is 32x (VAE 16 x patch 2), so use multiples of 32")
+                        "Must be a multiple of 32 (VAE 16 x patch 2)")
     p.add_argument("--width", type=int, default=None, help="Explicit width; see --height")
     p.add_argument("--frames", type=int, default=22,
                    help="Snapped up to 17k+5: 22 (~0.9 s, minimum), 39, 56 (~2.3 s), ... at 24 fps")
@@ -166,7 +156,7 @@ def build_parser():
                    help="Pad each reference image to the output's aspect ratio (never cropped), so the model "
                         "keeps its composition instead of reframing it (default). --no-match-composition "
                         "passes references whole. A portrait reference into a landscape video gets wide borders. "
-                        "MODE=fl2va always pads (its frames must have the output's shape)")
+                        "Ref2VA only: MODE=fl2va always fits its frames to the output's shape (see --aspect-ratio)")
     p.add_argument("--pad-fill", default="black",
                    help="Border fill for --match-composition: a colour, black by default (the model copies the borders, "
                         "so the video gets black bars), or 'blur' (a blurred copy of the image: soft blurred bands)")
@@ -190,7 +180,7 @@ def build_parser():
                    help="VAE decode tiles per batch (GPU_TYPE t4: 4, big/huge 32; DiffSynth default 32 OOMs on a T4 at 480x832)")
     p.add_argument("--tile-size", type=int, default=256)
     p.add_argument("--from-latents", help="Skip sampling; decode a saved *.latents.pt (e.g. after a decode crash)")
-    p.add_argument("--output", default="outputs/ref2va.mp4")
+    p.add_argument("--output", default=None, help="Output mp4 (default outputs/<MODE>.mp4)")
     return p
 
 
@@ -216,18 +206,20 @@ def apply_defaults(args):
         raise ValueError(f"size must be one of {list(SIZES)}, got {size_name!r}")
     if aspect not in ASPECT_RATIOS:
         raise ValueError(f"aspect_ratio must be one of {list(ASPECT_RATIOS)}, got {aspect!r}")
-    size = dict(SIZES[size_name])
-    dims = size.pop("dims")
+    dims = SIZES[size_name]
     args.gpu_type = gpu_type()
     args.mode = get_mode()
     gpu = GPU_TYPES[args.gpu_type]
-    for defaults in (size, gpu["defaults"]):
-        for k, v in defaults.items():
-            if getattr(args, k, None) is None:
-                setattr(args, k, v)
+    for k, v in gpu["defaults"].items():
+        if getattr(args, k, None) is None:
+            setattr(args, k, v)
+    if hasattr(args, "output") and args.output is None:
+        args.output = f"outputs/{args.mode}.mp4"
     height, width = getattr(args, "height", None), getattr(args, "width", None)
     if (height is None) != (width is None):
         raise ValueError("height and width must be given together (or neither: use size/aspect_ratio)")
+    if height is not None and (height % DIM_MULTIPLE or width % DIM_MULTIPLE):
+        raise ValueError(f"height and width must be multiples of {DIM_MULTIPLE}, got {height}x{width}")
     if height is None and aspect == "image":
         if not getattr(args, "image", None):
             raise ValueError("aspect_ratio image takes the output's shape from the first image: give an image "
@@ -290,7 +282,7 @@ def pad_to_aspect(img, tw, th, fill="black"):
     return bg
 
 
-def dims_from_image(path, budget_h, budget_w, multiple=32):
+def dims_from_image(path, budget_h, budget_w, multiple=DIM_MULTIPLE):
     """(height, width) with the image's aspect ratio (clamped to IMAGE_ASPECT_MAX), about
     budget_h x budget_w pixels, in multiples of `multiple` (VAE 16 x patch 2)."""
     if not os.path.exists(path):
@@ -329,18 +321,14 @@ def _check_mode_inputs(args):
     if len(getattr(args, "image", None) or []) > 2:
         raise ValueError("MODE=fl2va takes at most 2 images: the first frame and the last frame")
     if getattr(args, "image", None) and getattr(args, "match_composition", True) is False:
-        raise ValueError("MODE=fl2va needs its frames in the output's shape, so it always pads them: "
+        raise ValueError("MODE=fl2va needs its frames in the output's shape, so it always fits them: "
                          "drop --no-match-composition (with --aspect-ratio image, the default, they are only cropped "
-                         "by the rounding to multiples of 32)")
+                         "by the rounding to multiples of 32; with landscape/portrait/square they are padded)")
 
 
 def _apply_quality(args):
-    """Set no_turbo / turbo_steps / steps from --quality (or its older spellings)."""
+    """Set no_turbo / turbo_steps / steps from --quality."""
     quality = getattr(args, "quality", "turbo4")
-    if getattr(args, "no_turbo", False):
-        quality = "full"
-    elif getattr(args, "turbo_steps", None) in (4, 8):
-        quality = f"turbo{args.turbo_steps}"
     if quality not in QUALITIES:
         raise ValueError(f"quality must be one of {list(QUALITIES)}, got {quality!r}")
     q = QUALITIES[quality]
@@ -360,7 +348,7 @@ def _allowed_precisions(gpu):
 
 
 def _check_gpu_type(args, gpu):
-    """Refuse a --precision / --pruned / --quality that GPU_TYPES doesn't allow for this GPU type."""
+    """Refuse a --precision / --pruned that GPU_TYPES doesn't allow for this GPU type."""
     precision, pruned = getattr(args, "precision", "nf4"), bool(getattr(args, "pruned", False))
     if pruned not in gpu["precisions"].get(precision, ()):
         what = f"--precision {precision}" + (" --pruned" if pruned else "")
@@ -368,9 +356,6 @@ def _check_gpu_type(args, gpu):
         raise ValueError(f"{what} isn't allowed on GPU_TYPE={args.gpu_type} (it needs more memory). "
                          f"Allowed there: {_allowed_precisions(gpu)}."
                          + (f" It is allowed on GPU_TYPE {', '.join(bigger)}." if bigger else ""))
-    if args.quality not in gpu["qualities"]:
-        raise ValueError(f"--quality {args.quality} isn't allowed on GPU_TYPE={args.gpu_type}. "
-                         f"Allowed there: {', '.join(gpu['qualities'])}")
 
 
 def setup_env(args):
@@ -620,15 +605,9 @@ def _install_latent_saver(pipe):
 
 
 def decode_latents(pipe, latents, args):
-    z = latents["video_latents"]
-    vae = pipe.video_vae
-    min_t = vae.tokens_chunk_size - vae.token_drop + 1  # = 3: fewer latent frames -> decoder returns None
-    if z.shape[2] < min_t:  # e.g. latents sampled with 5 frames: pad by repeating the last latent frame
-        print(f"Padding {z.shape[2]} latent frames to {min_t} so the VAE can decode them (extra frames at the end)")
-        z = torch.cat([z, z[:, :, -1:].repeat(1, 1, min_t - z.shape[2], 1, 1)], dim=2)
     pipe.load_models_to_device(["video_vae"])
     frames = pipe.video_vae.decode_video(
-        z.to(pipe.device), dtype=pipe.torch_dtype, tiled=True,
+        latents["video_latents"].to(pipe.device), dtype=pipe.torch_dtype, tiled=True,
         tile_size=args.tile_size, tile_overlap=64, tile_decode_batch_size=args.tile_decode_batch)
     video = pipe.vae_output_to_video(frames, min_value=0, max_value=1)
     pipe.load_models_to_device(["audio_vae"])
@@ -675,7 +654,6 @@ def generate(pipe, args):
     Returns the metadata dict (also saved as <output>.json)."""
     if not args.prompt:
         raise ValueError("prompt is required")
-    assert args.height % 16 == 0 and args.width % 16 == 0, "height/width must be multiples of 16"
     os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
     apply_loras(pipe, args)
 

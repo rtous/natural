@@ -141,7 +141,7 @@ As in the main README ([Options](../README.md#options)), request keys are of two
 | `height`, `width` | `576`, `1024` | exact dimensions (both together) instead of `size` and `aspect_ratio` |
 | `ref_short_edge`, `cfg`, `flow_shift`, … | `"ref_short_edge": 768` | defaults come from `GPU_TYPE` and `MODE` |
 
-`aspect_ratio` doesn't have to match the reference image's shape. When it differs, `match_composition` decides what happens: `true` (default) pads the whole image to the output's shape, so the composition is kept (never cropped; same code as `--match-composition`); `false` sends it as it is and the model reframes the subject freely, e.g. cutting off the top of a head. Padding costs part of the reference (~2/3 for a portrait image in a landscape video). When the shapes match, both give the same result. See the main README, [Reference images](../README.md#reference-images---match-composition). The old `fit` key is refused with a message: cropping is no longer offered. A reference video's frames are always center-cropped to the output's shape.
+`aspect_ratio` doesn't have to match the reference image's shape. When it differs, `match_composition` decides what happens: `true` (default) pads the whole image to the output's shape, so the composition is kept (never cropped; same code as `--match-composition`); `false` sends it as it is and the model reframes the subject freely, e.g. cutting off the top of a head. Padding costs part of the reference (~2/3 for a portrait image in a landscape video). When the shapes match, both give the same result. See the main README, [Reference images](../README.md#reference-images---match-composition). A reference video's frames are always center-cropped to the output's shape.
 
 ### Response (`output`)
 

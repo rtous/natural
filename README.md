@@ -196,7 +196,7 @@ There are two kinds of options. **Generation options** decide *what* video you g
 | `--quality turbo4\|turbo8\|full` | turbo4 | turbo LoRA with 4 or 8 steps, or no turbo (30 steps); see [Quality](#quality---quality) |
 | `--match-composition` / `--no-match-composition` | on | when the image's shape differs from `--aspect-ratio`: pad it, keeping its composition, or pass it as it is and let the model reframe it; see [Reference images](#reference-images---match-composition) |
 | `--pad-fill` | black | border fill when padding: a colour or `blur`; the borders appear in the video |
-| `--output` | `outputs/ref2va.mp4` | the mp4; a `.png` preview, `.json` settings and `.latents.pt` go next to it |
+| `--output` | `outputs/<MODE>.mp4` (`outputs/ref2va.mp4` by default) | the mp4; a `.png` preview, `.json` settings and `.latents.pt` go next to it |
 
 ### System and tuning options
 
@@ -306,7 +306,6 @@ Each sampling step runs the whole model once over the video, so the step count i
 
 - **turbo4 and turbo8 have a fixed step count.** The [lightx2v turbo LoRAs](https://huggingface.co/lightx2v/Minimax-h3-Turbo) are distilled to finish a video in exactly 4 steps (`…_4step_v1.0…`) or 8 steps (`…_8step_v1.1…`); there are no others. `--quality` picks the file, and `--steps` with a turbo quality is an error. The 8-step file is not downloaded by default: `download_models.py --turbo-steps 4 8`.
 - **`full` runs without the turbo LoRA, and its step count is free.** The default is 30, a cheaper choice with slightly less quality than 50 and often hard to tell from it. **50 is the optimum**: DiffSynth-Studio's default and what all its Ref2VA examples use (MiniMax's own docs don't state a number). Other values such as `--steps 40` or `--steps 25` work just as well. Below ~20 quality drops quickly, and very few steps without turbo (e.g. 4) give blurry, broken video.
-- **Older spellings still work:** `--no-turbo` means `--quality full`, and `--turbo-steps 8` means `--quality turbo8`. The same goes for `no_turbo` / `turbo_steps` in jobs files and RunPod requests.
 - The released weights are CFG-distilled, so `--cfg 1.0` (the default) is right for every tier: one model pass per step.
 - **Not yet compared:** only Turbo 4 has been tested with `lora1` and judged visually. Before offering these settings, compare them with the same image and seed (is 8 better than 4? is 50 visibly better than 30?) and check `lora1` at each. Real costs include fixed per-job time (text encoder, reference encoding, video decode), so measure `meta.worker_seconds` on the target GPU instead of scaling by step count.
 

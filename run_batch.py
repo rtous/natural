@@ -156,7 +156,10 @@ def main():
         args = job_args(parser, overrides, os.path.join(outdir, name + ".mp4"))
         for opt in ir.PIPELINE_OPTIONS:  # shared by all jobs; also recorded in each job's .json
             setattr(args, opt, getattr(cli, opt))
-        ir.apply_defaults(args)  # job keys (e.g. ref_short_edge) override the GPU type
+        try:
+            ir.apply_defaults(args)  # job keys (e.g. ref_short_edge) override the GPU type
+        except ValueError as e:  # e.g. aspect_ratio image with a missing image
+            sys.exit(f"Job '{name}': {e}")
         done = os.path.exists(args.output) and not cli.force
         plan.append((name, args, done))
         print(f"{'[done] ' if done else '       '}{name}: frames={ir.align_frame_count(args.frames)} "

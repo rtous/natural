@@ -62,7 +62,7 @@ LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is 
 - However, the video VAE's chunked temporal decoder needs ≥3 latent frames (`tokens_chunk_size − token_drop + 1`), and 5 frames gives only 2.
 - With 2 latent frames, `decode_temporal` computes zero chunks and returns `None` (`AttributeError: 'NoneType' object has no attribute 'float'`).
 - The script now raises the count to **22**.
-- `--from-latents` pads short latents by repeating the last latent frame, so an existing 5-frame sample can still be decoded.
+- `--from-latents` used to pad such short latents so old 5-frame samples could be decoded; that was removed on 2026-12-09, since every sample now has at least 22 frames.
 
 ## 5. Resolution
 

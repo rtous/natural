@@ -48,8 +48,7 @@ VOLUME = os.environ.get("VOLUME", "/runpod-volume")
 os.environ.setdefault("GPU_TYPE", "big")  # read by infer.apply_defaults
 os.environ.setdefault("DIFFSYNTH_MODEL_BASE_PATH", os.path.join(VOLUME, "models"))
 os.environ.setdefault("DIFFSYNTH_SKIP_DOWNLOAD", "true")  # a missing file fails instead of downloading 35 GB
-os.environ.setdefault("LORA_DIR", os.path.join(VOLUME, "loras"))  # also read by infer (default LoRA)
-LORA_DIR = os.environ["LORA_DIR"]
+os.environ.setdefault("LORA_DIR", os.path.join(VOLUME, "loras"))  # where infer looks up LoRA names
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import infer as ir  # noqa: E402
@@ -64,8 +63,9 @@ WORKER_ARGS = None
 
 
 def worker_args():
-    """Model-load options from the environment."""
-    argv = []
+    """Model-load options from the environment. --no-lora: LoRAs are per job, so a missing default
+    LoRA fails the jobs that use it (with a clear message), not the worker's start."""
+    argv = ["--no-lora"]
     if os.environ.get("PRUNED", "0").lower() in ("1", "true", "yes"):
         argv.append("--pruned")
     for env, flag in (("PRECISION", "--precision"), ("OFFLOAD", "--offload"), ("DTYPE", "--dtype"),
@@ -104,22 +104,8 @@ def fetch(src, workdir, name, default_ext):
     return path
 
 
-def resolve_lora(spec):
-    """'name.safetensors[:strength]' -> path in LORA_DIR when it exists there; else unchanged."""
-    strength = ""
-    head, _, tail = spec.rpartition(":")
-    if head and ir._is_float(tail):
-        spec, strength = head, ":" + tail
-    if not os.path.isabs(spec) and os.path.exists(os.path.join(LORA_DIR, spec)):
-        spec = os.path.join(LORA_DIR, spec)
-    return spec + strength
-
-
 def build_args(job_input, workdir):
     args = PARSER.parse_args([])
-    if "fit" in job_input:
-        raise ValueError("'fit' was replaced by 'match_composition': true (pad to the output's shape, the default) "
-                         "or false (send references whole); cropping is no longer offered")
     unknown = [k for k in job_input if not hasattr(args, k) and k != "images"]
     if unknown:
         raise ValueError(f"Unknown input keys: {unknown} (see python infer.py --help)")
@@ -140,7 +126,7 @@ def build_args(job_input, workdir):
         args.audio = fetch(job_input["audio"], workdir, "ref_audio", ".wav")
     if "lora" in job_input:  # absent: the default LoRA (infer.DEFAULT_LORAS); []: none
         loras = job_input["lora"] or []
-        args.lora = [resolve_lora(s) for s in ([loras] if isinstance(loras, str) else loras)]
+        args.lora = [loras] if isinstance(loras, str) else list(loras)  # names: looked up in LORA_DIR
     args.output = os.path.join(workdir, "out.mp4")
 
     if not args.prompt:
@@ -149,7 +135,6 @@ def build_args(job_input, workdir):
         raise ValueError("give at least one reference: 'images', 'video' or 'audio'")
     ir.apply_defaults(args)
     return args
-
 
 
 def deliver(path, job_id, name):
