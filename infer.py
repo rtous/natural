@@ -245,10 +245,54 @@ def apply_defaults(args):
     return args
 
 
+# --- Image fitting: the output's shape, at the image's own resolution (the pipeline resizes) ---
+
+def load_image(path):
+    """Open an image upright (phone photos: apply the EXIF rotation) as RGB."""
+    from PIL import Image, ImageOps
+    return ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+
+
+def crop_to_aspect(img, tw, th):
+    """Largest centered part of img with the aspect ratio tw:th, at img's own resolution."""
+    w, h = img.size
+    target = tw / th
+    if w / h > target:  # too wide -> crop width
+        cw = round(h * target)
+        x = (w - cw) // 2
+        return img.crop((x, 0, x + cw, h))
+    ch = round(w / target)  # too tall -> crop height
+    y = (h - ch) // 2
+    return img.crop((0, y, w, y + ch))
+
+
+def pad_to_aspect(img, tw, th, fill="black"):
+    """The whole img on the smallest canvas of the aspect ratio tw:th that contains it unscaled,
+    borders filled with a colour or 'blur' (a blurred, stretched copy of the image)."""
+    from PIL import Image, ImageFilter
+    w, h = img.size
+    if w / h > tw / th:
+        tw, th = w, max(1, round(w * th / tw))
+    else:
+        tw, th = max(1, round(h * tw / th)), h
+    if (tw, th) == (w, h):
+        return img
+    if fill == "blur":
+        # Blur a small copy (radius 1/20 of the long side, as at full size) and scale it up: same
+        # look, but fast on large photos.
+        k = min(1.0, 256 / max(tw, th))
+        small = (max(1, round(tw * k)), max(1, round(th * k)))
+        bg = (img.resize(small, Image.LANCZOS).filter(ImageFilter.GaussianBlur(radius=max(small) / 20))
+              .resize((tw, th), Image.BICUBIC))
+    else:
+        bg = Image.new("RGB", (tw, th), fill)
+    bg.paste(img, ((tw - w) // 2, (th - h) // 2))
+    return bg
+
+
 def dims_from_image(path, budget_h, budget_w, multiple=32):
     """(height, width) with the image's aspect ratio (clamped to IMAGE_ASPECT_MAX), about
     budget_h x budget_w pixels, in multiples of `multiple` (VAE 16 x patch 2)."""
-    from prep_image import load_image
     if not os.path.exists(path):
         raise ValueError(f"aspect_ratio image: file not found: {path}")
     w, h = load_image(path).size
@@ -494,8 +538,6 @@ def build_pipeline(args):
 
 
 def build_references(args, pipe, num_frames):
-    from prep_image import load_image, pad_to_aspect
-
     refs = []
     for path in args.image:
         img = load_image(path)  # upright (EXIF rotation), RGB
@@ -510,7 +552,6 @@ def build_references(args, pipe, num_frames):
         refs.append({"type": "image", "image": img})
     if args.video:
         from diffsynth.utils.data import VideoData
-        from prep_image import crop_to_aspect
         video = VideoData(args.video)  # no height/width: frames keep their resolution
         n_src = len(video)
         src_fps = float(video.data.reader.get_meta_data()["fps"])
@@ -543,8 +584,6 @@ def build_keyframes(args):
     Returns pipe() keyword arguments."""
     if not args.image:
         return {}  # text -> video
-    from prep_image import crop_to_aspect, load_image, pad_to_aspect
-
     crop = getattr(args, "aspect_ratio", None) == "image"
     frames = []
     for path in args.image:

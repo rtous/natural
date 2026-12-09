@@ -22,7 +22,7 @@ RUN git clone https://github.com/modelscope/DiffSynth-Studio.git /opt/DiffSynth-
     && pip install -e /opt/DiffSynth-Studio bitsandbytes comfy-kitchen av runpod huggingface_hub gdown
 
 WORKDIR /app
-COPY infer.py prep_image.py download_models.py /app/
+COPY infer.py download_models.py /app/
 COPY runpod/handler.py /app/runpod/handler.py
 
 CMD ["python", "-u", "/app/runpod/handler.py"]

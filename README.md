@@ -100,7 +100,7 @@ The video's shape (`--aspect-ratio`) doesn't have to match the reference image's
 | result | the composition is kept: the framing of the image is what you see | the model reframes the subject freely: a tall image becomes a close-up with the top of the head cut off, a 4:3 photo in a 16:9 video loses the feet |
 | cost | the borders take part of the reference: ~2/3 of it for a portrait image in a landscape video, and the subject gets fewer pixels | none; the model may invent the missing parts of the scene |
 
-When the shapes already match (e.g. a portrait photo and `--aspect-ratio portrait`), both give the same result: the image needs no borders. So the simplest choice is to pick the video's shape from the image, and to decide about the composition only when you want a different shape.
+When the shapes already match (e.g. a portrait photo and `--aspect-ratio portrait`), both give the same result: the image needs no borders. So the simplest choice is to give the video the image's shape (`--aspect-ratio image`, or the closest of landscape/portrait/square), and to decide about the composition only when you want a different shape.
 
 | option | default | effect |
 |---|---|---|
@@ -112,24 +112,6 @@ When the shapes already match (e.g. a portrait photo and `--aspect-ratio portrai
 - **Reference videos** are always center-cropped to the video's shape, as in DiffSynth's training.
 - **In `run_batch.py`:** `match_composition: false` / `pad_fill: black` per job. **In the RunPod API:** `"match_composition"` / `"pad_fill"`.
 - **Tested** ([`docs/TESTS.md`](docs/TESTS.md), round 2): passed whole, a reference keeps its composition only when its shape matches the video's; otherwise the model crops in or invents around it. Padded, the framing is kept and the borders are copied literally: black gives black bars, `blur` soft blurred bands.
-
-### Seeing the padded image, or cropping: `prep_image.py`
-
-`prep_image.py` does the same padding as a separate step, to look at the result or save it. It can also crop instead (`--mode crop`, which loses part of the image), and it prints the `--aspect-ratio` closest to the image's shape:
-
-```python
-!python prep_image.py "/content/drive/MyDrive/natural_work/my_image.jpg" -o /content/my_image_prep.png
-# -> prints e.g. "Use with: --aspect-ratio portrait"
-```
-
-| option | default | effect |
-|---|---|---|
-| `--mode pad\|crop\|stretch` | pad | pad: keep the whole image with black (or `--fill blur`) borders; crop: center-crop to the aspect ratio; stretch: distort |
-| `--aspect-ratio` | auto | `landscape`, `portrait` or `square`; auto picks one from the image's shape |
-| `--dims HxW` | none | the exact height × width you'll generate at (multiples of 32); the image gets that aspect ratio, and it prints `--height`/`--width` to use |
-| `--anchor` | center | the part to keep when cropping: `top` (e.g. faces), `bottom`, `left` or `right` |
-
-Several images can be passed at once (`-o` is then a directory). A prepared image already has the output's shape, so `--match-composition` leaves it unchanged.
 
 ## Writing prompts
 
