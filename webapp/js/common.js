@@ -1,0 +1,87 @@
+// Shared helpers for both pages.
+const UI = {
+  QUALITY: {
+    full: { label: "Full", wait: "Long: can take 30+ min" },
+    turbo8: { label: "Balanced", wait: "Medium: about 2× Fast" },
+    turbo4: { label: "Fast", wait: "Shortest" },
+  },
+  SIZE: { small: "Small", medium: "Medium", large: "Large", reference: "Reference image's size" },
+  SHAPE: { landscape: "Landscape", portrait: "Portrait", square: "Square", image: "As the image" },
+
+  toast(msg, kind = "") {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.className = "toast " + kind;
+    el.hidden = false;
+    clearTimeout(UI._t);
+    UI._t = setTimeout(() => (el.hidden = true), 3500);
+  },
+
+  ago(ts) {
+    const s = Math.round((Date.now() - ts) / 1000);
+    if (s < 45) return "just now";
+    if (s < 3600) return `${Math.round(s / 60)} min ago`;
+    if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+    return new Date(ts).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  },
+
+  duration(ms) {
+    const s = Math.max(0, Math.round(ms / 1000));
+    if (s < 60) return `${s} s`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m} min ${s % 60} s`;
+    return `${Math.floor(m / 60)} h ${m % 60} min`;
+  },
+
+  esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  },
+
+  // Number of queued + running requests, next to "My requests" in the top bar.
+  async refreshNavBadge() {
+    const el = document.getElementById("nav-active");
+    if (!el) return;
+    const n = (await API.listRequests()).filter((r) => ["queued", "running"].includes(r.status)).length;
+    el.textContent = n;
+    el.hidden = n === 0;
+  },
+};
+
+// Pages and sign-in:
+//   data-auth="required": signed-out users go to sign-in and come back afterwards.
+//   data-auth="optional": anyone; the top bar offers sign-in/sign-up when signed out.
+UI.here = () => (location.pathname.split("/").pop() || "index.html") + location.search;
+(() => {
+  const mode = document.body.dataset.auth;
+  if (!mode) return;
+  const user = API.currentUser();
+  if (!user && mode === "required") {
+    location.replace(`signin.html?next=${encodeURIComponent(UI.here())}`);
+    return;
+  }
+  document.getElementById("user-in").hidden = !user;
+  document.getElementById("user-out").hidden = !!user;
+  if (!user) {
+    // Come back here after signing in or up.
+    document.querySelectorAll("#user-out a").forEach((a) => (a.href += `?next=${encodeURIComponent(UI.here())}`));
+    return;
+  }
+  const initials = user.name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  document.getElementById("user-avatar").textContent = initials;
+  document.getElementById("user-name").textContent = user.name;
+  document.getElementById("user-name").title = user.plan ? `${user.plan.name} · ${user.email}` : user.email;
+  document.getElementById("sign-out").addEventListener("click", async () => {
+    await API.signOut();
+    location.href = "index.html";
+  });
+  UI.refreshNavBadge();
+  setInterval(UI.refreshNavBadge, 5000);
+})();
+
+// A request waiting for payment, between the form and the payment page (this tab only).
+const Pending = {
+  KEY: "naturalai.pending",
+  save(p) { sessionStorage.setItem(this.KEY, JSON.stringify(p)); },
+  load() { return JSON.parse(sessionStorage.getItem(this.KEY) || "null"); },
+  clear() { sessionStorage.removeItem(this.KEY); },
+};

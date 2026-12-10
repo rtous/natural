@@ -1,0 +1,247 @@
+// The "New video" form.
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const form = $("form");
+  const fileInput = $("image");
+  const prompt = $("prompt");
+
+  const EXAMPLE = 'The person in image 1 walks slowly toward the camera along a city street at dusk, keeping their look and clothes from image 1, then stops, smiles and says "Good evening." Soft traffic noise in the background.';
+
+  let image = null; // { name, width, height, dataUrl, thumb }
+
+  const val = (name) => form.querySelector(`input[name="${name}"]:checked`).value;
+
+  function state() {
+    const match = val("match") === "yes";
+    // "Reference image's size" keeps the image's shape too, so it needs "Match the reference image".
+    const refOpt = form.querySelector('input[name="size"][value="reference"]');
+    refOpt.disabled = !match;
+    if (!match && refOpt.checked) form.querySelector('input[name="size"][value="small"]').checked = true;
+    const aspect = match ? "image" : val("aspect");
+    const sameShape = !match && image && Shapes.matches(image.width, image.height, aspect);
+    return {
+      prompt: prompt.value.trim(),
+      quality: val("quality"),
+      size: val("size"),
+      aspect_ratio: aspect,
+      // With the image's own shape, padding changes nothing: send the default.
+      match_composition: match || sameShape ? true : val("compo") === "keep",
+      sameShape,
+    };
+  }
+
+  // The endpoint's "input". "Reference image's size" is sent as explicit height/width.
+  function toInput(s) {
+    const { sameShape, ...input } = s;
+    if (input.size === "reference") {
+      const d = image && Shapes.fromImageNative(image.width, image.height);
+      delete input.size;
+      if (d) Object.assign(input, { height: d.height, width: d.width });
+    }
+    return input;
+  }
+
+  // ---------------------------------------------------------------- image
+  function loadFile(file) {
+    if (!file) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return UI.toast("Please use a JPG, PNG or WebP image.", "error");
+    if (file.size > 20 * 1024 * 1024) return UI.toast("That image is over 20 MB.", "error");
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      image = {
+        name: file.name,
+        width: img.naturalWidth,
+        height: img.naturalHeight,
+        // The mock keeps a downscaled copy; the real backend will receive the original file.
+        dataUrl: scaled(img, 1024, 0.88),
+        thumb: scaled(img, 240, 0.8),
+        url,
+      };
+      $("err-image").hidden = true;
+      // Preselect the closest standard shape for "Choose a shape".
+      const c = Shapes.closest(image.width, image.height);
+      form.querySelector(`input[name="aspect"][value="${c}"]`).checked = true;
+      render();
+    };
+    img.onerror = () => UI.toast("Couldn't read that image.", "error");
+    img.src = url;
+  }
+
+  function scaled(img, max, q) {
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k);
+    c.height = Math.round(img.naturalHeight * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", q);
+  }
+
+  fileInput.addEventListener("change", () => loadFile(fileInput.files[0]));
+  $("img-change").addEventListener("click", (e) => { e.preventDefault(); fileInput.click(); });
+  const dz = $("dropzone");
+  ["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("drag"); }));
+  ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("drag"); }));
+  dz.addEventListener("drop", (e) => loadFile(e.dataTransfer.files[0]));
+
+  // ---------------------------------------------------------------- prompt
+  function insertAtCursor(text) {
+    const { selectionStart: a, selectionEnd: b, value } = prompt;
+    prompt.value = value.slice(0, a) + text + value.slice(b);
+    prompt.focus();
+    prompt.selectionStart = prompt.selectionEnd = a + text.length;
+    render();
+  }
+  $("insert-ref").addEventListener("click", () => insertAtCursor("image 1"));
+  $("example").addEventListener("click", () => { prompt.value = EXAMPLE; render(); });
+  prompt.addEventListener("input", () => { $("err-prompt").hidden = true; render(); });
+
+  $("switch-fast").addEventListener("click", () => {
+    form.querySelector('input[name="quality"][value="turbo4"]').checked = true;
+    render();
+  });
+
+  form.addEventListener("change", render);
+
+  // ---------------------------------------------------------------- render
+  function render() {
+    const s = state();
+
+    // image
+    $("dz-empty").hidden = !!image;
+    $("dz-filled").hidden = !image;
+    if (image) {
+      $("preview").src = image.url;
+      $("img-name").textContent = image.name;
+      $("img-meta").textContent = `${image.width}×${image.height} · ${Shapes.describe(image.width, image.height)} · ${Shapes.ratioLabel(image.width, image.height)}`;
+    }
+    $("match-desc").textContent = image
+      ? `The video will be ${Shapes.describe(image.width, image.height)}, like the image (${Shapes.ratioLabel(image.width, image.height)}), so its composition is kept as it is.`
+      : "The video takes the image's shape, so its composition is kept as it is.";
+
+    // prompt
+    const n = prompt.value.length;
+    $("prompt-count").textContent = `${n} character${n === 1 ? "" : "s"}`;
+    $("prompt-hint").hidden = !s.prompt || /image\s*1/i.test(s.prompt);
+
+    // shape
+    $("custom-shape").hidden = s.aspect_ratio === "image";
+    $("composition-block").hidden = !!s.sameShape;
+    $("composition-same").hidden = !s.sameShape;
+    if (s.aspect_ratio !== "image") {
+      const [h, w] = Shapes.SIZES.medium[s.aspect_ratio];
+      form.querySelectorAll(".compo-frame").forEach((f) => {
+        f.style.aspectRatio = `${w} / ${h}`;
+        const img = f.querySelector("img");
+        img.hidden = !image;
+        if (image) img.src = image.url;
+        f.classList.toggle("empty", !image);
+      });
+    }
+
+    // size dims
+    form.querySelectorAll(".option-dims").forEach((el) => {
+      const d = Shapes.outputDims({ size: el.dataset.size, aspect_ratio: s.aspect_ratio }, image);
+      el.textContent = d ? `${d.width}×${d.height}` : "depends on the image";
+    });
+    const native = image && Shapes.fromImageNative(image.width, image.height);
+    $("size-ref-desc").textContent = s.aspect_ratio !== "image"
+      ? "Only with “Match the reference image” (step 3)."
+      : native && native.capped
+        ? `Your image (${image.width}×${image.height}) is above 768p, so it is scaled down to that, keeping its shape.`
+        : "The image's own resolution, rounded to multiples of 32 and limited to 768p.";
+    const note = $("size-ref-note");
+    note.hidden = !(s.size === "reference" && native && (native.tooSmall || native.width * native.height > 832 * 480));
+    if (!note.hidden)
+      note.textContent = native.tooSmall
+        ? "This image is smaller than the Small size: the video may come out blurry or blocky. Small or Medium usually give a better result."
+        : "Above the Medium size this is much slower, and needs a GPU with enough memory, like Large.";
+
+    // quality alert
+    $("quality-alert").hidden = s.quality !== "full";
+
+    // summary
+    $("sum-thumb").innerHTML = image ? `<img src="${image.thumb}" alt="">` : '<span class="muted small">No image yet</span>';
+    let shape = UI.SHAPE[s.aspect_ratio];
+    if (s.aspect_ratio === "image" && image) shape = `As the image (${Shapes.describe(image.width, image.height)})`;
+    else if (s.aspect_ratio !== "image" && !s.sameShape) shape += s.match_composition ? " · borders" : " · reframed";
+    $("sum-shape").textContent = shape;
+    const d = Shapes.outputDims(s, image);
+    $("sum-dims").textContent = `${UI.SIZE[s.size]}${d ? ` · ${d.width}×${d.height}` : ""}`;
+    $("sum-quality").textContent = UI.QUALITY[s.quality].label;
+    $("sum-time").textContent = UI.QUALITY[s.quality].wait;
+    $("sum-time").classList.toggle("warn-text", s.quality === "full");
+
+    const input = toInput(s);
+    const user = API.currentUser();
+    const onPlan = !!user?.plan;
+    const price = Pricing.fmt(Pricing.price(input));
+    $("sum-price").innerHTML = onPlan
+      ? "Included in your plan"
+      : `<b>${price}</b> <span class="muted small">or ${Pricing.fmt(Pricing.SUBSCRIPTION.price)}/${Pricing.SUBSCRIPTION.period}</span>`;
+    $("sum-pay-note").hidden = !!user;
+    $("payload").textContent = JSON.stringify({ input: { ...input, images: [image ? `<${image.name}>` : "<image>"] } }, null, 2);
+  }
+
+  // ---------------------------------------------------------------- submit
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const s = state();
+    $("err-image").hidden = !!image;
+    $("err-prompt").hidden = !!s.prompt;
+    if (!image || !s.prompt) {
+      (image ? prompt : $("dropzone")).scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    const request = {
+      ...toInput(s),
+      imageDataUrl: image.dataUrl,
+      reference: { name: image.name, width: image.width, height: image.height, thumb: image.thumb },
+    };
+
+    // Signed out: a free account first (where the video's progress and download will be),
+    // then the payment page, which queues the request once paid. The request waits meanwhile.
+    const user = API.currentUser();
+    if (!user?.plan) {
+      Pending.save({ request, ui: snapshot() });
+      location.href = user ? "pay.html" : `signup.html?next=${encodeURIComponent("pay.html")}`;
+      return;
+    }
+
+    const btn = $("submit");
+    btn.disabled = true;
+    btn.textContent = "Sending…";
+    try {
+      const r = await API.createRequest(request);
+      Pending.clear();
+      location.href = `requests.html?new=${encodeURIComponent(r.id)}`;
+    } catch (err) {
+      UI.toast(err.message || "Couldn't add the request.", "error");
+      btn.disabled = false;
+      btn.textContent = "Generate";
+    }
+  });
+
+  // ---------------------------------------------------------------- back from the payment page
+  // The form's choices, to restore them when the user comes back to change something.
+  function snapshot() {
+    const radios = {};
+    form.querySelectorAll("input[type=radio]:checked").forEach((r) => (radios[r.name] = r.value));
+    const { url, ...img } = image;
+    return { prompt: prompt.value, radios, image: img };
+  }
+
+  function restore(ui) {
+    prompt.value = ui.prompt;
+    for (const [name, value] of Object.entries(ui.radios)) {
+      const r = form.querySelector(`input[name="${name}"][value="${value}"]`);
+      if (r) r.checked = true;
+    }
+    image = { ...ui.image, url: ui.image.dataUrl };
+  }
+
+  const pending = Pending.load();
+  if (new URLSearchParams(location.search).has("edit") && pending) restore(pending.ui);
+
+  render();
+})();

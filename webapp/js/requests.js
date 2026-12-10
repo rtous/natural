@@ -1,0 +1,179 @@
+// The "My requests" page: the user's requests, their status, download and cancel.
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  const newId = params.get("new");
+  let filter = "all";
+  let items = [];
+  const open = new Set(); // expanded rows
+
+  const STATUS = {
+    queued: { label: "Queued", cls: "s-queued" },
+    running: { label: "Generating", cls: "s-running" },
+    completed: { label: "Ready", cls: "s-completed" },
+    failed: { label: "Failed", cls: "s-failed" },
+    cancelled: { label: "Cancelled", cls: "s-cancelled" },
+  };
+  const GROUP = { queued: "active", running: "active", completed: "completed", failed: "ended", cancelled: "ended" };
+
+  if (newId) {
+    UI.toast("Request added to the queue.", "ok");
+    history.replaceState(null, "", "requests.html");
+  }
+  function detail(r) {
+    switch (r.status) {
+      case "queued":
+        return r.queue_position === 1 ? "Next in the queue" : `Position ${r.queue_position} in the queue`;
+      case "running":
+        return `${Math.round(r.progress * 100)}% · started ${UI.ago(r.started_at)}`;
+      case "completed":
+        return `Finished ${UI.ago(r.finished_at)} · took ${UI.duration(r.finished_at - r.started_at)}`;
+      case "failed":
+        return `Failed ${UI.ago(r.finished_at)}`;
+      case "cancelled":
+        return `Cancelled ${UI.ago(r.finished_at)}`;
+    }
+  }
+
+  function chips(r) {
+    const i = r.input;
+    const d = r.output || Shapes.outputDims(i, r.reference);
+    let shape = UI.SHAPE[i.aspect_ratio];
+    if (i.aspect_ratio !== "image" && !Shapes.matches(r.reference.width, r.reference.height, i.aspect_ratio))
+      shape += i.match_composition ? " · borders" : " · reframed";
+    return [
+      `<span class="chip ${i.quality === "full" ? "chip-strong" : ""}">${UI.QUALITY[i.quality].label}</span>`,
+      `<span class="chip">${UI.SIZE[i.size || "reference"]}${d ? ` · ${d.width}×${d.height}` : ""}</span>`,
+      `<span class="chip">${shape}</span>`,
+    ].join("");
+  }
+
+  function actions(r) {
+    const a = [];
+    if (r.status === "completed") a.push(`<button class="btn btn-primary btn-sm" data-act="download">⬇ Download</button>`);
+    if (r.status === "queued" || r.status === "running") a.push(`<button class="btn btn-ghost btn-sm danger" data-act="cancel">Cancel</button>`);
+    if (["completed", "failed", "cancelled"].includes(r.status)) a.push(`<button class="btn btn-ghost btn-sm" data-act="delete" title="Remove from the list">Remove</button>`);
+    return a.join("");
+  }
+
+  function row(r) {
+    const st = STATUS[r.status];
+    const isOpen = open.has(r.id);
+    const created = new Date(r.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    return `
+      <article class="req ${r.id === newId ? "req-new" : ""} ${isOpen ? "open" : ""}" data-id="${r.id}">
+        <div class="req-thumb ${r.status === "completed" ? "playable" : ""}">
+          <img src="${r.reference.thumb}" alt="">
+          ${r.status === "completed" ? '<span class="play">▶</span>' : ""}
+        </div>
+        <div class="req-body">
+          <div class="req-top">
+            <span class="status ${st.cls}">${st.label}</span>
+            <span class="muted small">${detail(r)}</span>
+          </div>
+          <p class="req-prompt">${UI.esc(r.input.prompt)}</p>
+          ${r.status === "running" ? `<div class="progress"><span style="width:${(r.progress * 100).toFixed(1)}%"></span></div>` : ""}
+          ${r.status === "failed" ? `<div class="req-error small">${UI.esc(r.error || "Unknown error")}</div>` : ""}
+          <div class="chips">${chips(r)}</div>
+          <div class="req-more" ${isOpen ? "" : "hidden"}>
+            <dl class="kv small">
+              <dt>Requested</dt><dd>${created}</dd>
+              ${r.payment ? `<dt>Paid</dt><dd>${Pricing.fmt(r.payment.amount)}</dd>` : ""}
+              <dt>Reference</dt><dd>${UI.esc(r.reference.name)} · ${r.reference.width}×${r.reference.height}</dd>
+              ${r.output ? `<dt>Video</dt><dd>${r.output.width}×${r.output.height} · ${r.output.frames} frames · ${r.output.seconds} s</dd>` : ""}
+              <dt>ID</dt><dd><code>${r.id}</code></dd>
+            </dl>
+          </div>
+        </div>
+        <div class="req-actions">
+          ${actions(r)}
+          <button class="btn btn-ghost btn-sm" data-act="toggle">${isOpen ? "Less" : "Details"}</button>
+        </div>
+      </article>`;
+  }
+
+  function render() {
+    const counts = { all: items.length, active: 0, completed: 0, ended: 0 };
+    items.forEach((r) => counts[GROUP[r.status]]++);
+    document.querySelectorAll("[data-count]").forEach((el) => (el.textContent = counts[el.dataset.count] || ""));
+
+    const shown = filter === "all" ? items : items.filter((r) => GROUP[r.status] === filter);
+    $("list").innerHTML = shown.map(row).join("");
+    $("empty").hidden = shown.length > 0;
+
+    const running = items.find((r) => r.status === "running");
+    const queued = items.filter((r) => r.status === "queued").length;
+    const parts = [];
+    if (running) parts.push("1 generating");
+    if (queued) parts.push(`${queued} queued`);
+    if (counts.completed) parts.push(`${counts.completed} ready to download`);
+    $("subtitle").textContent = parts.length ? parts.join(" · ") : "Nothing in progress.";
+  }
+
+  async function refresh() {
+    items = await API.listRequests();
+    render();
+  }
+
+  function confirmCancel(r) {
+    const dlg = $("confirm");
+    $("confirm-text").textContent =
+      r.status === "running"
+        ? "It is being generated right now; the work done so far will be lost."
+        : "It will be removed from the queue.";
+    dlg.returnValue = "";
+    dlg.showModal();
+    return new Promise((res) => dlg.addEventListener("close", () => res(dlg.returnValue === "yes"), { once: true }));
+  }
+
+  $("list").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-act]");
+    const thumb = e.target.closest(".req-thumb.playable");
+    const card = e.target.closest(".req");
+    if (!card || (!btn && !thumb)) return;
+    const r = items.find((x) => x.id === card.dataset.id);
+    const act = btn ? btn.dataset.act : "download";
+
+    if (act === "toggle") {
+      open.has(r.id) ? open.delete(r.id) : open.add(r.id);
+      return render();
+    }
+    if (act === "download") {
+      const url = API.videoUrl(r);
+      if (!url) return UI.toast("Demo mode: there is no real video to download yet.");
+      const a = Object.assign(document.createElement("a"), { href: url, download: `natural_${r.id}.mp4` });
+      return a.click();
+    }
+    if (act === "cancel") {
+      if (!(await confirmCancel(r))) return;
+      try {
+        await API.cancelRequest(r.id);
+        UI.toast("Request cancelled.");
+      } catch (err) {
+        UI.toast(err.message, "error");
+      }
+      return refresh().then(UI.refreshNavBadge);
+    }
+    if (act === "delete") {
+      await API.deleteRequest(r.id);
+      UI.toast("Removed.");
+      return refresh();
+    }
+  });
+
+  $("tabs").addEventListener("click", (e) => {
+    const t = e.target.closest(".tab");
+    if (!t) return;
+    filter = t.dataset.filter;
+    document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
+    render();
+  });
+
+  $("reset").addEventListener("click", () => {
+    API.resetDemo();
+    refresh().then(UI.refreshNavBadge);
+  });
+
+  refresh();
+  setInterval(refresh, 2000);
+})();

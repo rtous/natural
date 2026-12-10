@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My requests · NaturalAI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body data-auth="required">
+  <header class="topbar">
+    <a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true"></span> NaturalAI</a>
+    <nav>
+      <a href="new.html">New video</a>
+      <a href="requests.html" class="active">My requests <span class="badge" id="nav-active" hidden></span></a>
+    </nav>
+    <div class="user" id="user-in" hidden>
+      <span class="avatar" id="user-avatar"></span><span class="user-name" id="user-name"></span>
+      <button class="link-btn small muted-link" id="sign-out">Sign out</button>
+    </div>
+    <div class="landing-actions" id="user-out" hidden>
+      <a class="btn btn-ghost-plain btn-sm" href="signin.html">Sign in</a>
+      <a class="btn btn-primary btn-sm" href="signup.html">Sign up free</a>
+    </div>
+  </header>
+
+  <main class="page narrow">
+    <div class="page-head row-between">
+      <div>
+        <h1>My requests</h1>
+        <p class="muted" id="subtitle">Loading…</p>
+      </div>
+      <a class="btn btn-primary" href="new.html">+ New video</a>
+    </div>
+
+    <div class="tabs" id="tabs" role="tablist">
+      <button class="tab active" data-filter="all">All <span class="count" data-count="all"></span></button>
+      <button class="tab" data-filter="active">In progress <span class="count" data-count="active"></span></button>
+      <button class="tab" data-filter="completed">Ready <span class="count" data-count="completed"></span></button>
+      <button class="tab" data-filter="ended">Failed or cancelled <span class="count" data-count="ended"></span></button>
+    </div>
+
+    <div id="list" class="req-list" aria-live="polite"></div>
+
+    <div class="empty" id="empty" hidden>
+      <div class="empty-icon">🎬</div>
+      <p><b>No requests here.</b></p>
+      <p class="muted">Videos you request appear here, with their progress.</p>
+      <a class="btn btn-primary" href="new.html">Make a video</a>
+    </div>
+
+
+    <p class="muted small center demo-note">
+      Demo mode: requests are stored in this browser and advance on a timer (seconds instead of minutes).
+      Put “fail” in a prompt to see a failure.
+      <button class="link-btn" id="reset">Reset demo data</button>
+    </p>
+  </main>
+
+  <dialog id="confirm" class="dialog">
+    <form method="dialog">
+      <h3>Cancel this request?</h3>
+      <p class="muted" id="confirm-text"></p>
+      <div class="dialog-actions">
+        <button value="no" class="btn btn-ghost">Keep it</button>
+        <button value="yes" class="btn btn-danger">Cancel request</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="js/shapes.js"></script>
+  <script src="js/pricing.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/requests.js"></script>
+</body>
+</html>

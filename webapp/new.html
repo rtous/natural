@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>New video · NaturalAI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body data-auth="optional">
+  <header class="topbar">
+    <a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true"></span> NaturalAI</a>
+    <nav>
+      <a href="new.html" class="active">New video</a>
+      <a href="requests.html">My requests <span class="badge" id="nav-active" hidden></span></a>
+    </nav>
+    <div class="user" id="user-in" hidden>
+      <span class="avatar" id="user-avatar"></span><span class="user-name" id="user-name"></span>
+      <button class="link-btn small muted-link" id="sign-out">Sign out</button>
+    </div>
+    <div class="landing-actions" id="user-out" hidden>
+      <a class="btn btn-ghost-plain btn-sm" href="signin.html">Sign in</a>
+      <a class="btn btn-primary btn-sm" href="signup.html">Sign up free</a>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <h1>New video</h1>
+      <p class="muted">Give a reference image and describe what happens. Your request joins the queue and you can follow it in <a href="requests.html">My requests</a>.</p>
+    </div>
+
+    <form id="form" class="layout" novalidate>
+      <div class="col-main">
+
+        <!-- 1. Reference image -->
+        <section class="card">
+          <h2><span class="step">1</span> Reference image</h2>
+          <p class="muted small">The subject, person or object the video should feature. In the prompt it is <b>image 1</b>.</p>
+
+          <label class="dropzone" id="dropzone">
+            <input type="file" id="image" accept="image/png,image/jpeg,image/webp" hidden>
+            <div class="dz-empty" id="dz-empty">
+              <div class="dz-icon">⬆</div>
+              <div><b>Drop an image here</b> or <span class="link">browse</span></div>
+              <div class="muted small">JPG, PNG or WebP, up to 20 MB</div>
+            </div>
+            <div class="dz-filled" id="dz-filled" hidden>
+              <img id="preview" alt="Reference image preview">
+              <div class="dz-info">
+                <div class="dz-name" id="img-name"></div>
+                <div class="muted small" id="img-meta"></div>
+                <button type="button" class="btn btn-ghost btn-sm" id="img-change">Change image</button>
+              </div>
+            </div>
+          </label>
+          <div class="field-error" id="err-image" hidden>Please add a reference image.</div>
+        </section>
+
+        <!-- 2. Prompt -->
+        <section class="card">
+          <h2><span class="step">2</span> Prompt</h2>
+          <p class="muted small">Describe the subject as it looks in the image, then what happens. Refer to it as “image 1”.</p>
+          <textarea id="prompt" rows="5" placeholder="The woman in image 1 walks along a beach at sunset, smiles at the camera and says &quot;What a beautiful evening.&quot; Waves crash softly in the background."></textarea>
+          <div class="row-between small">
+            <div>
+              <button type="button" class="link-btn" id="insert-ref">Insert “image 1”</button>
+              <span class="sep">·</span>
+              <button type="button" class="link-btn" id="example">Use an example</button>
+            </div>
+            <span class="muted" id="prompt-count">0 characters</span>
+          </div>
+          <div class="hint warn small" id="prompt-hint" hidden>Tip: the prompt doesn't mention “image 1”. Naming it helps the model keep the subject.</div>
+          <div class="field-error" id="err-prompt" hidden>Please write a prompt.</div>
+        </section>
+
+        <!-- 3. Shape -->
+        <section class="card">
+          <h2><span class="step">3</span> Shape</h2>
+          <fieldset class="choice-list">
+            <legend class="sr-only">Video shape</legend>
+            <label class="choice">
+              <input type="radio" name="match" value="yes" checked>
+              <div>
+                <div class="choice-title">Match the reference image <span class="tag">Recommended</span></div>
+                <div class="muted small" id="match-desc">The video takes the image's shape, so its composition is kept as it is.</div>
+              </div>
+            </label>
+            <label class="choice">
+              <input type="radio" name="match" value="no">
+              <div>
+                <div class="choice-title">Choose a shape</div>
+                <div class="muted small">Landscape, portrait or square, whatever the image's shape.</div>
+              </div>
+            </label>
+          </fieldset>
+
+          <div id="custom-shape" class="sub" hidden>
+            <div class="sub-label">Aspect ratio</div>
+            <div class="segmented" id="aspect">
+              <label><input type="radio" name="aspect" value="landscape" checked><span><i class="shape shape-l"></i>Landscape<small>~16:9</small></span></label>
+              <label><input type="radio" name="aspect" value="portrait"><span><i class="shape shape-p"></i>Portrait<small>~9:16</small></span></label>
+              <label><input type="radio" name="aspect" value="square"><span><i class="shape shape-s"></i>Square<small>1:1</small></span></label>
+            </div>
+
+            <div id="composition-block">
+              <div class="sub-label">The image's shape differs from the video's. What should happen to its composition?</div>
+              <div class="compo-grid">
+                <label class="compo">
+                  <input type="radio" name="compo" value="keep" checked>
+                  <div class="compo-frame" data-mode="keep"><img alt=""></div>
+                  <div class="choice-title">Keep the composition</div>
+                  <div class="muted small">The whole image is used, never cropped. Borders fill the rest of the frame and <b>show in the video</b>.</div>
+                </label>
+                <label class="compo">
+                  <input type="radio" name="compo" value="reframe">
+                  <div class="compo-frame" data-mode="reframe"><img alt=""></div>
+                  <div class="choice-title">Let the model reframe it</div>
+                  <div class="muted small">No borders. The model fills the frame freely: parts of the subject may be cut, or new scenery invented.</div>
+                </label>
+              </div>
+              <div class="muted small">The previews are illustrative.</div>
+            </div>
+            <div class="hint small" id="composition-same" hidden>The image already has this shape, so its composition is kept with no borders.</div>
+          </div>
+        </section>
+
+        <!-- 4. Size -->
+        <section class="card">
+          <h2><span class="step">4</span> Video size</h2>
+          <div class="option-grid two" id="size">
+            <label class="option">
+              <input type="radio" name="size" value="small" checked>
+              <div class="option-body">
+                <div class="option-title">Small <span class="tag">Default</span></div>
+                <div class="option-dims" data-size="small">—</div>
+                <div class="muted small">320p. The fastest. Fine details of the subject (face, text) are kept less well.</div>
+              </div>
+            </label>
+            <label class="option">
+              <input type="radio" name="size" value="medium">
+              <div class="option-body">
+                <div class="option-title">Medium</div>
+                <div class="option-dims" data-size="medium">—</div>
+                <div class="muted small">480p. Sharper, and keeps the subject's details better; slower.</div>
+              </div>
+            </label>
+            <label class="option">
+              <input type="radio" name="size" value="large">
+              <div class="option-body">
+                <div class="option-title">Large</div>
+                <div class="option-dims" data-size="large">—</div>
+                <div class="muted small">768p. The model's native resolution; the slowest.</div>
+              </div>
+            </label>
+            <label class="option" id="size-ref-option">
+              <input type="radio" name="size" value="reference">
+              <div class="option-body">
+                <div class="option-title">Reference image's size</div>
+                <div class="option-dims" data-size="reference">—</div>
+                <div class="muted small" id="size-ref-desc">The image's own resolution, rounded to multiples of 32 and limited to 768p.</div>
+              </div>
+            </label>
+          </div>
+          <div class="hint warn small" id="size-ref-note" hidden></div>
+        </section>
+
+        <!-- 5. Quality -->
+        <section class="card">
+          <h2><span class="step">5</span> Quality</h2>
+          <div class="option-grid" id="quality">
+            <label class="option">
+              <input type="radio" name="quality" value="full" checked>
+              <div class="option-body">
+                <div class="option-title">Full <span class="tag">Default</span></div>
+                <div class="speed-row">Time <div class="speed"><span class="bar" style="--w:100%"></span></div></div>
+                <div class="muted small">The best result. About 7× the time of Fast.</div>
+              </div>
+            </label>
+            <label class="option">
+              <input type="radio" name="quality" value="turbo8">
+              <div class="option-body">
+                <div class="option-title">Balanced</div>
+                <div class="speed-row">Time <div class="speed"><span class="bar" style="--w:28%"></span></div></div>
+                <div class="muted small">8 steps. About 2× the time of Fast.</div>
+              </div>
+            </label>
+            <label class="option">
+              <input type="radio" name="quality" value="turbo4">
+              <div class="option-body">
+                <div class="option-title">Fast</div>
+                <div class="speed-row">Time <div class="speed"><span class="bar" style="--w:14%"></span></div></div>
+                <div class="muted small">4 steps. Good for trying out prompts.</div>
+              </div>
+            </label>
+          </div>
+          <div class="alert alert-warn" id="quality-alert" role="status">
+            <div class="alert-icon">⏱</div>
+            <div>
+              <b>Full quality takes much longer.</b> A video can take well over half an hour to generate, plus its wait in the queue.
+              You don't need to keep this page open: you'll find the video in <a href="requests.html">My requests</a> when it's ready.
+              To try out a prompt first, use <button type="button" class="link-btn" id="switch-fast">Fast</button>.
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Summary -->
+      <aside class="col-side">
+        <div class="card summary">
+          <h2>Summary</h2>
+          <div class="summary-thumb" id="sum-thumb"><span class="muted small">No image yet</span></div>
+          <dl class="kv">
+            <dt>Shape</dt><dd id="sum-shape">—</dd>
+            <dt>Video</dt><dd id="sum-dims">—</dd>
+            <dt>Length</dt><dd>22 frames · ~0.9 s</dd>
+            <dt>Quality</dt><dd id="sum-quality">—</dd>
+            <dt>Wait</dt><dd id="sum-time">—</dd>
+            <dt>Price</dt><dd id="sum-price">—</dd>
+          </dl>
+          <button type="submit" class="btn btn-primary btn-block" id="submit">Generate</button>
+          <p class="muted small center" id="sum-pay-note" hidden>Signing up is <b>free</b>: your account is where you follow your video's progress and download it.</p>
+          <p class="muted small center">Requests are processed in order. You can cancel yours until it finishes.</p>
+          <details class="payload">
+            <summary class="small">Request sent to the endpoint</summary>
+            <pre id="payload"></pre>
+          </details>
+        </div>
+      </aside>
+    </form>
+  </main>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="js/shapes.js"></script>
+  <script src="js/pricing.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/new.js"></script>
+</body>
+</html>

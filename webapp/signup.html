@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign up · NaturalAI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="auth-page">
+  <a class="brand auth-brand" href="index.html"><span class="brand-mark" aria-hidden="true"></span> NaturalAI</a>
+
+  <main class="auth-card">
+    <h1>Create your free account</h1>
+    <p class="muted">Signing up is free. You only pay for the videos you make.</p>
+    <div class="hint small" id="auth-context" hidden></div>
+    <form id="auth-form" data-mode="signup" novalidate>
+      <label class="field">
+        <span>Name</span>
+        <input type="text" name="name" autocomplete="name" required autofocus>
+      </label>
+      <label class="field">
+        <span>Email</span>
+        <input type="email" name="email" autocomplete="email" required>
+      </label>
+      <label class="field">
+        <span>Password</span>
+        <input type="password" name="password" autocomplete="new-password" minlength="8" required>
+        <small class="muted">At least 8 characters.</small>
+      </label>
+      <div class="field-error" id="auth-error" hidden></div>
+      <button class="btn btn-primary btn-block btn-retro" type="submit">Create free account</button>
+    </form>
+    <p class="center small">Already have an account? <a href="signin.html" data-keep-next>Sign in</a></p>
+  </main>
+
+  <div class="toast" id="toast" hidden></div>
+  <script src="js/shapes.js"></script>
+  <script src="js/pricing.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/auth.js"></script>
+</body>
+</html>
