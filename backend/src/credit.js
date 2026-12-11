@@ -3,12 +3,14 @@
 
 import { fail } from "./util.js";
 
-const PER_VIDEO_CENTS = {
-  //         small  medium  large
-  turbo4: { small: 99,  medium: 149, large: 199 },
-  turbo8: { small: 149, medium: 199, large: 299 },
-  full:   { small: 249, medium: 349, large: 499 },
+// Cents, by frames: 22 (1 s), 56 (2 s), 73 (3 s), 124 (5 s): the 1 s price x1, x1.5, x2, x3,
+// rounded to .49 / .99 (webapp/js/pricing.js explains). Full / Large is limited to 2 s (requests.js).
+const PRICES = {
+  turbo4: { small: [99, 149, 199, 299],  medium: [149, 199, 299, 449], large: [199, 299, 399, 599] },
+  turbo8: { small: [149, 199, 299, 449], medium: [199, 299, 399, 599], large: [299, 449, 599, 899] },
+  full:   { small: [249, 349, 499, 749], medium: [349, 499, 699, 1049], large: [499, 749, 999, 1499] },
 };
+const FRAMES = [22, 56, 73, 124];
 
 /** The size a request is priced as: an explicit height x width counts as the size whose pixel
  * count it doesn't exceed (as webapp/js/pricing.js's tier()). */
@@ -20,7 +22,12 @@ export function tier(input) {
   return "large";
 }
 
-export const priceCents = (input) => PER_VIDEO_CENTS[input.quality][tier(input)];
+/** The video's price in cents. checkInput() has already limited frames to FRAMES. */
+export function priceCents(input) {
+  const i = FRAMES.indexOf(input.frames);
+  if (i < 0) throw new Error(`No price for ${input.frames} frames`);
+  return PRICES[input.quality][tier(input)][i];
+}
 
 /** Takes `cents` from the user's credit, or fails if there isn't enough. One conditional UPDATE,
  * so two requests at once can't both spend the same credit. */

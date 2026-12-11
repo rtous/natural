@@ -36,7 +36,7 @@
   const tier = Pricing.tier(req);
   $("price-table").innerHTML = ["turbo4", "turbo8", "full"].map((q) =>
     `<tr><th>${UI.QUALITY[q].label}</th>${["small", "medium", "large"].map((s) =>
-      `<td class="${q === req.quality && s === tier ? "here" : ""}">${Pricing.fmt(Pricing.PER_VIDEO[q][s])}</td>`).join("")}</tr>`
+      `<td class="${q === req.quality && s === tier ? "here" : ""}">${Pricing.fmt(Pricing.priceOf(q, s, req.frames))}</td>`).join("")}</tr>`
   ).join("");
 
   $("receipt").innerHTML = `The receipt goes to <b>${UI.esc(user.email)}</b>. Follow your video in <a href="requests.html">My requests</a>.`;

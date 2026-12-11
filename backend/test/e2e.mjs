@@ -180,6 +180,8 @@ await check("a video: queued -> running with progress -> completed, image sent t
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.status, "queued");
   assert.equal(r.data.queue_position, 1);
+  // 544x416 is priced as Medium; Fast / Medium / 5 s is $4.49.
+  assert.deepEqual(r.data.payment, { amount: 4.49, cents: 449, method: "credit" });
   assert.equal(r.data.reference.thumb, THUMB);
   doneId = r.data.id;
   const { r: done, seen } = await until(a, doneId, (x) => x.status === "completed");

@@ -14,7 +14,7 @@ A web interface for requesting videos from the Ref2VA endpoint. Its backend is i
 
 ## Prices
 
-Paid from the account's credit (beta). In `js/pricing.js` (the backend repeats the table in `backend/src/credit.js`, and charges from its own copy): one video costs $0.99 to $4.99 depending on quality and size, roughly following its GPU time; the monthly plan is $9.99/month.
+Paid from the account's credit (beta). In `js/pricing.js` (the backend repeats the table in `backend/src/credit.js`, and charges from its own copy): one video costs $0.99 to $10.49 depending on quality, size and length (the 1 s price ×1.5 for 2 s, ×2 for 3 s, ×3 for 5 s); the monthly plan is $9.99/month.
 
 | | Small | Medium | Large |
 |---|---|---|---|
