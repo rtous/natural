@@ -5,7 +5,7 @@ A web interface for requesting videos from the Ref2VA endpoint. **Frontend only 
 | page | what it does |
 |---|---|
 | `index.html` | **Landing page**: the NaturalAI tagline, sign up and sign in. "Get started" goes straight to the form. Signing up is free. |
-| `new.html` | **New video**, open to everyone: reference image, prompt, shape (the image's, or landscape/portrait/square with a composition choice), size (small by default, or the reference image's own) and quality (full by default, with a warning about time). Shows the price. On submit, a signed-out user signs up (free) or signs in first, since an account is where a video's progress and download are; the request is kept meanwhile. Then the payment page, or straight to the queue with the monthly plan. |
+| `new.html` | **New video**, open to everyone: reference image, prompt, shape (the image's, or landscape/portrait/square with a composition choice), size (small by default, or the reference image's own) and quality (Fast by default; a warning about time for Full). Shows the price. On submit, a signed-out user signs up (free) or signs in first, since an account is where a video's progress and download are; the request is kept meanwhile. Then the payment page, or straight to the queue with the monthly plan. |
 | `pay.html` | **Payment** for the pending video (signed in): pay once, or take the monthly plan; either queues the video. "Change the video's settings" goes back to the form with everything filled in. |
 | `requests.html` | **My requests** (signed in): status (queued, generating, ready, failed, cancelled), progress and queue position; download, cancel, remove. |
 | `signup.html`, `signin.html` | Accounts. They go back to where the user came from (`?next=`). |
