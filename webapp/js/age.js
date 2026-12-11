@@ -21,7 +21,7 @@
     box.setAttribute("aria-labelledby", "age-title");
     box.innerHTML = `
       <div class="age-card">
-        <img class="age-icon" src="img/icon_black.png" alt="">
+        <img class="age-icon" src="img/logo_black.png" alt="">
         <h1 id="age-title">Are you 18 or older?</h1>
         <p class="muted">Mandy Videos is for adults only. To continue, confirm that you are at least 18 years old,
           or the age of majority where you live if that is higher.</p>

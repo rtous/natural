@@ -103,51 +103,10 @@ const MockAPI = (() => {
     return list;
   }
 
-  function seed() {
-    const t = now();
-    const thumb = (hue, w, h) => {
-      const c = document.createElement("canvas");
-      c.width = w; c.height = h;
-      const g = c.getContext("2d");
-      const grad = g.createLinearGradient(0, 0, w, h);
-      // Demo thumbnails in the retro palette (keyed by the old hue argument).
-      const pal = { 20: ["#e3a92b", "#d0532a"], 200: ["#5f9e98", "#2e6f6b"], 110: ["#c9b27a", "#6b7d3a"],
-                    330: ["#d0532a", "#7a2e1c"], 260: ["#2e6f6b", "#231f1a"] }[hue] || ["#e3a92b", "#2e6f6b"];
-      grad.addColorStop(0, pal[0]);
-      grad.addColorStop(1, pal[1]);
-      g.fillStyle = grad; g.fillRect(0, 0, w, h);
-      g.fillStyle = "#f2e8d5";
-      g.beginPath(); g.arc(w / 2, h * 0.42, Math.min(w, h) * 0.18, 0, 7); g.fill();
-      g.fillRect(w * 0.3, h * 0.62, w * 0.4, h * 0.38);
-      return c.toDataURL("image/jpeg", 0.8);
-    };
-    const base = { started_at: null, finished_at: null, queue_position: null, progress: 0, error: null, output: null };
-    return [
-      { ...base, id: "r_demo1", created_at: t - 26 * 3600e3, status: "completed",
-        started_at: t - 26 * 3600e3 + 60e3, finished_at: t - 25.3 * 3600e3,
-        input: { prompt: "The woman in image 1 walks along a beach at sunset, smiles at the camera and says \"What a beautiful evening.\"", quality: "full", size: "small", aspect_ratio: "image", match_composition: true },
-        reference: { name: "beach_portrait.jpg", width: 900, height: 1200, thumb: thumb(20, 90, 120) },
-        output: { width: 352, height: 480, frames: 22, seconds: 0.9 } },
-      { ...base, id: "r_demo2", created_at: t - 5 * 3600e3, status: "failed",
-        started_at: t - 5 * 3600e3 + 30e3, finished_at: t - 4.9 * 3600e3, error: "Worker lost connection (mock error)",
-        input: { prompt: "The robot in image 1 raises its right arm and waves at the camera.", quality: "turbo4", size: "medium", aspect_ratio: "landscape", match_composition: false },
-        reference: { name: "robot.jpg", width: 800, height: 800, thumb: thumb(200, 100, 100) } },
-      { ...base, id: "r_demo3", created_at: t - 2 * 3600e3, status: "cancelled", finished_at: t - 1.9 * 3600e3,
-        input: { prompt: "The dog in image 1 runs toward the camera through tall grass.", quality: "full", size: "small", aspect_ratio: "portrait", match_composition: true },
-        reference: { name: "dog.jpg", width: 1600, height: 1000, thumb: thumb(110, 128, 80) } },
-      { ...base, id: "r_demo4", created_at: t - 40e3, status: "running", started_at: t - 30e3,
-        input: { prompt: "The chef in image 1 flips a pancake in a sunny kitchen and laughs.", quality: "full", size: "small", aspect_ratio: "image", match_composition: true },
-        reference: { name: "chef.jpg", width: 1200, height: 900, thumb: thumb(330, 120, 90) } },
-      { ...base, id: "r_demo5", created_at: t - 20e3, status: "queued",
-        input: { prompt: "The cat in image 1 slowly blinks and yawns on a windowsill.", quality: "turbo4", size: "medium", aspect_ratio: "square", match_composition: false },
-        reference: { name: "cat.jpg", width: 1000, height: 1000, thumb: thumb(260, 100, 100) } },
-    ];
-  }
-
-  // A bucket's requests, advanced to now. Signed-in users start with demo requests.
+  // A bucket's requests, advanced to now. Every account starts with none.
   function all(b = bucket()) {
     let list = load(b);
-    if (!list) list = seed();
+    if (!list) list = [];
     tick(list);
     save(list, b);
     return list;

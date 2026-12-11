@@ -58,7 +58,7 @@ code { font-size: 12px; }
   border-bottom: 1px solid var(--line);
 }
 .brand { font-weight: 600; font-size: 16px; letter-spacing: -.02em; color: var(--text); text-decoration: none; display: flex; gap: 8px; align-items: center; }
-.brand-mark { height: 26px; width: auto; flex: none; display: block; }
+.brand-mark { height: 20px; width: auto; flex: none; display: block; }
 .topbar nav { display: flex; gap: 2px; flex: 1; }
 .topbar nav a {
   color: var(--muted); text-decoration: none; padding: 6px 12px; border-radius: 8px; font-weight: 500;
