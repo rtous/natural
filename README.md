@@ -288,8 +288,10 @@ Tested on a Colab T4 ([`docs/TESTS.md`](docs/TESTS.md)):
 
 Tested on a RunPod A40 pod (round 4): Ref2VA timings at small, medium and large, turbo4, turbo8 and full, with `GPU_TYPE=big`, for pricing the endpoint.
 
+The RunPod serverless endpoint runs (2026-12-11): a test job end to end on an A40, with the video uploaded to an R2 bucket ([`runpod/ENDPOINT.md`](runpod/ENDPOINT.md#status)).
+
 Not tested yet:
 - `GPU_TYPE=huge`, and any `--precision` other than nf4;
 - `--aspect-ratio image` shapes, and FL2VA text → video;
 - the visual quality of `turbo8`, `full` and large compared with `turbo4` and medium; what `lora1` changes (same job with and without it), on either mode;
-- the RunPod endpoint itself ([`runpod/DEPLOY.md`](runpod/DEPLOY.md#status)).
+- the endpoint with FL2VA, and under load (several workers).

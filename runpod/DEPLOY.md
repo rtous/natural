@@ -36,7 +36,9 @@ The weights don't go in the image: a huge image makes every cold start slow. The
 
 ## 2. Build and push the image
 
-Docker can't run in Colab. Build on a Mac (Docker Desktop) or any machine with Docker, **from the repo root**:
+**From GitHub (what our endpoint uses):** RunPod → Serverless → New Endpoint → GitHub repo, Dockerfile path `runpod/Dockerfile`, build context the repo root. RunPod builds the image itself.
+
+**Or with Docker.** It can't run in Colab or in a RunPod pod. Build on a Mac (Docker Desktop) or any machine with Docker, **from the repo root**:
 
 ```bash
 docker build --platform linux/amd64 -f runpod/Dockerfile -t <dockerhub-user>/natural-worker:v1 .
@@ -56,7 +58,7 @@ In RunPod → Serverless → New Endpoint:
 |---|---|
 | container image | `<dockerhub-user>/natural-worker:v1` |
 | GPU | 48 GB or more (e.g. A6000, L40S, A100, H100), so the whole model stays on the GPU. **System RAM must hold the weights**: ≥ ~40 GB with nf4. For `GPU_TYPE=huge` (int8, fp8, bf16), an 80 GB GPU with 150 GB+ RAM |
-| network volume | the one from step 1 |
+| network volume | the one from step 1. **Don't forget it:** without it the worker fails at start with `Loading models from: []` and `ValueError: Cannot detect the model type. File: []` |
 | container disk | ~20 GB |
 | execution timeout | ≥ 20 min at first; lower it once you know your timings |
 | max workers | 1 while testing |
@@ -102,4 +104,5 @@ This runs one job through the same code as on RunPod and prints the output (the 
 
 - **Tested (Colab T4):** `handler.py` end to end through the RunPod SDK's local test mode (URL reference image, `lora1` from `LORA_DIR`, base64 output).
 - **Tested (RunPod A40 pod, 2026-12-11):** `GPU_TYPE=big` with the weights and `lora1` on the network volume (mounted at `/workspace` on a pod), through `run_batch.py`, not `handler.py`. Timings for pricing: [`docs/TESTS.md`](../docs/TESTS.md) round 4. The pod has 50 GB RAM, enough for `--offload cpu` with nf4.
-- **Not tested yet:** building the Docker image, running the serverless endpoint itself, `handler.py` on RunPod, bucket uploads.
+- **Tested (RunPod serverless, 2026-12-11):** the image built by RunPod from GitHub, `handler.py` on an A40 worker with `OFFLOAD=gpu` and the network volume, upload to a Cloudflare R2 bucket with presigned links. Details, and the failures on the way: [`ENDPOINT.md`](ENDPOINT.md#status).
+- **Not tested yet:** FL2VA on the endpoint, several workers under load, base64 output from the endpoint (the bucket was set from the start).
