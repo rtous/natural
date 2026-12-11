@@ -22,7 +22,7 @@ const SIGNATURE_TOLERANCE_S = 300;  // as Stripe's libraries: reject webhook eve
 export function packs(request, env) {
   return json({
     enabled: !!env.STRIPE_SECRET_KEY,
-    test_mode: (env.STRIPE_SECRET_KEY || "").startsWith("sk_test_"),
+    test_mode: /^(sk|rk)_test_/.test(env.STRIPE_SECRET_KEY || ""),
     packs: Object.entries(PACKS).map(([id, p]) => ({ id, ...p })),
   });
 }
@@ -38,10 +38,16 @@ function form(obj, prefix = "", out = new URLSearchParams()) {
   return out;
 }
 
+// Managed Payments (Stripe as merchant of record: it charges and pays the VAT) needs 2025-03-31.basil or later.
+const STRIPE_VERSION = "2025-03-31.basil";
+// The product's tax code, required by Managed Payments: AI tools hosted by the provider, personal use.
+const TAX_CODE = "txcd_10105001";
+
 async function stripeApi(env, method, path, params) {
   const res = await fetch(`${env.STRIPE_API_BASE || "https://api.stripe.com"}/v1/${path}`, {
     method,
-    headers: { authorization: `Bearer ${env.STRIPE_SECRET_KEY}`, "content-type": "application/x-www-form-urlencoded" },
+    headers: { authorization: `Bearer ${env.STRIPE_SECRET_KEY}`, "content-type": "application/x-www-form-urlencoded",
+               "stripe-version": STRIPE_VERSION },
     body: params && form(params),
   });
   const data = await res.json().catch(() => ({}));
@@ -64,9 +70,11 @@ export async function checkout(request, env) {
       mode: "payment",
       line_items: [{
         quantity: 1,
-        price_data: { currency: "usd", unit_amount: p.amount_cents,
-                      product_data: { name: `Mandy Videos credit: $${p.credit_cents / 100}` } },
+        // tax_behavior inclusive: the pack's price is what the buyer pays, VAT included (as refunds.html says).
+        price_data: { currency: "usd", unit_amount: p.amount_cents, tax_behavior: "inclusive",
+                      product_data: { name: `Mandy Videos credit: $${p.credit_cents / 100}`, tax_code: TAX_CODE } },
       }],
+      managed_payments: { enabled: true },
       customer_email: user.email,
       client_reference_id: user.id,
       metadata: { user_id: user.id, pack, credit_cents: p.credit_cents },

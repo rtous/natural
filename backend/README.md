@@ -78,7 +78,7 @@ Demo accounts: `DEMO_PASSWORD=... node scripts/demo-users.mjs --remote` (or `--l
 
 ## Payments (Stripe)
 
-Users buy **credit packs** ($10, $25, $50: `PACKS` in `src/stripe.js`) from *Add credit* on the New video page. The Worker creates a **Stripe Checkout** session and sends the browser to Stripe's page; Stripe calls `POST /api/stripe/webhook` when the payment is done, and the Worker adds the credit there, once per session (table `credit_purchases`, migration 0003). The signature of every webhook call is checked with the webhook's signing secret. No card data reaches the Worker. Without `STRIPE_SECRET_KEY` the dialog says buying credit isn't available.
+Users buy **credit packs** ($10, $25, $50: `PACKS` in `src/stripe.js`) from *Add credit* on the New video page. The Worker creates a **Stripe Checkout** session and sends the browser to Stripe's page; Stripe calls `POST /api/stripe/webhook` when the payment is done, and the Worker adds the credit there, once per session (table `credit_purchases`, migration 0003). The signature of every webhook call is checked with the webhook's signing secret. No card data reaches the Worker. Checkout uses **Managed Payments**: Stripe is the merchant of record and calculates, collects and pays the VAT/sales tax; prices are VAT-inclusive (`tax_behavior: inclusive`) with the tax code `txcd_10105001` (AIaaS, cloud, personal use), and requests use API version `2025-03-31.basil`. Without `STRIPE_SECRET_KEY` the dialog says buying credit isn't available.
 
 **Setting it up in Stripe's sandbox (test mode):** no real money moves; pay with the card 4242 4242 4242 4242, any future date, any CVC.
 
