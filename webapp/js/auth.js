@@ -7,11 +7,11 @@
   // Only same-folder pages (with a simple query), never another site.
   const next = /^[\w-]+\.html(\?[\w=&%.-]*)?$/.test(params.get("next") || "") ? params.get("next") : "new.html";
 
-  // Coming from the form with a video to pay for: say why an account is needed.
+  // Coming from the form with a video ready: say why an account is needed.
   const ctx = document.getElementById("auth-context");
-  if (ctx && /^(pay\.html|new\.html\?edit)/.test(next) && Pending.load()) {
+  if (ctx && /^new\.html\?edit/.test(next) && Pending.load()) {
     ctx.innerHTML = "Your video is saved. With an account you can follow its progress and download it. " +
-      (API.PAYMENTS ? "Payment comes next." : "Then press Generate to send it.");
+      "Then press Generate to send it.";
     ctx.hidden = false;
   }
 

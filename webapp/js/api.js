@@ -1,16 +1,47 @@
 /*
- * The backend API (backend/, a Cloudflare Worker serving these pages). The functions, endpoints
- * and request object are listed at the top of js/api-mock.js, which is used instead when the
- * pages are opened as files or with ?mock in the address (kept for the rest of that tab).
+ * The backend API (backend/, a Cloudflare Worker serving these pages).
  *
  * The session is an HttpOnly cookie. currentUser() is synchronous for the pages, so the signed-in
  * user is cached in localStorage and checked against the server on each page load.
+ *
+ * The API, as the pages see it:
+ *
+ *   signUp({name, email, password}) -> user     POST /api/auth/signup
+ *   signIn({email, password})       -> user     POST /api/auth/signin
+ *   signOut()                                   POST /api/auth/signout
+ *   currentUser()                   -> user|null   (cached; see above)
+ *                                                  user: { name, email, credit_cents }   (prepaid credit; videos are paid from it)
+ *   creditPacks()                   -> { enabled, test_mode, packs }   GET /api/credit/packs
+ *   buyCredit(pack)                             POST /api/credit/checkout   (goes to Stripe Checkout)
+ *
+ * Every request belongs to a (free) account: it's where its progress and video are.
+ *   createRequest(form)   -> request   PUT /api/uploads (the image), then POST /api/requests
+ *                                             (its price is taken from the account's credit)
+ *   listRequests({active})-> request[] GET    /api/requests[?active=1]      (the signed-in user's; active: queued/running only)
+ *   cancelRequest(id)     -> request   POST   /api/requests/:id/cancel
+ *   deleteRequest(id)                  DELETE /api/requests/:id
+ *   videoUrl(request)     -> url       GET    /api/requests/:id/video
+ *
+ * A request:
+ *   { id, created_at, started_at, finished_at,
+ *     status: "queued" | "running" | "completed" | "failed" | "cancelled",
+ *     queue_position,           // when queued
+ *     progress,                 // 0..1 when running; only grows
+ *     stage, step, steps,       // when running, from the endpoint's progress updates (runpod/README.md#progress):
+ *                               // stage "loading" | "preparing" | "sampling" | "decoding" | "uploading";
+ *                               // step / steps while sampling. All optional: the page shows what it has
+ *     error,                    // when failed
+ *     input: {                  // what is sent to the RunPod Ref2VA endpoint as "input"
+ *       prompt, images: [<url or data URI>], quality,
+ *       size,                  // or height + width, for "Reference image's size"
+ *       aspect_ratio, match_composition,
+ *       frames },              // 22, 56, 73 or 124 (1, 2, 3, 5 s; UI.LENGTHS)
+ *     expires_at,               // when finished: finished_at + 24 h, when it is deleted (UI.KEEP_HOURS)
+ *     reference: { name, width, height, thumb },   // for display
+ *     payment: { amount, cents, method },          // what was taken from the credit
+ *     output: { width, height, frames, seconds } } // when completed
  */
 const API = (() => {
-  const params = new URLSearchParams(location.search);
-  if (params.has("mock")) sessionStorage.setItem("naturalai.useMock", "1");
-  if (location.protocol === "file:" || sessionStorage.getItem("naturalai.useMock")) return MockAPI;
-
   const USER = "naturalai.user";
   const here = () => {
     const name = location.pathname.split("/").pop() || "index.html"; // Cloudflare serves /new.html as /new
@@ -75,13 +106,7 @@ const API = (() => {
     .catch(() => {});
   refreshUser();
 
-  const noPayments = async () => {
-    throw new Error("Payments aren't available yet.");
-  };
-
   return {
-    PAYMENTS: false, // the beta has no payments: signed-in users queue videos, with a daily limit
-
     currentUser() {
       return JSON.parse(localStorage.getItem(USER) || "null");
     },
@@ -117,9 +142,6 @@ const API = (() => {
       const { url } = await call("POST", "/api/credit/checkout", { pack });
       location.href = url;
     },
-
-    subscribe: noPayments,
-    payForRequest: noPayments,
 
     // The image goes first (its bytes, to R2), then the request with the upload's id.
     async createRequest(form) {

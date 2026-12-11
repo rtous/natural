@@ -160,7 +160,7 @@
     }
     if (act === "download") {
       const url = API.videoUrl(r);
-      if (!url) return UI.toast("Demo mode: there is no real video to download yet.");
+      if (!url) return UI.toast("This video can't be downloaded.", "error");
       const a = Object.assign(document.createElement("a"), { href: url, download: `natural_${r.id}.mp4` });
       return a.click();
     }
@@ -189,14 +189,6 @@
     render();
   });
 
-  if (API.resetDemo) {
-    $("reset").addEventListener("click", () => {
-      API.resetDemo();
-      refresh().then(UI.refreshNavBadge);
-    });
-  } else {
-    document.querySelector(".demo-note").hidden = true;
-  }
 
   // Every 3 s while something is queued or running, else every 30 s; not while the tab is hidden.
   let last = 0;

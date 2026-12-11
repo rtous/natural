@@ -15,7 +15,6 @@ const Pricing = (() => {
     full:   { small: [249, 349, 499, 749, 1249], medium: [349, 499, 699, 1049, 1749], large: [499, 749, 999, 1499, 2499] },
   };
   const FRAMES = [22, 56, 73, 124, 243];
-  const SUBSCRIPTION = { name: "Monthly plan", price: 9.99, period: "month" };
 
   // "Reference image's size" (explicit height/width) is priced as the size whose pixel count
   // it doesn't exceed.
@@ -39,5 +38,5 @@ const Pricing = (() => {
 
   const fmt = (n) => new Intl.NumberFormat("en-US", { style: "currency", currency: CURRENCY }).format(n);
 
-  return { PRICES, SUBSCRIPTION, tier, price, priceOf, fmt };
+  return { PRICES, tier, price, priceOf, fmt };
 })();

@@ -114,7 +114,7 @@ UI.here = () => {
   const initials = user.name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   document.getElementById("user-avatar").textContent = initials;
   document.getElementById("user-name").textContent = user.name;
-  document.getElementById("user-name").title = user.plan ? `${user.plan.name} · ${user.email}` : user.email;
+  document.getElementById("user-name").title = user.email;
   document.getElementById("sign-out").addEventListener("click", async () => {
     await API.signOut();
     location.href = "index.html";
@@ -126,7 +126,7 @@ UI.here = () => {
   }
 })();
 
-// A request waiting for payment, between the form and the payment page (this tab only).
+// The filled-in form, kept while the user signs up or buys credit (this tab only).
 const Pending = {
   KEY: "naturalai.pending",
   save(p) { sessionStorage.setItem(this.KEY, JSON.stringify(p)); },

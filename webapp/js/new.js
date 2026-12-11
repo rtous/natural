@@ -199,18 +199,13 @@
 
     const input = toInput(s);
     const user = API.currentUser();
-    const onPlan = !!user?.plan;
     const price = Pricing.fmt(Pricing.price(input));
     // Credit: shown at the top for signed-in users; the price comes out of it.
-    $("credit").hidden = !user || API.PAYMENTS;
+    $("credit").hidden = !user;
     if (user) $("credit-amount").textContent = UI.money(user.credit_cents);
-    const short = !!user && !API.PAYMENTS && !hasCredit(input, user);
-    $("sum-price").innerHTML = !API.PAYMENTS
-      ? `<b>${price}</b> <span class="${short ? "warn-text" : "muted"} small">${
-          !user ? "from your credit" : short ? '· not enough credit · <button type="button" class="link-btn" id="price-add">Add credit</button>' : "from your credit"}</span>`
-      : onPlan
-        ? "Included in your plan"
-        : `<b>${price}</b> <span class="muted small">or ${Pricing.fmt(Pricing.SUBSCRIPTION.price)}/${Pricing.SUBSCRIPTION.period}</span>`;
+    const short = !!user && !hasCredit(input, user);
+    $("sum-price").innerHTML = `<b>${price}</b> <span class="${short ? "warn-text" : "muted"} small">${
+      short ? '· not enough credit · <button type="button" class="link-btn" id="price-add">Add credit</button>' : "from your credit"}</span>`;
     $("sum-pay-note").hidden = !!user;
     $("payload").textContent = JSON.stringify({ input: { ...input, images: [image ? `<${image.name}>` : "<image>"] } }, null, 2);
   }
@@ -232,7 +227,6 @@
         box.innerHTML = '<span class="muted small">Buying credit isn\'t available yet.</span>';
         return;
       }
-      $("credit-test").hidden = !info.test_mode;
       box.innerHTML = info.packs.map((p) =>
         `<button type="button" class="pack" data-pack="${p.id}"><b>${UI.money(p.credit_cents)}</b>` +
         `<span class="muted small">credit</span></button>`).join("");
@@ -247,6 +241,8 @@
     if (!btn) return;
     $("credit-packs").querySelectorAll("button").forEach((b) => (b.disabled = true));
     btn.querySelector(".muted").textContent = "Opening Stripe…";
+    // Keep the form as it is, to find it again when back from Stripe.
+    if (image) try { Pending.save({ request: null, ui: snapshot() }); } catch { /* too big to keep: the form starts empty */ }
     try {
       await API.buyCredit(btn.dataset.pack); // leaves the page
     } catch (err) {
@@ -290,23 +286,17 @@
       reference: { name: image.name, width: image.width, height: image.height, thumb: image.thumb },
     };
 
-    // Signed out: a free account first (where the video's progress and download will be). Without
-    // payments (the beta), back here afterwards with the form filled in, to press Generate.
+    // Signed out: a free account first (where the video's progress and download will be), then
+    // back here with the form filled in, to press Generate.
     const user = API.currentUser();
-    if (!user && !API.PAYMENTS) {
+    if (!user) {
       Pending.save({ request, ui: snapshot() });
       location.href = `signup.html?next=${encodeURIComponent("new.html?edit")}`;
       return;
     }
-    // With payments: then the payment page, which queues the request once paid.
-    if (API.PAYMENTS && !user?.plan) {
-      Pending.save({ request, ui: snapshot() });
-      location.href = user ? "pay.html" : `signup.html?next=${encodeURIComponent("pay.html")}`;
-      return;
-    }
-
-    if (!API.PAYMENTS && !hasCredit(toInput(s), user)) {
-      UI.toast(`You don't have enough credit for this video (${Pricing.fmt(Pricing.price(toInput(s)))}; you have ${UI.money(user.credit_cents)}).`, "error");
+    // Not enough credit: buy some first. The form is kept, so the user comes back from Stripe to it.
+    if (!hasCredit(toInput(s), user)) {
+      UI.toast(`This video costs ${Pricing.fmt(Pricing.price(toInput(s)))} and you have ${UI.money(user.credit_cents)}. Add credit to generate it.`, "error");
       openCredit();
       return;
     }
@@ -324,8 +314,8 @@
     }
   });
 
-  // ---------------------------------------------------------------- back from the payment page
-  // The form's choices, to restore them when the user comes back to change something.
+  // ---------------------------------------------------------------- back to the form
+  // The form's choices, to restore them after signing up or buying credit.
   function snapshot() {
     const radios = {};
     form.querySelectorAll("input[type=radio]:checked").forEach((r) => (radios[r.name] = r.value));
@@ -343,9 +333,10 @@
   }
 
   const pending = Pending.load();
-  if (new URLSearchParams(location.search).has("edit") && pending) {
+  const editing = new URLSearchParams(location.search).has("edit");
+  if ((editing || creditParam) && pending) {
     restore(pending.ui);
-    if (!API.PAYMENTS && API.currentUser()) UI.toast("You're signed in. Press Generate to send your video.", "ok");
+    if (editing && API.currentUser()) UI.toast("You're signed in. Press Generate to send your video.", "ok");
   }
 
   render();

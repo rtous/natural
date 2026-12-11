@@ -22,9 +22,6 @@ const ROUTES = [
   ["GET", "/api/credit/packs", creditPacks],
   ["POST", "/api/credit/checkout", creditCheckout],
   ["POST", "/api/stripe/webhook", stripeWebhook],
-  // Payments come later (Stripe); the webapp hides them meanwhile.
-  ["POST", "/api/checkout", () => json({ error: "Payments aren't available yet." }, 501)],
-  ["POST", "/api/billing/subscribe", () => json({ error: "Payments aren't available yet." }, 501)],
 ].map(([method, path, fn]) => [method, new RegExp(`^${path}$`), fn]);
 
 export default {
