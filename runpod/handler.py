@@ -35,7 +35,7 @@ Environment variables (defaults in brackets):
   MAX_PIXELS [1032192]                         output height x width: 768x1344, the large size
   MAX_ASPECT [3.0]                             output long side / short side
                                                (both + 6%: rounding to multiples of 32 can go over)
-  MAX_FRAMES [124]                             frames, after rounding up to 17k+5 (124 ~ 5.2 s, the webapp's longest)
+  MAX_FRAMES [243]                             frames, after rounding up to 17k+5 (243 ~ 10.1 s, the webapp's longest)
   MAX_STEPS [50]                               steps, with quality full
   MAX_INPUT_MB [50]                            each downloaded or base64 input file
 """
@@ -66,7 +66,7 @@ RESERVED = set(ir.PIPELINE_OPTIONS) | {"output", "from_latents", "image", "video
 
 MAX_PIXELS = int(os.environ.get("MAX_PIXELS", 768 * 1344))
 MAX_ASPECT = float(os.environ.get("MAX_ASPECT", ir.IMAGE_ASPECT_MAX))
-MAX_FRAMES = int(os.environ.get("MAX_FRAMES", 124))
+MAX_FRAMES = int(os.environ.get("MAX_FRAMES", 243))
 MAX_STEPS = int(os.environ.get("MAX_STEPS", 50))
 MAX_INPUT_BYTES = int(float(os.environ.get("MAX_INPUT_MB", 50)) * 1024 * 1024)
 # Shapes taken from an image (aspect_ratio "image", or the webapp's "reference image's size") round

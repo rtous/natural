@@ -29,22 +29,22 @@
       frames: Number(val("length")),
       sameShape,
     };
-    // Full quality at the Large size would run past the endpoint's time limit with the long lengths.
-    s.shortOnly = s.quality === "full" && Pricing.tier(toInput(s)) === "large";
+    // Long videos at Full quality or the Large size would run past the endpoint's time or memory:
+    // those lengths are disabled, and a disabled choice falls back to the longest allowed.
+    s.maxFrames = UI.maxFrames(s.quality, Pricing.tier(toInput(s)));
     for (const l of UI.LENGTHS) {
-      const r = form.querySelector(`input[name="length"][value="${l.frames}"]`);
-      r.disabled = s.shortOnly && !!l.long;
-      if (r.disabled && r.checked) {
-        form.querySelector('input[name="length"][value="56"]').checked = true;
-        s.frames = 56;
-      }
+      form.querySelector(`input[name="length"][value="${l.frames}"]`).disabled = l.frames > s.maxFrames;
+    }
+    if (s.frames > s.maxFrames) {
+      form.querySelector(`input[name="length"][value="${s.maxFrames}"]`).checked = true;
+      s.frames = s.maxFrames;
     }
     return s;
   }
 
   // The endpoint's "input". "Reference image's size" is sent as explicit height/width.
   function toInput(s) {
-    const { sameShape, shortOnly, ...input } = s;
+    const { sameShape, maxFrames, ...input } = s;
     if (input.size === "reference") {
       const d = image && Shapes.fromImageNative(image.width, image.height);
       delete input.size;
@@ -173,10 +173,13 @@
         : "Above the Medium size this is much slower, and needs a GPU with enough memory, like Large.";
 
     // length
-    $("length-desc").textContent = s.shortOnly
-      ? "Full quality at the Large size can be at most 2 s long. Choose Balanced or Fast, or a smaller size, for longer videos."
+    const limited = s.maxFrames < UI.LENGTHS[UI.LENGTHS.length - 1].frames;
+    const maxSeconds = UI.LENGTHS.find((l) => l.frames === s.maxFrames).seconds;
+    $("length-desc").textContent = limited
+      ? `${UI.QUALITY[s.quality].label} quality${Pricing.tier(toInput(s)) === "large" ? " at the Large size" : ""} can be at most ${maxSeconds} s long. ` +
+        "10 s needs Fast or Balanced quality and the Small or Medium size."
       : "Longer videos take longer to generate.";
-    $("length-desc").classList.toggle("warn-text", s.shortOnly);
+
 
     // quality alert
     $("quality-alert").hidden = s.quality !== "full";

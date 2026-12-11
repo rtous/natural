@@ -22,7 +22,7 @@ The webapp's backend: one **Cloudflare Worker** serving the pages ([`../webapp`]
 
 - **`DAILY_LIMIT`** (10) videos per user per 24 h. Failed ones don't count; removed ones do.
 - **`MAX_QUEUE`** (30) queued + running videos for everyone together; above it new requests get "We're very busy".
-- Output size, shape and frames are checked as the endpoint does ([`runpod/README.md`](../runpod/README.md#limits)); `frames` must be one of the form's lengths (22, 56, 73, 124; 22 when absent), and full quality above the medium size is limited to 56 (the endpoint's timeout). Images up to 20 MB (JPG, PNG, WebP).
+- Output size, shape and frames are checked as the endpoint does ([`runpod/README.md`](../runpod/README.md#limits)); `frames` must be one of the form's lengths (22, 56, 73, 124, 243; 22 when absent), up to what the quality and size allow (`maxFrames` in `src/requests.js`: full 124, or 56 above the medium size; large 124; the rest 243), because of the endpoint's timeout and memory. Images up to 20 MB (JPG, PNG, WebP).
 - **Credit** (`src/credit.js`): each account has a prepaid credit in cents (`users.credit_cents`, 0 at sign-up). Generate takes the video's price (the table in `webapp/js/pricing.js`, repeated in `src/credit.js`) from it in one conditional update; without enough credit the request is refused (402). A video that fails, or is cancelled before it starts running, gets its price back, once. There is no way to add credit yet: `scripts/demo-users.mjs` creates `demo1@gmail.com` and `demo2@gmail.com` ($1,000 each; the password comes from `DEMO_PASSWORD`, never the repo), and SQL can set anyone's.
 - **Payments are off**: `/api/checkout` and `/api/billing/subscribe` answer 501, and the webapp (`API.PAYMENTS = false`) skips the payment page.
 
@@ -50,7 +50,7 @@ To click through the pages locally, against the fake:
 cp .dev.vars.example .dev.vars
 npx wrangler d1 migrations apply natural --local
 node test/fake-runpod.mjs 8790 &
-npx wrangler dev --var RUNPOD_API_BASE:http://127.0.0.1:8790/v2 --var RUNPOD_ENDPOINT_ID:test
+npx wrangler dev --var RUNPOD_API_BASE:http://127.0.0.1:8790/v2 --var RUNPOD_ENDPOINT_ID:test --var PUBLIC_URL:http://localhost:8787
 # http://localhost:8787
 ```
 

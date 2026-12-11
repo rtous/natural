@@ -168,6 +168,8 @@ await check("request validation", async () => {
   await bad({ frames: 39 });
   await bad({ frames: 200 });
   await bad({ quality: "full", size: "large", frames: 73 });
+  await bad({ quality: "full", size: "small", frames: 243 });
+  await bad({ quality: "turbo4", size: "large", frames: 243 });
   await bad({ quality: "full", size: undefined, aspect_ratio: "image", height: 1344, width: 768, frames: 124 });
   // b can't use a's upload
   const r = await b("POST", "/api/requests", { upload_id: up, ...form() });

@@ -14,7 +14,7 @@ A web interface for requesting videos from the Ref2VA endpoint. Its backend is i
 
 ## Prices
 
-Paid from the account's credit (beta). In `js/pricing.js` (the backend repeats the table in `backend/src/credit.js`, and charges from its own copy): one video costs $0.99 to $10.49 depending on quality, size and length (the 1 s price ×1.5 for 2 s, ×2 for 3 s, ×3 for 5 s); the monthly plan is $9.99/month.
+Paid from the account's credit (beta). In `js/pricing.js` (the backend repeats the table in `backend/src/credit.js`, and charges from its own copy): one video costs $0.99 to $10.49 depending on quality, size and length (the 1 s price ×1.5 for 2 s, ×2 for 3 s, ×3 for 5 s, ×5 for 10 s); the monthly plan is $9.99/month.
 
 | | Small | Medium | Large |
 |---|---|---|---|
@@ -49,7 +49,7 @@ The form builds the endpoint's `input` (see [`runpod/README.md`](../runpod/READM
  "aspect_ratio": "image", "match_composition": true}
 ```
 
-- The image is sent as a JPEG scaled to a 1024-px short edge (the size the endpoint resizes references to), uploaded on its own before the request; the backend gives RunPod a link to it. "Length" (1, 2, 3 or 5 s) sends `frames` 22, 56, 73 or 124: the model takes 17k+5 frames at 24 fps (`UI.LENGTHS` in `js/common.js`). Full quality at the Large size (or a reference size above Medium) offers only 1 and 2 s: longer would run past the endpoint's 900 s timeout.
+- The image is sent as a JPEG scaled to a 1024-px short edge (the size the endpoint resizes references to), uploaded on its own before the request; the backend gives RunPod a link to it. "Length" (1, 2, 3, 5 or 10 s) sends `frames` 22, 56, 73, 124 or 243: the model takes 17k+5 frames at 24 fps (`UI.LENGTHS` in `js/common.js`). Longer lengths are disabled where they would likely run past the endpoint's 900 s timeout or GPU memory (`UI.maxFrames`): Full quality goes up to 5 s (2 s at the Large size, or a reference size above Medium), the Large size up to 5 s; 10 s needs Fast or Balanced at Small or Medium. 10 s hasn't been tried on the endpoint yet.
 - "Match the reference image" → `aspect_ratio: "image"`. Otherwise `landscape`/`portrait`/`square`, and the composition choice → `match_composition`. When the image already has the chosen shape, the composition question is hidden and `true` is sent.
 - "Reference image's size" sends `height` and `width` instead of `size`: the image's own resolution in multiples of 32. Images above 768p get what `large` gives for their shape. The option needs "Match the reference image", and the form warns when the result is above Medium (slow, needs memory) or below Small (poor quality). The endpoint refuses anything above the large size's pixel count or beyond 3:1 too (with 6% for rounding), so the form's limit is not the only one ([`runpod/README.md`](../runpod/README.md#limits)).
 - **Progress:** *My requests* shows the endpoint's progress updates ([`runpod/README.md`](../runpod/README.md#progress)): the stage, the sampling step and a percentage. The mock imitates them.

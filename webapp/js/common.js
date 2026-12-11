@@ -6,13 +6,20 @@ const UI = {
     turbo4: { label: "Fast", wait: "Shortest" },
   },
   // Video lengths offered, as frame counts the model takes (17k+5 at 24 fps); the backend accepts
-  // only these (backend/src/requests.js, FRAMES). "long": not with Full quality at the Large size.
+  // only these (backend/src/requests.js, FRAMES).
   LENGTHS: [
     { seconds: 1, frames: 22 },
     { seconds: 2, frames: 56 },
-    { seconds: 3, frames: 73, long: true },
-    { seconds: 5, frames: 124, long: true },
+    { seconds: 3, frames: 73 },
+    { seconds: 5, frames: 124 },
+    { seconds: 10, frames: 243 },
   ],
+  /** The longest length (frames) a quality and priced size allow: longer would likely pass the
+   * endpoint's 900 s timeout or its GPU memory. The backend checks the same (requests.js, maxFrames). */
+  maxFrames(quality, tier) {
+    if (quality === "full") return tier === "large" ? 56 : 124;
+    return tier === "large" ? 124 : 243;
+  },
   lengthLabel(frames) {
     return `${frames} frames · ${Math.round((frames / 24) * 10) / 10} s`;
   },

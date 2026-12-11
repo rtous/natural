@@ -2,18 +2,24 @@
 // requests, the video download, and RunPod's links (the image it downloads, the webhook it calls).
 
 import { requireUser } from "./auth.js";
-import { charge, priceCents } from "./credit.js";
+import { charge, priceCents, tier } from "./credit.js";
 import { ACTIVE, applyJob, cancelJob, refreshFromRunpod, runJob, save } from "./runpod.js";
 import { fail, json, newId, now, origin, readJson, sign, verify } from "./util.js";
 
 const IMAGE_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;  // the form scales images to ~1-2 MB; 20 MB as in its own check
 const FILE_LINK_SECONDS = 24 * 3600;        // how long RunPod can download the image (queue + retries)
-// The form's lengths (webapp/js/common.js, UI.LENGTHS): 1, 2, 3, 5 s as frame counts the model takes
-// (17k+5 at 24 fps). The endpoint's MAX_FRAMES must allow the longest (runpod/ENDPOINT.md).
-const FRAMES = [22, 56, 73, 124];
+// The form's lengths (webapp/js/common.js, UI.LENGTHS): 1, 2, 3, 5, 10 s as frame counts the model
+// takes (17k+5 at 24 fps). The endpoint's MAX_FRAMES must allow the longest (runpod/ENDPOINT.md).
+const FRAMES = [22, 56, 73, 124, 243];
 const DEFAULT_FRAMES = 22;                  // pages from before the length choice send none
-const MAX_FULL_LARGE_FRAMES = 56;           // full quality above the medium size: longer would pass the 900 s timeout
+
+/** The longest length a quality and priced size allow, as UI.maxFrames in webapp/js/common.js:
+ * longer would likely pass the endpoint's 900 s timeout or its GPU memory. */
+function maxFrames(quality, size) {
+  if (quality === "full") return size === "large" ? 56 : 124;
+  return size === "large" ? 124 : 243;
+}
 const STATUS_CHECK_MS = 3000;               // read a job's status from RunPod at most this often per request
 
 // Output limits, as runpod/handler.py's defaults (MAX_PIXELS, MAX_ASPECT, + 6% for rounding).
@@ -92,10 +98,8 @@ function checkInput(i) {
     if (!["small", "medium", "large"].includes(i.size)) fail(400, "Unknown size.");
     input.size = i.size;
   }
-  // As webapp/js/pricing.js's tier(): an explicit size above the medium one counts as large.
-  const large = input.size ? input.size === "large" : input.height * input.width > 480 * 832;
-  if (input.quality === "full" && large && frames > MAX_FULL_LARGE_FRAMES)
-    fail(400, "Full quality at the Large size is limited to 2 seconds.");
+  const max = maxFrames(input.quality, tier(input));
+  if (frames > max) fail(400, `That quality and size allow videos up to ${Math.round(max / 24)} seconds.`);
   return input;
 }
 

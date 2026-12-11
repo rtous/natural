@@ -7,7 +7,7 @@ DIR=$(mktemp -d)
 npx wrangler d1 migrations apply natural --local --persist-to "$DIR" >/dev/null
 node test/fake-runpod.mjs 8790 > "$DIR/fake.log" 2>&1 & FAKE=$!
 npx wrangler dev --port 8787 --persist-to "$DIR" --test-scheduled \
-  --var RUNPOD_API_BASE:http://127.0.0.1:8790/v2 --var RUNPOD_ENDPOINT_ID:test --var DAILY_LIMIT:6 \
+  --var RUNPOD_API_BASE:http://127.0.0.1:8790/v2 --var RUNPOD_ENDPOINT_ID:test --var DAILY_LIMIT:6 --var PUBLIC_URL:http://localhost:8787 \
   > "$DIR/worker.log" 2>&1 & WORKER=$!
 trap 'kill $FAKE $WORKER 2>/dev/null; pkill -P $WORKER 2>/dev/null; true' EXIT
 until curl -s -o /dev/null http://localhost:8787/; do
