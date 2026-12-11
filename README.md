@@ -12,6 +12,7 @@ It runs [DiffSynth-Studio](https://github.com/modelscope/DiffSynth-Studio)'s `Mi
 | **README.md** (this file) | making videos: setup, prompts, generation options, the tools |
 | [`runpod/README.md`](runpod/README.md) | calling the RunPod API |
 | [`runpod/DEPLOY.md`](runpod/DEPLOY.md) | deploying the RunPod endpoint |
+| [`runpod/ENDPOINT.md`](runpod/ENDPOINT.md) | our endpoint's settings (GPU, timeouts, variables, R2 bucket), why, and the cost per video |
 | [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) | machine settings and tuning: `MODE`, `GPU_TYPE`, weights precision, memory and sampling options, LoRA formats |
 | [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) | why things are done this way: T4 workarounds, the turbo-LoRA fix, how each was verified |
 | [`docs/TESTS.md`](docs/TESTS.md) | test rounds, with results and previews |

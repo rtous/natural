@@ -1,6 +1,6 @@
 # Deploying the RunPod endpoint
 
-How to set up the serverless endpoint described in [`README.md`](README.md). RunPod provides the API, queueing and scaling; you provide a Docker image, and the model weights on a network volume.
+How to set up the serverless endpoint described in [`README.md`](README.md). RunPod provides the API, queueing and scaling; you provide a Docker image, and the model weights on a network volume. The settings chosen for our own endpoint, and why, are in [`ENDPOINT.md`](ENDPOINT.md).
 
 | file | what it is |
 |---|---|
