@@ -69,7 +69,7 @@ Environment variables (all optional):
 | `GPU_TYPE` | `big` | `big` (48 GB GPU, ~64 GB+ RAM), `huge` (80 GB GPU, 150 GB+ RAM) or `t4`. Sets memory defaults and limits `PRECISION`; see [GPU types](../docs/CONFIGURATION.md#gpu-types-gpu_type) |
 | `PRECISION` | `nf4` | `nf4`, `int8`, `fp8` (needs `PRUNED=1`) or `bf16`; the weights must be on the volume. `big` allows only `nf4`, and `int8` with `PRUNED=1`. System RAM must hold them: ~35 GB nf4, ~75 GB int8, ~100 GB fp8, ~145 GB bf16 |
 | `PRUNED` | `0` | `1` uses the pruned DiT (it must be on the volume) |
-| `OFFLOAD`, `DTYPE`, `ATTENTION` | from `GPU_TYPE` | `--offload`, `--dtype`, `--attention`; see [Memory options](../docs/CONFIGURATION.md#memory-and-resolution-options) |
+| `OFFLOAD`, `DTYPE`, `ATTENTION` | from `GPU_TYPE` | `--offload`, `--dtype`, `--attention`; see [Memory options](../docs/CONFIGURATION.md#memory-and-resolution-options). **Set `OFFLOAD=gpu` on a 48 GB+ GPU:** same videos, 1.2–3× faster per video on an A40 ([tests round 4](../docs/TESTS.md#round-4-timing-on-a-runpod-a40-for-pricing-2026-12-11)) |
 | `LORA_DIR` | `/runpod-volume/loras` | where LoRA names in requests are looked up |
 | `DIFFSYNTH_MODEL_BASE_PATH` | `/runpod-volume/models` | where the weights are |
 | `VOLUME` | `/runpod-volume` | the volume's mount point (the two defaults above are under it) |
@@ -95,7 +95,8 @@ This runs one job through the same code as on RunPod and prints the output (the 
 ## Costs and cold starts
 
 - **Cold start:** a new worker starts the container and loads ~35 GB from the network volume before its first job. This happens again whenever all workers have shut down. The idle timeout and "active" (always-on) workers trade cost against this delay.
-- **Per job:** once loaded, a job only pays for generation. On a T4 that is ~6–12 min; on a 48 GB+ GPU with the model resident it should be much faster, but this hasn't been measured yet.
+- **Cold start, measured on an A40 pod:** loading the models from the network volume took 287 s (`OFFLOAD=cpu`) and 183 s (`OFFLOAD=gpu`, maybe helped by the page cache), plus the container start.
+- **Per job:** once loaded, a job only pays for generation. On an A40 with `OFFLOAD=gpu`, a 2.3 s video (56 frames) takes 23 s at turbo4 small, 36 s at turbo4 medium, 83 s at turbo4 large; all sizes and qualities are in [`docs/TESTS.md`](../docs/TESTS.md#round-4-timing-on-a-runpod-a40-for-pricing-2026-12-11) round 4.
 
 ## Status
 

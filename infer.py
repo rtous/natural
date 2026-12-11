@@ -172,7 +172,8 @@ def build_parser():
     p.add_argument("--offload", choices=["disk", "cpu", "gpu"], default=None,
                    help="disk: fits 12 GB RAM (GPU_TYPE t4). cpu: faster, needs system RAM for all the weights "
                         "(GPU_TYPE big/huge): ~35 GB with nf4, more with --precision int8/fp8/bf16. "
-                        "gpu: every model stays on the GPU, no moves between stages (experimental)")
+                        "gpu: every model stays on the GPU, no moves between stages: same videos, faster; "
+                        "needs a 48 GB+ GPU (docs/TESTS.md round 4)")
     p.add_argument("--dtype", choices=["bf16", "fp16"], default="bf16",
                    help="T4 has no native bf16 (emulated); fp16 may overflow -> NaN/black output")
     p.add_argument("--attention", default=None,

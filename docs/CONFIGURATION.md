@@ -96,7 +96,7 @@ GPU_TYPE=big python run_batch.py jobs/example.yaml --precision int8 --pruned
 
 | option | default | what it does |
 |---|---|---|
-| `--offload disk\|cpu\|gpu` | t4: disk, big/huge: cpu | `disk` streams the weights from disk to the GPU at every step (fits 12 GB RAM, slow). `cpu` loads them into system RAM and moves each model to the GPU for the stage that uses it, and back afterwards: ~30–40 s per video on an A40. `gpu` (experimental) keeps every model on the GPU: needs the weights (~34 GB with nf4) plus working memory in VRAM; see [`TESTS.md`](TESTS.md) round 4 |
+| `--offload disk\|cpu\|gpu` | t4: disk, big/huge: cpu | `disk` streams the weights from disk to the GPU at every step (fits 12 GB RAM, slow). `cpu` loads them into system RAM and moves each model to the GPU for the stage that uses it, and back afterwards: ~30–40 s per video on an A40. `gpu` keeps every model on the GPU: same videos, ~25–45 s faster per video on an A40, less system RAM. Needs the weights (~34 GB with nf4) plus working memory in VRAM: ~42 GB at large on an A40, which fits a 48 GB GPU, not less; see [`TESTS.md`](TESTS.md) round 4 |
 | `--dtype bf16\|fp16` | bf16 | computation precision. The T4 emulates bf16; fp16 may overflow into NaN / black frames |
 | `--attention` | DiffSynth's choice | attention backend: `torch`, `xformers`, `sage_attention`, … |
 | `--ref-short-edge` | t4: 512, big/huge: 1024 | Ref2VA reference images are resized to this short edge. Higher helps identity; DiffSynth's 2048 runs out of memory on a T4 |

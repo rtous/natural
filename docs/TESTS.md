@@ -7,7 +7,7 @@ What the tests established so far (details and previews below):
 - **References:** any shape and size works, and two references combine well (round 1). 512-px references are as fast as 384 px and more faithful (round 2).
 - **Composition:** passed whole, a reference keeps its framing only when its shape matches the video's; padded, the framing is kept and the borders show in the video (round 2). Hence `--match-composition` (default) and `--aspect-ratio image`.
 - **FL2VA:** works at the same speed as Ref2VA; frame 0 is the image exactly. Padding a frame gives bars in every frame, hence `--aspect-ratio image` as FL2VA's default (round 3).
-- **A40 (RunPod), `GPU_TYPE=big`:** small, medium and large all run, turbo4/turbo8/full. Timings for pricing are in round 4. With the default `--offload cpu`, ~30–40 s of every job is spent outside sampling, mostly moving models between RAM and GPU; `--offload gpu` is being measured against it (round 4).
+- **A40 (RunPod), `GPU_TYPE=big`:** small, medium and large all run, turbo4/turbo8/full. Timings for pricing are in round 4. The default `--offload cpu` loses ~25–45 s per video moving models between RAM and GPU; `--offload gpu` avoids it, with identical videos: a turbo4 small 2.3 s video takes 23 s instead of 50 s (round 4).
 - **Open:** `--aspect-ratio image` shapes, FL2VA text → video, `lora1`'s effect (with vs without), the visual quality of `turbo8`/`full`/large vs `turbo4`/medium.
 
 Option names below are the ones used at the time of each round; later renames are noted where they matter.
@@ -244,16 +244,32 @@ Quality × size, at 56 frames (2.3 s):
 |---|---|---|---|
 | turbo4 (4) | 50 s (sampling 20) | 61 s (sampling 31); 68 s in the length run | 108 s (sampling 71) |
 | turbo8 (8) | 75 s (sampling 39) | 93 s (sampling 59) | 181 s (sampling 141) |
-| full (30) | *running* | *running* | *running* |
+| full (30) | 156 s (sampling 121) | 229 s (sampling 197) | 518 s (sampling 481) |
 
 ### Results: `--offload gpu`
 
-*Running; filled in when the batch finishes.*
+The same jobs (turbo only), with every model kept on the GPU. The videos are identical to `--offload cpu`'s (preview frames compared pixel by pixel: no difference), so only the time changes.
 
-### Findings (so far)
+| | `--offload cpu` | `--offload gpu` | speed-up |
+|---|---|---|---|
+| model load | 287 s | 183 s (the volume's files may have been partly in the pod's page cache: a true cold start may be slower) | |
+| turbo4 / medium, 22 frames | 65 s | 21 s (sampling 16) | 3.1× |
+| turbo4 / medium, 56 frames | 61–68 s | 36 s (sampling 28) | 1.8× |
+| turbo4 / medium, 124 frames | 96 s | 71 s (sampling 57) | 1.4× |
+| turbo4 / small, 56 frames | 50 s | 23 s (sampling 16) | 2.2× |
+| turbo4 / large, 56 frames | 108 s | 83 s (sampling 68) | 1.3× |
+| turbo8 / small, 56 frames | 75 s | 39 s (sampling 33) | 1.9× |
+| turbo8 / medium, 56 frames | 93 s | 65 s (sampling 56) | 1.4× |
+| turbo8 / large, 56 frames | 181 s | 151 s (sampling 136) | 1.2× |
 
-1. **Every size fits on the A40,** including large (768p), with `GPU_TYPE=big` defaults. No out-of-memory errors.
-2. **A fixed ~30–40 s per video outside sampling,** whatever the length or size. It's why a 0.9 s clip (65 s) costs almost the same as a 2.3 s one (68 s), and small is only ~20% cheaper than medium. Cause: with `--offload cpu`, DiffSynth's `load_models_to_device()` offloads every model not used by the current stage and empties the CUDA cache, so the text encoder, DiT and VAE move between RAM and GPU at every stage of every request (GPU memory goes up and down between 14 and 26 GB during a job, never the ~34 GB of all the weights). The earlier note that the whole model ends up resident on a 48 GB GPU was wrong ([`TECHNICAL_NOTES.md`](TECHNICAL_NOTES.md) §5). `--offload gpu` was added to keep everything on the GPU; see its results above.
-3. **Sampling scales as expected:** roughly linear with steps (turbo8 ≈ 2× turbo4 sampling) and with pixels × frames (large ≈ 2.3× medium). Because of finding 2, the *total* scales less: turbo8 costs ~1.4–1.7× turbo4.
-4. **Run-to-run variation ~10%:** the same turbo4/medium/56 job took 68 s and 61 s. The first jobs after loading may include some warm-up.
+`full` wasn't re-run: per step it costs the same as turbo, so it saves the same fixed ~30 s (expect ~125 s small, ~200 s medium, ~490 s large).
+
+GPU memory with everything resident: ~42 GB of the A40's 44.4 GB during turbo8 / large (the largest job), so all sizes fit, with little margin at large.
+
+### Findings
+
+1. **Every size fits on the A40,** including large (768p), with both `--offload cpu` and `--offload gpu`. No out-of-memory errors.
+2. **A fixed ~30–40 s per video outside sampling,** whatever the length or size. It's why a 0.9 s clip (65 s) costs almost the same as a 2.3 s one (68 s), and small is only ~20% cheaper than medium. Cause: with `--offload cpu`, DiffSynth's `load_models_to_device()` offloads every model not used by the current stage and empties the CUDA cache, so the text encoder, DiT and VAE move between RAM and GPU at every stage of every request (GPU memory goes up and down between 14 and 26 GB during a job, never the ~34 GB of all the weights). The earlier note that the whole model ends up resident on a 48 GB GPU was wrong ([`TECHNICAL_NOTES.md`](TECHNICAL_NOTES.md) §5). `--offload gpu` was added to keep everything on the GPU: same videos, ~25–45 s less per video, and the biggest gain on the cheapest jobs (turbo4 small: 50 → 23 s). **Use `OFFLOAD=gpu` on the endpoint.**
+3. **Sampling scales as expected:** roughly linear with steps (turbo8 ≈ 2× turbo4, full ≈ 6–7× turbo4) and with pixels × frames (large ≈ 2.3× medium). With `--offload cpu` the *total* scales less because of finding 2 (turbo8 ~1.4–1.7× turbo4, full ~3–5×); with `--offload gpu` it's closer to the sampling ratios (turbo8 ~1.7–1.8× turbo4).
+4. **Run-to-run variation ~10%** (`--offload cpu`): the same turbo4/medium/56 job took 68 s and 61 s. The first jobs after loading may include some warm-up.
 5. **Large references cost a little:** the 3840×5723 reference is padded at full resolution before the pipeline shrinks it to 1024 px. Real uploads (phone photos) will be this size.
