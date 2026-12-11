@@ -96,7 +96,7 @@ GPU_TYPE=big python run_batch.py jobs/example.yaml --precision int8 --pruned
 
 | option | default | what it does |
 |---|---|---|
-| `--offload disk\|cpu` | t4: disk, big/huge: cpu | `disk` streams the weights from disk to the GPU at every step (fits 12 GB RAM, slow). `cpu` loads them into system RAM and moves them to the GPU on first use, keeping them there while VRAM use is under the GPU's size minus 5 GB; on a 48 GB+ GPU the whole NF4 model ends up resident |
+| `--offload disk\|cpu\|gpu` | t4: disk, big/huge: cpu | `disk` streams the weights from disk to the GPU at every step (fits 12 GB RAM, slow). `cpu` loads them into system RAM and moves each model to the GPU for the stage that uses it, and back afterwards: ~30–40 s per video on an A40. `gpu` (experimental) keeps every model on the GPU: needs the weights (~34 GB with nf4) plus working memory in VRAM; see [`TESTS.md`](TESTS.md) round 4 |
 | `--dtype bf16\|fp16` | bf16 | computation precision. The T4 emulates bf16; fp16 may overflow into NaN / black frames |
 | `--attention` | DiffSynth's choice | attention backend: `torch`, `xformers`, `sage_attention`, … |
 | `--ref-short-edge` | t4: 512, big/huge: 1024 | Ref2VA reference images are resized to this short edge. Higher helps identity; DiffSynth's 2048 runs out of memory on a T4 |
@@ -142,4 +142,4 @@ The default is `DEFAULT_LORAS` in `infer.py` (`lora1.safetensors:1.0`).
 
 ## Performance
 
-Measured T4 timings are in [`TECHNICAL_NOTES.md`](TECHNICAL_NOTES.md) §8, and per-job times in [`TESTS.md`](TESTS.md). No bigger GPU has been measured yet.
+Measured T4 timings are in [`TECHNICAL_NOTES.md`](TECHNICAL_NOTES.md) §8, and per-job times in [`TESTS.md`](TESTS.md). Timings on a RunPod A40 (`GPU_TYPE=big`), by length, size and quality, with `--offload cpu` and `gpu`, are in [`TESTS.md`](TESTS.md) round 4.

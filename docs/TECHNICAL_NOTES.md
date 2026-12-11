@@ -82,7 +82,7 @@ LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is 
 
   Conclusion: small canvases work technically, but fidelity to the reference drops, sharply at nano. One seed only. Later (tests2, 2026-12-08), at the 544×320 canvas, 512-px references were as fast as 384 px and closer to the reference, so the small size no longer lowers the reference size: `--ref-short-edge` depends only on `GPU_TYPE`.
 - **Aspect-ratio tests, 2026-12-07** (details in [`TESTS.md`](TESTS.md)): with the current size names, small and medium are clean in all 3 shapes (landscape, portrait and square). At tiny, square (160×160) was broken with any reference, and portrait showed faint vertical seams, so the tiny size was removed.
-- **Speed on big GPUs:** with `--offload cpu`, DiffSynth moves each layer to the GPU on first use and keeps it there while VRAM use is under `vram_limit` (GPU size − 5 GB; `diffsynth/core/vram/layers.py`, `AutoWrappedModule.forward`). On a 48 GB+ GPU the whole NF4 model therefore ends up resident, so no separate "everything on the GPU" option is needed.
+- **Speed on big GPUs (corrected 2026-12-11):** with `--offload cpu`, DiffSynth moves each layer to the GPU on first use and keeps it there while VRAM use is under `vram_limit` (GPU size − 5 GB; `diffsynth/core/vram/layers.py`, `AutoWrappedModule.forward`), but only *within a stage*. Between stages, `load_models_to_device()` (`diffsynth/diffusion/base_pipeline.py`) offloads every model the next stage doesn't use and empties the CUDA cache. So the text encoder, DiT and VAE travel between RAM and GPU at every request: ~30–40 s per video on an A40, whatever the length or size ([`TESTS.md`](TESTS.md) round 4). The earlier claim here, that the whole NF4 model ends up resident on a 48 GB GPU, was wrong. `--offload gpu` sets every device in the VRAM config to `cuda`, so those moves do nothing; VRAM management stays enabled because LoRA hot-loading requires it (`load_lora(hotload=...)`).
 
 ## 6. Not losing work on Colab
 
@@ -117,7 +117,7 @@ LoRAs with alpha tensors, or with no alpha at all, get a scale of 1.0, which is 
 | no LoRA, 5 frames, 30 steps | ~76 s | ~40 min |
 
 - The step time is mostly fixed cost (streaming and dequantizing the 17 GB DiT), so fewer frames help little.
-- On an L4, A100 or G4 with a High-RAM runtime, set `GPU_TYPE=big` (or `huge` on an 80 GB GPU with 150 GB+ RAM): it sets `--offload cpu`, `--ref-short-edge 1024`, `--ref-video-short-edge 768` and `--tile-decode-batch 32` ([`CONFIGURATION.md`](CONFIGURATION.md#gpu-types-gpu_type)). Not yet tested on such a GPU.
+- On an L4, A100 or G4 with a High-RAM runtime, set `GPU_TYPE=big` (or `huge` on an 80 GB GPU with 150 GB+ RAM): it sets `--offload cpu`, `--ref-short-edge 1024`, `--ref-video-short-edge 768` and `--tile-decode-batch 32` ([`CONFIGURATION.md`](CONFIGURATION.md#gpu-types-gpu_type)). Measured on a RunPod A40 in [`TESTS.md`](TESTS.md) round 4: ~1 min per turbo4 medium video instead of ~11.
 - **T4 compromises `GPU_TYPE=big` doesn't change by itself** (each is a separate choice):
   - **NF4 weights (4-bit):** the default on every GPU type. `--precision int8|fp8|bf16` loads more precise weights on `big`/`huge`; NF4 was checked to compute correctly, but its output hasn't been compared with them.
   - **Resolution:** medium (480p) by default; `--size large` is the model's native 768p.

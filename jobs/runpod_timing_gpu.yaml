@@ -1,0 +1,23 @@
+# Same as runpod_timing.yaml, for the turbo jobs, run with every model kept on the GPU, to compare
+# with the default --offload cpu (which moves models between RAM and GPU at every stage):
+#   python run_batch.py jobs/runpod_timing_gpu.yaml --outdir /root/outputs --offload gpu
+name: runpod_timing_gpu
+
+defaults:
+  image: /workspace/inputs/ref1.jpg
+  prompt: "The person in image 1 turns towards the camera, smiles and waves, saying hello in a cheerful voice."
+  aspect_ratio: portrait
+  seed: 42
+
+jobs:
+  - name: len
+    quality: turbo4
+    size: medium
+    sweep:
+      frames: [22, 56, 124]
+
+  - name: qs
+    frames: 56
+    sweep:
+      quality: [turbo4, turbo8]
+      size: [small, medium, large]

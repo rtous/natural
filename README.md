@@ -141,7 +141,7 @@ Everything else (memory, weights precision, sampler settings) is machine configu
 
 | `--size` | landscape | portrait | square | notes |
 |---|---|---|---|---|
-| `large` (768p) | 1344×768 | 768×1344 | 768×768 | the model's native resolution; needs a big GPU (`GPU_TYPE=big`/`huge`); not tested yet |
+| `large` (768p) | 1344×768 | 768×1344 | 768×768 | the model's native resolution; needs a big GPU (`GPU_TYPE=big`/`huge`); runs on an A40 |
 | `medium` (480p) | 832×480 | 480×832 | 480×480 | default; what DiffSynth's examples use |
 | `small` (320p) | 544×320 | 320×544 | 320×320 | ~35% faster on a T4; less faithful to the reference |
 
@@ -284,8 +284,10 @@ Tested on a Colab T4 ([`docs/TESTS.md`](docs/TESTS.md)):
 - FL2VA with a first frame, and with a first and last frame (with `lora1`, before `--aspect-ratio image` existed).
 - `lora1` with turbo4 on Ref2VA: it loads and the videos are good.
 
+Tested on a RunPod A40 pod (round 4): Ref2VA timings at small, medium and large, turbo4, turbo8 and full, with `GPU_TYPE=big`, for pricing the endpoint.
+
 Not tested yet:
-- `--size large`, `GPU_TYPE=big`/`huge`, and any `--precision` other than nf4;
+- `GPU_TYPE=huge`, and any `--precision` other than nf4;
 - `--aspect-ratio image` shapes, and FL2VA text → video;
-- `turbo8` and `full` compared with `turbo4`; what `lora1` changes (same job with and without it), on either mode;
+- the visual quality of `turbo8`, `full` and large compared with `turbo4` and medium; what `lora1` changes (same job with and without it), on either mode;
 - the RunPod endpoint itself ([`runpod/DEPLOY.md`](runpod/DEPLOY.md#status)).

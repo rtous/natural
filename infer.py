@@ -169,9 +169,10 @@ def build_parser():
                         "int8 and fp8 need `pip install comfy-kitchen`. Not to be confused with --dtype, the "
                         "computation dtype")
     p.add_argument("--pruned", action="store_true", help="Use the ~20B AdaLN-pruned DiT (smaller download)")
-    p.add_argument("--offload", choices=["disk", "cpu"], default=None,
+    p.add_argument("--offload", choices=["disk", "cpu", "gpu"], default=None,
                    help="disk: fits 12 GB RAM (GPU_TYPE t4). cpu: faster, needs system RAM for all the weights "
-                        "(GPU_TYPE big/huge): ~35 GB with nf4, more with --precision int8/fp8/bf16")
+                        "(GPU_TYPE big/huge): ~35 GB with nf4, more with --precision int8/fp8/bf16. "
+                        "gpu: every model stays on the GPU, no moves between stages (experimental)")
     p.add_argument("--dtype", choices=["bf16", "fp16"], default="bf16",
                    help="T4 has no native bf16 (emulated); fp16 may overflow -> NaN/black output")
     p.add_argument("--attention", default=None,
@@ -455,6 +456,16 @@ def load_models(args):
             computation_dtype=dtype, computation_device="cuda",
         )
         vram_limit = 0
+    elif args.offload == "gpu":
+        # Every model stays on the GPU: DiffSynth's per-stage offload (load_models_to_device) then
+        # moves nothing. VRAM management stays enabled because LoRA hot-loading needs it.
+        vram_config = dict(
+            offload_dtype=dtype, offload_device="cuda",
+            onload_dtype=dtype, onload_device="cuda",
+            preparing_dtype=dtype, preparing_device="cuda",
+            computation_dtype=dtype, computation_device="cuda",
+        )
+        vram_limit = None
     else:
         # Keep weights in CPU RAM (needs system RAM for all of them: ~35 GB with nf4, more otherwise).
         vram_config = dict(

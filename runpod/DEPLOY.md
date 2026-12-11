@@ -100,4 +100,5 @@ This runs one job through the same code as on RunPod and prints the output (the 
 ## Status
 
 - **Tested (Colab T4):** `handler.py` end to end through the RunPod SDK's local test mode (URL reference image, `lora1` from `LORA_DIR`, base64 output).
-- **Not tested yet:** building the Docker image, running on RunPod, network-volume paths, bucket uploads, `GPU_TYPE=big` on a large GPU.
+- **Tested (RunPod A40 pod, 2026-12-11):** `GPU_TYPE=big` with the weights and `lora1` on the network volume (mounted at `/workspace` on a pod), through `run_batch.py`, not `handler.py`. Timings for pricing: [`docs/TESTS.md`](../docs/TESTS.md) round 4. The pod has 50 GB RAM, enough for `--offload cpu` with nf4.
+- **Not tested yet:** building the Docker image, running the serverless endpoint itself, `handler.py` on RunPod, bucket uploads.
