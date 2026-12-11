@@ -83,4 +83,14 @@ Paste [`test_input.json`](test_input.json) in the endpoint's Requests tab (turbo
 
 ## Status
 
-- **2026-12-11:** endpoint created with the settings above. First test job: pending.
+- **2026-12-11:** endpoint created with the settings above.
+  - **Image build:** first failed at `pip install` (the base image's Ubuntu Python refuses system-wide installs, PEP 668); fixed by installing into a venv (`Dockerfile`, commit `c96aab3`).
+  - **First job failed, no models:** `Loading models from: []`, then `ValueError: Cannot detect the model type. File: []`: the network volume wasn't attached to the endpoint, so `/runpod-volume/models` was empty. Attaching it fixed it. **That traceback always means the volume is missing.**
+  - **Second job failed at the upload:** `S3UploadFailedError … PutObject … AccessDenied`: the R2 token was Object Read only. Changing it to Object Read & Write fixed it (same keys, no endpoint change). The video is lost when the upload fails.
+  - **Third job (test_input.json: turbo4, medium, 22 frames): ✅ COMPLETED.** A40, `offload=gpu`. Generation 21.7 s (as on the pod: 21 s), 36.2 s of worker time per job (adds the reference image download, mp4 writing and the R2 upload), 228 s in the queue on a cold worker (model load). Video 480×832, 22 frames + audio, 1.5 MB; both presigned links work. The robot raises its right arm and waves.
+  - **Seen:** max workers was 3, and RunPod started all 3 for one queued job (each loads the models). Container disk is ~5 GB (the worker's disk check said 4.98 GB free): enough for tests, raise to 10–20 GB before launch.
+
+To do:
+- **Before launch:** max workers back to 2–3 with a queue-delay scaler of several seconds (1 while testing); container disk 10–20 GB.
+- **`handler.py`:** check at start that the volume has the models and say so clearly; if the bucket upload fails, return the video as base64 instead of losing it.
+- **Billing:** the real cost per job is worker time (36 s here, not 22 s): use it for prices, with cold starts and idle time.

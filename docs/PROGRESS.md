@@ -9,7 +9,7 @@ A **low-cost video generation service**: a user uploads a reference image and a 
 | part | where | status |
 |---|---|---|
 | Generation code (`infer.py`, `run_batch.py`) | repo root | works; tested on a Colab T4 (rounds 1–3) and a RunPod A40 (round 4) |
-| RunPod serverless endpoint | [`runpod/`](../runpod/) | **created 2026-12-11, first test job pending** ([`ENDPOINT.md`](../runpod/ENDPOINT.md)) |
+| RunPod serverless endpoint | [`runpod/`](../runpod/) | **working** since 2026-12-11: test job OK, videos uploaded to R2 ([`ENDPOINT.md`](../runpod/ENDPOINT.md)) |
 | Webapp | [`webapp/`](../webapp/) | frontend only, with a mock backend in the browser (`js/api.js`); no real backend yet |
 
 The product decision behind the defaults: the webapp's default is the **cheapest acceptable quality**, Fast (turbo4) + Small, judged acceptable from the A40 test videos.
@@ -21,15 +21,15 @@ The product decision behind the defaults: the webapp's default is the **cheapest
   - Timing tests for pricing, by length, size and quality ([`TESTS.md`](TESTS.md#round-4-timing-on-a-runpod-a40-for-pricing-2026-12-11)). Jobs files: `jobs/runpod_timing.yaml`, `jobs/runpod_timing_gpu.yaml`. Outputs on Drive: `natural_work/outputs/runpod_timing/`, `.../runpod_timing_gpu/`.
   - Found that `--offload cpu` (the `GPU_TYPE=big` default) moves the models between RAM and GPU at every stage, ~25–45 s per video. Added **`--offload gpu`**: identical videos, 1.2–3× faster (turbo4 / small / 56 frames: 50 → 23 s). Corrected [`TECHNICAL_NOTES.md`](TECHNICAL_NOTES.md) §5.
   - Webapp default quality changed from Full to **Fast** (Small was already the default size).
-  - Serverless endpoint created: 48 GB previous generation, `OFFLOAD=gpu`, output to a Cloudflare R2 bucket. Every setting and why: [`runpod/ENDPOINT.md`](../runpod/ENDPOINT.md).
+  - Serverless endpoint created and working: 48 GB previous generation (got an A40), `OFFLOAD=gpu`, output to a Cloudflare R2 bucket. Fixed on the way: the Docker build (venv), the network volume not attached, the R2 token read-only. Test job: 21.7 s generation, 36 s of worker time, ~230 s cold start. Every setting, why, and what went wrong: [`runpod/ENDPOINT.md`](../runpod/ENDPOINT.md).
 
 ## Next steps
 
-1. **First endpoint test** with [`runpod/test_input.json`](../runpod/test_input.json): check the worker log (GPU name, `offload=gpu`, `Models loaded in`, LoRAs patched, no S3 errors) and that the R2 link opens. `handler.py` has never run on RunPod, nor the R2 upload: expect fixes. Record the results in ENDPOINT.md's Status.
+1. **Endpoint hardening** (ENDPOINT.md, To do): `handler.py` should fail clearly when the volume is missing and fall back to base64 when the upload fails; before launch, container disk 10–20 GB and max workers 2–3 with a queue-delay scaler.
 2. **Cold starts:** note the real `Models loaded in` time on RunPod and whether FlashBoot restores a worker with the models loaded (no new `Models loaded in` line). Then review the idle timeout (300 s).
 3. **Exact cost at the webapp's settings:** the webapp sends **22 frames**, but most timings are at 56. Measure 22 frames × {turbo4, turbo8, full} × {small, medium, large} with `--offload gpu` (one batch, ~15 min on an A40 pod).
 4. **Webapp copy is out of date:** the quality options say Full is "about 7×" and Balanced "about 2×" the time of Fast, with matching time bars (`webapp/new.html`). Measured with `OFFLOAD=gpu`: Balanced ~1.7–1.8×, Full ~5–6× (estimated). Update once step 3 gives the 22-frame numbers.
-5. **Prices:** `webapp/js/pricing.js` ($0.99–$4.99 a video, $9.99/month) vs a GPU cost of ~$0.005–0.17 a video plus cold starts and idle time: set them with step 3's numbers and the endpoint's real billing.
+5. **Prices:** `webapp/js/pricing.js` ($0.99–$4.99 a video, $9.99/month) vs a GPU cost of ~$0.005–0.17 a video plus cold starts and idle time: set them with step 3's numbers and the endpoint's real billing. Bill on worker time, not generation time: on the endpoint a 21.7 s generation took 36 s of worker time (image download, mp4, upload).
 6. **Real backend** replacing the mock (`webapp/js/api.js`, whose header lists the endpoints the pages expect): accounts, payments, a queue calling the RunPod endpoint, prices computed server-side.
 7. **Open quality questions** ([`TESTS.md`](TESTS.md), top): `--aspect-ratio image` shapes, `lora1`'s effect (with vs without), `turbo8`/`full`/large vs `turbo4`/small side by side, FL2VA text → video.
 
