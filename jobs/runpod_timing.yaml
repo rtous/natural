@@ -1,0 +1,27 @@
+# Timing tests on a RunPod pod (GPU_TYPE=big), to estimate the cost per video for pricing.
+#   python run_batch.py jobs/runpod_timing.yaml --outdir /root/outputs
+# Put a reference image at /workspace/inputs/ref1.jpg first (upload it with Jupyter).
+# Jobs run in this order, cheapest first; each one's time goes to results.md as it finishes.
+name: runpod_timing
+
+defaults:
+  image: /workspace/inputs/ref1.jpg
+  prompt: "The person in image 1 turns towards the camera, smiles and waves, saying hello in a cheerful voice."
+  aspect_ratio: portrait
+  seed: 42
+  # lora: default (lora1.safetensors:1.0), as on the endpoint
+
+jobs:
+  # Length: turbo4, medium. 22 ≈ 0.9 s, 56 ≈ 2.3 s, 124 ≈ 5.2 s at 24 fps
+  - name: len
+    quality: turbo4
+    size: medium
+    sweep:
+      frames: [22, 56, 124]
+
+  # Quality × size at 56 frames (turbo4/medium repeats len__frames-56: a second measurement)
+  - name: qs
+    frames: 56
+    sweep:
+      quality: [turbo4, turbo8, full]
+      size: [small, medium, large]
