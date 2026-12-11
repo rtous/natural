@@ -53,8 +53,9 @@
         name: file.name,
         width: img.naturalWidth,
         height: img.naturalHeight,
-        // The mock keeps a downscaled copy; the real backend will receive the original file.
-        dataUrl: scaled(img, 1024, 0.88),
+        // What is sent: the endpoint resizes references to a 1024-px short edge (GPU_TYPE big),
+        // so more is wasted upload. Smaller images are sent at their own size.
+        dataUrl: scaled(img, 1024, 0.9, "short"),
         thumb: scaled(img, 240, 0.8),
         url,
       };
@@ -68,8 +69,10 @@
     img.src = url;
   }
 
-  function scaled(img, max, q) {
-    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  // A JPEG copy whose long edge (or short edge, with edge "short") is at most `max` px.
+  function scaled(img, max, q, edge = "long") {
+    const pick = edge === "short" ? Math.min : Math.max;
+    const k = Math.min(1, max / pick(img.naturalWidth, img.naturalHeight));
     const c = document.createElement("canvas");
     c.width = Math.round(img.naturalWidth * k);
     c.height = Math.round(img.naturalHeight * k);
@@ -176,9 +179,11 @@
     const user = API.currentUser();
     const onPlan = !!user?.plan;
     const price = Pricing.fmt(Pricing.price(input));
-    $("sum-price").innerHTML = onPlan
-      ? "Included in your plan"
-      : `<b>${price}</b> <span class="muted small">or ${Pricing.fmt(Pricing.SUBSCRIPTION.price)}/${Pricing.SUBSCRIPTION.period}</span>`;
+    $("sum-price").innerHTML = !API.PAYMENTS
+      ? "<b>Free</b> <span class=\"muted small\">during the beta</span>"
+      : onPlan
+        ? "Included in your plan"
+        : `<b>${price}</b> <span class="muted small">or ${Pricing.fmt(Pricing.SUBSCRIPTION.price)}/${Pricing.SUBSCRIPTION.period}</span>`;
     $("sum-pay-note").hidden = !!user;
     $("payload").textContent = JSON.stringify({ input: { ...input, images: [image ? `<${image.name}>` : "<image>"] } }, null, 2);
   }
@@ -199,10 +204,16 @@
       reference: { name: image.name, width: image.width, height: image.height, thumb: image.thumb },
     };
 
-    // Signed out: a free account first (where the video's progress and download will be),
-    // then the payment page, which queues the request once paid. The request waits meanwhile.
+    // Signed out: a free account first (where the video's progress and download will be). Without
+    // payments (the beta), back here afterwards with the form filled in, to press Generate.
     const user = API.currentUser();
-    if (!user?.plan) {
+    if (!user && !API.PAYMENTS) {
+      Pending.save({ request, ui: snapshot() });
+      location.href = `signup.html?next=${encodeURIComponent("new.html?edit")}`;
+      return;
+    }
+    // With payments: then the payment page, which queues the request once paid.
+    if (API.PAYMENTS && !user?.plan) {
       Pending.save({ request, ui: snapshot() });
       location.href = user ? "pay.html" : `signup.html?next=${encodeURIComponent("pay.html")}`;
       return;
@@ -241,7 +252,10 @@
   }
 
   const pending = Pending.load();
-  if (new URLSearchParams(location.search).has("edit") && pending) restore(pending.ui);
+  if (new URLSearchParams(location.search).has("edit") && pending) {
+    restore(pending.ui);
+    if (!API.PAYMENTS && API.currentUser()) UI.toast("You're signed in. Press Generate to send your video.", "ok");
+  }
 
   render();
 })();

@@ -9,8 +9,9 @@
 
   // Coming from the form with a video to pay for: say why an account is needed.
   const ctx = document.getElementById("auth-context");
-  if (ctx && /^pay\.html/.test(next) && Pending.load()) {
-    ctx.innerHTML = "Your video is saved. With an account you can follow its progress and download it. Payment comes next.";
+  if (ctx && /^(pay\.html|new\.html\?edit)/.test(next) && Pending.load()) {
+    ctx.innerHTML = "Your video is saved. With an account you can follow its progress and download it. " +
+      (API.PAYMENTS ? "Payment comes next." : "Then press Generate to send it.");
     ctx.hidden = false;
   }
 

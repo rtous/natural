@@ -73,6 +73,38 @@ These keys are the [generation options](../README.md#generation-options) of the 
 
 **Tuning keys** such as `ref_short_edge`, `cfg` or `flow_shift` are accepted too, but are meant for whoever runs the endpoint: see [`docs/CONFIGURATION.md`](../docs/CONFIGURATION.md). The machine settings (mode, GPU type, weights precision) are fixed per endpoint and can't be sent in a request. Unknown keys are refused.
 
+## Limits
+
+The endpoint refuses jobs it can't or shouldn't run, before generating, with `{"error": "ValueError: ..."}`. Each limit is an environment variable of the endpoint:
+
+| limit | default | variable |
+|---|---|---|
+| output size (`height` × `width`) | 768 × 1344 pixels, the large size | `MAX_PIXELS` |
+| output shape | 3:1 | `MAX_ASPECT` |
+| `frames`, after rounding up | 56 (~2.3 s) | `MAX_FRAMES` |
+| `steps` (`quality: "full"`) | 50 | `MAX_STEPS` |
+| each input file (`images`, `video`, `audio`), downloaded or base64 | 50 MB | `MAX_INPUT_MB` |
+
+Size and shape get 6% for rounding: shapes taken from an image round each side to 32 px, which goes up to 5.6% above the pixel count and up to 3.14:1, so whatever `size` gives is always accepted. 56 frames at full / large took 518 s, under the 900 s execution timeout ([`ENDPOINT.md`](ENDPOINT.md)); raise `MAX_FRAMES` together with the timeout.
+
+## Progress
+
+While a job runs, `/status/<job id>` returns its latest progress as `output`, with `"status": "IN_PROGRESS"`:
+
+```json
+{"id": "...", "status": "IN_PROGRESS", "output": {"stage": "sampling", "progress": 0.475, "step": 2, "steps": 4}}
+```
+
+| `stage` | `progress` | when |
+|---|---|---|
+| `loading` | 0 | the worker is loading the models (only when they weren't preloaded) |
+| `preparing` | 0 → 0.02 | downloading the inputs, encoding the prompt and references |
+| `sampling` | 0.10 → 0.85 | one equal part per step, with `step` (done) and `steps` |
+| `decoding` | 0.85 | sampling done: VAE decode, then the mp4 |
+| `uploading` | 0.95 | sending the results to the bucket |
+
+A job still in the queue or in a cold start has no `output` yet. The fractions are a rough split of the time measured on an A40 with `OFFLOAD=gpu`, not a time estimate. Updates are sent in the background and one can overtake another, so **keep the highest `progress`** seen. The same updates are printed in the worker log (`Progress: {...}`).
+
 ## Response (`output`)
 
 ```json

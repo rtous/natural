@@ -10,7 +10,8 @@ A **low-cost video generation service**: a user uploads a reference image and a 
 |---|---|---|
 | Generation code (`infer.py`, `run_batch.py`) | repo root | works; tested on a Colab T4 (rounds 1–3) and a RunPod A40 (round 4) |
 | RunPod serverless endpoint | [`runpod/`](../runpod/) | **working** since 2026-12-11: test job OK, videos uploaded to R2 ([`ENDPOINT.md`](../runpod/ENDPOINT.md)) |
-| Webapp | [`webapp/`](../webapp/) | frontend only, with a mock backend in the browser (`js/api.js`); no real backend yet |
+| Webapp | [`webapp/`](../webapp/) | frontend; a mock backend in the browser (`js/api-mock.js`) for trying it |
+| Backend | [`backend/`](../backend/) | Cloudflare Worker + D1 + the R2 bucket, Free plan; tested locally against a fake RunPod, **not deployed yet** |
 
 The product decision behind the defaults: the webapp's default is the **cheapest acceptable quality**, Fast (turbo4) + Small, judged acceptable from the A40 test videos.
 
@@ -23,6 +24,12 @@ The product decision behind the defaults: the webapp's default is the **cheapest
   - Webapp default quality changed from Full to **Fast** (Small was already the default size).
   - Serverless endpoint created and working: 48 GB previous generation (got an A40), `OFFLOAD=gpu`, output to a Cloudflare R2 bucket. Fixed on the way: the Docker build (venv), the network volume not attached, the R2 token read-only. Test job: 21.7 s generation, 36 s of worker time, ~230 s cold start. Every setting, why, and what went wrong: [`runpod/ENDPOINT.md`](../runpod/ENDPOINT.md).
 
+- **2026-12-11, per-job limits in `handler.py`:** jobs above the large size, beyond 3:1, over 56 frames or 50 steps, or with an input file over 50 MB are refused before generating (environment variables; [`runpod/README.md`](../runpod/README.md#limits)). Tested locally with stubs, not yet on the endpoint: needs an image rebuild.
+
+- **2026-12-11, progress updates:** the handler sends the stage, sampling step and a 0–1 progress while a job runs (`/status` → `output`; [`runpod/README.md`](../runpod/README.md#progress)), through a per-step hook in `infer.py`. *My requests* shows them (the mock imitates them). Tested with a fake pipeline, not yet on the endpoint: needs an image rebuild.
+
+- **2026-12-11, backend** ([`backend/`](../backend/)): a Cloudflare Worker serving the webapp and its API: accounts (PBKDF2, session cookie), image upload to R2, requests sent to the RunPod endpoint with a signed image link and a webhook, status and progress from RunPod, cancel, remove, download from R2 to the owner only, a 5-minute cron as fallback. Beta without payments: 10 videos per user per day, 30 in the queue for everyone. `npm test`: 21 end-to-end checks against a fake RunPod, plus the sign-up → generate → progress → download flow clicked through in Chrome. Not deployed: needs `wrangler login`, the D1 database, the RunPod endpoint ID and two secrets (backend/README.md, Deploying).
+
 ## Next steps
 
 1. **Endpoint hardening** (ENDPOINT.md, To do): `handler.py` should fail clearly when the volume is missing and fall back to base64 when the upload fails; before launch, container disk 10–20 GB and max workers 2–3 with a queue-delay scaler.
@@ -30,7 +37,7 @@ The product decision behind the defaults: the webapp's default is the **cheapest
 3. **Exact cost at the webapp's settings:** the webapp sends **22 frames**, but most timings are at 56. Measure 22 frames × {turbo4, turbo8, full} × {small, medium, large} with `--offload gpu` (one batch, ~15 min on an A40 pod).
 4. **Webapp copy is out of date:** the quality options say Full is "about 7×" and Balanced "about 2×" the time of Fast, with matching time bars (`webapp/new.html`). Measured with `OFFLOAD=gpu`: Balanced ~1.7–1.8×, Full ~5–6× (estimated). Update once step 3 gives the 22-frame numbers.
 5. **Prices:** `webapp/js/pricing.js` ($0.99–$4.99 a video, $9.99/month) vs a GPU cost of ~$0.005–0.17 a video plus cold starts and idle time: set them with step 3's numbers and the endpoint's real billing. Bill on worker time, not generation time: on the endpoint a 21.7 s generation took 36 s of worker time (image download, mp4, upload).
-6. **Real backend** replacing the mock (`webapp/js/api.js`, whose header lists the endpoints the pages expect): accounts, payments, a queue calling the RunPod endpoint, prices computed server-side.
+6. **Backend:** deploy it (backend/README.md, Deploying) and check PBKDF2's CPU time on the Free plan (10 ms). Later: payments (Stripe), password reset, sign-in rate limiting.
 7. **Open quality questions** ([`TESTS.md`](TESTS.md), top): `--aspect-ratio image` shapes, `lora1`'s effect (with vs without), `turbo8`/`full`/large vs `turbo4`/small side by side, FL2VA text → video.
 
 ## Resuming on a RunPod pod

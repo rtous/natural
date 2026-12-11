@@ -31,6 +31,13 @@ Environment variables (defaults in brackets):
                                                model-load options (see infer.py)
   BUCKET_ENDPOINT_URL, BUCKET_ACCESS_KEY_ID, BUCKET_SECRET_ACCESS_KEY, BUCKET_NAME
                                                if set, results are uploaded and returned as URLs
+  Per-job limits, so no request can run for ever or run out of memory (refused before generating):
+  MAX_PIXELS [1032192]                         output height x width: 768x1344, the large size
+  MAX_ASPECT [3.0]                             output long side / short side
+                                               (both + 6%: rounding to multiples of 32 can go over)
+  MAX_FRAMES [56]                              frames, after rounding up to 17k+5 (56 ~ 2.3 s)
+  MAX_STEPS [50]                               steps, with quality full
+  MAX_INPUT_MB [50]                            each downloaded or base64 input file
 """
 
 import base64
@@ -56,6 +63,16 @@ import runpod  # noqa: E402
 
 # Keys handled by the handler itself, or fixed per worker.
 RESERVED = set(ir.PIPELINE_OPTIONS) | {"output", "from_latents", "image", "video", "audio", "lora"}
+
+MAX_PIXELS = int(os.environ.get("MAX_PIXELS", 768 * 1344))
+MAX_ASPECT = float(os.environ.get("MAX_ASPECT", ir.IMAGE_ASPECT_MAX))
+MAX_FRAMES = int(os.environ.get("MAX_FRAMES", 56))
+MAX_STEPS = int(os.environ.get("MAX_STEPS", 50))
+MAX_INPUT_BYTES = int(float(os.environ.get("MAX_INPUT_MB", 50)) * 1024 * 1024)
+# Shapes taken from an image (aspect_ratio "image", or the webapp's "reference image's size") round
+# each side to 32 px, which lands up to 5.6% above the size's pixel count (large: 1792x608) and up
+# to 3.14:1 past the 3:1 clamp (224x704). Allow that, so whatever the sizes give is accepted.
+ROUNDING_TOLERANCE = 1.06
 
 PARSER = ir.build_parser()
 PIPE = None
@@ -93,15 +110,41 @@ def fetch(src, workdir, name, default_ext):
     elif src.startswith("data:"):
         ext = mimetypes.guess_extension(src[5:].split(";", 1)[0].split(",", 1)[0])
     path = os.path.join(workdir, name + (ext or default_ext))
+    too_big = ValueError(f"'{name}' is larger than {MAX_INPUT_BYTES / (1024 * 1024):g} MB (MAX_INPUT_MB)")
     if src.startswith(("http://", "https://")):
         req = urllib.request.Request(src, headers={"User-Agent": "natural-runpod-worker"})
         with urllib.request.urlopen(req, timeout=60) as r, open(path, "wb") as f:
-            shutil.copyfileobj(r, f)
+            if int(r.headers.get("Content-Length") or 0) > MAX_INPUT_BYTES:
+                raise too_big
+            # The header can be missing or wrong: count while copying, too.
+            total = 0
+            while chunk := r.read(1024 * 1024):
+                total += len(chunk)
+                if total > MAX_INPUT_BYTES:
+                    raise too_big
+                f.write(chunk)
     else:
         data = src.split(",", 1)[1] if src.startswith("data:") else src
+        if len(data) * 3 // 4 > MAX_INPUT_BYTES:
+            raise too_big
         with open(path, "wb") as f:
             f.write(base64.b64decode(data))
     return path
+
+
+def check_limits(args):
+    """Refuse jobs above the per-job limits (see the docstring), once the output size is known."""
+    h, w = args.height, args.width
+    if h <= 0 or w <= 0:
+        raise ValueError(f"height and width must be positive, got {h}x{w}")
+    if h * w > MAX_PIXELS * ROUNDING_TOLERANCE:
+        raise ValueError(f"output {w}x{h} is above the limit of {MAX_PIXELS} pixels (768x1344, the large size)")
+    if max(h, w) / min(h, w) > MAX_ASPECT * ROUNDING_TOLERANCE:
+        raise ValueError(f"output {w}x{h} is more elongated than {MAX_ASPECT:g}:1")
+    if ir.align_frame_count(args.frames) > MAX_FRAMES:
+        raise ValueError(f"frames={args.frames} is above the limit of {MAX_FRAMES}")
+    if args.steps and args.steps > MAX_STEPS:
+        raise ValueError(f"steps={args.steps} is above the limit of {MAX_STEPS}")
 
 
 def build_args(job_input, workdir):
@@ -134,6 +177,7 @@ def build_args(job_input, workdir):
     if ir.get_mode() == "ref2va" and not (args.image or args.video or args.audio):
         raise ValueError("give at least one reference: 'images', 'video' or 'audio'")
     ir.apply_defaults(args)
+    check_limits(args)
     return args
 
 
@@ -146,14 +190,53 @@ def deliver(path, job_id, name):
         return base64.b64encode(f.read()).decode(), "base64"
 
 
+# Where each stage puts the overall progress (0..1). Sampling runs from SAMPLING_START to
+# SAMPLING_END, one equal part per step. Measured with OFFLOAD=gpu (turbo4 / medium / 22 frames, A40):
+# ~14 s of worker time around the generation (inputs, mp4, upload), 16 s sampling, 5 s otherwise.
+SAMPLING_START, SAMPLING_END, UPLOAD_START = 0.10, 0.85, 0.95
+
+
+def progress_reporter(job):
+    """report(stage, progress, **extra): sends {"stage", "progress", ...} as the job's progress
+    (shown as "output" by /status while IN_PROGRESS) and prints it. Updates go out from background
+    threads, so one can overtake another: readers should keep the highest progress. Not sent when
+    run locally (no RunPod URL to send to)."""
+    send = bool(os.environ.get("RUNPOD_WEBHOOK_POST_OUTPUT")) and "id" in job
+
+    def report(stage, progress, **extra):
+        update = {"stage": stage, "progress": round(progress, 3), **extra}
+        print(f"Progress: {update}")
+        if send:
+            try:
+                runpod.serverless.progress_update(job, update)
+            except Exception as e:  # progress must never fail a job
+                print(f"Progress update failed: {type(e).__name__}: {e}")
+    return report
+
+
 def handler(job):
     t0 = time.time()
     workdir = tempfile.mkdtemp(prefix="job_")
+    report = progress_reporter(job)
+    pipe = None
     try:
+        report("loading" if PIPE is None else "preparing", 0.0)
         pipe = get_pipe()
         args = build_args(job.get("input") or {}, workdir)
+        report("preparing", 0.02)
+        steps = args.steps
+
+        def on_step(i):
+            done = min(i + 1, steps)
+            frac = SAMPLING_START + (SAMPLING_END - SAMPLING_START) * done / steps
+            # After the last step the pipeline decodes the video and audio, then the mp4 is written.
+            report("sampling" if done < steps else "decoding", frac, step=done, steps=steps)
+
+        pipe._on_step = on_step
+        report("sampling", SAMPLING_START, step=0, steps=steps)
         meta = ir.generate(pipe, args)
         base = os.path.splitext(args.output)[0]
+        report("uploading", UPLOAD_START)
         video, encoding = deliver(args.output, job.get("id", "local"), "video.mp4")
         preview = deliver(base + ".png", job.get("id", "local"), "preview.png")[0] if os.path.exists(base + ".png") else None
         meta = {k: v for k, v in meta.items() if k not in ("image", "video", "audio", "output")}
@@ -163,6 +246,8 @@ def handler(job):
         traceback.print_exc()
         return {"error": f"{type(e).__name__}: {e}"}
     finally:
+        if pipe is not None:
+            pipe._on_step = None  # the pipeline outlives the job
         shutil.rmtree(workdir, ignore_errors=True)
 
 

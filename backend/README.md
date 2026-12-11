@@ -1,0 +1,79 @@
+# backend
+
+The webapp's backend: one **Cloudflare Worker** serving the pages ([`../webapp`](../webapp)) and their API (`/api/*`), with a **D1** database and the **R2** bucket the RunPod endpoint already uploads videos to. It runs on the Workers **Free** plan.
+
+| what | where |
+|---|---|
+| accounts (email + password), sessions | `src/auth.js` · D1 `users`, `sessions` |
+| reference images | uploaded by the browser to R2 (`uploads/`), given to RunPod as a signed link valid 24 h |
+| video requests | `src/requests.js` · D1 `requests` |
+| RunPod: jobs, status, progress, cancel | `src/runpod.js` |
+| videos | written to R2 by the endpoint (`<job id>/video.mp4`), streamed to their owner only |
+| routes | `src/index.js` · schema: `migrations/` · settings: `wrangler.jsonc` |
+
+## How a video goes through it
+
+1. The form uploads the image (`PUT /api/uploads`, scaled in the browser to a 1024-px short edge, what the endpoint uses), then creates the request (`POST /api/requests`). The Worker checks the settings and limits, then sends the job to RunPod's `/run` with the image's signed link and a signed **webhook**.
+2. While *My requests* is open it polls `GET /api/requests` (every 3 s while something is active); each poll reads the active jobs' status from RunPod (at most every 3 s per request), including the **progress** the handler reports ([`runpod/README.md`](../runpod/README.md#progress)).
+3. When the job ends RunPod calls the webhook, so the request finishes even with no page open. A **cron every 5 minutes** reads the status of jobs whose webhook never came, and cleans up (unused uploads after a day, expired sessions, deleted requests after two days).
+4. The video is downloaded through `GET /api/requests/:id/video`, which checks the owner. The endpoint's own 7-day presigned links aren't used, so videos last until the user removes them.
+
+## Limits
+
+- **`DAILY_LIMIT`** (10) videos per user per 24 h. Failed ones don't count; removed ones do.
+- **`MAX_QUEUE`** (30) queued + running videos for everyone together; above it new requests get "We're very busy".
+- Output size, shape and frames are checked as the endpoint does ([`runpod/README.md`](../runpod/README.md#limits)); frames are fixed at 22. Images up to 20 MB (JPG, PNG, WebP).
+- **Payments are off** (the beta): `/api/checkout` and `/api/billing/subscribe` answer 501, and the webapp (`API.PAYMENTS = false`) shows "Free during the beta" and skips the payment page.
+
+Change `DAILY_LIMIT` / `MAX_QUEUE` in `wrangler.jsonc` and deploy.
+
+## Free plan
+
+The Free plan allows 100,000 requests a day and **10 ms of CPU per request**. Everything here is light except **password hashing** (PBKDF2, 100,000 iterations: the most the runtime allows) on sign-up and sign-in. Check its CPU time after deploying (Workers → natural → Observability, `cpuTime` of `POST /api/auth/signin`). If it's over 10 ms and sign-ins fail with error 1102, either take the Paid plan ($5/month) or lower `PBKDF2_ITERATIONS` in `src/auth.js` (each user's count is stored, so old passwords keep working).
+
+Requests per day: an open *My requests* page with an active video makes ~1,200 an hour, an idle one ~120.
+
+## Testing locally
+
+```bash
+cd backend
+npm install
+npm test          # a fresh local database, a fake RunPod (test/fake-runpod.mjs), wrangler dev, test/e2e.mjs
+```
+
+The fake RunPod downloads the image from the signed link like the worker, reports progress, and finishes with a small base64 "video". Its prompts: `fail` (FAILED), `slow` (stays running), `hook` (only the webhook finishes it), `hookq` (stays queued until the webhook).
+
+To click through the pages locally, against the fake:
+
+```bash
+cp .dev.vars.example .dev.vars
+npx wrangler d1 migrations apply natural --local
+node test/fake-runpod.mjs 8790 &
+npx wrangler dev --var RUNPOD_API_BASE:http://127.0.0.1:8790/v2 --var RUNPOD_ENDPOINT_ID:test
+# http://localhost:8787
+```
+
+**Node:** Wrangler is pinned at 4.86, which runs on Node 20 (the current Wrangler needs Node 22.19+). Its newest compatibility date is 2026-05-03, so `wrangler.jsonc` uses 2026-05-01. With Node 22, update both.
+
+## Deploying
+
+Once per account. **No keys go in this repo** (it is public) or in a chat: secrets are typed into `wrangler secret put`, in your own terminal.
+
+1. **Log in:** `npx wrangler login` (opens the browser).
+2. **Database:** `npx wrangler d1 create natural`, put the `database_id` it prints into `wrangler.jsonc`, then create the tables: `npx wrangler d1 migrations apply natural --remote`.
+3. **RunPod endpoint ID** (not secret): into `RUNPOD_ENDPOINT_ID` in `wrangler.jsonc`.
+4. **Deploy:** `npx wrangler deploy`. It prints the address, `https://natural.<your-subdomain>.workers.dev`.
+5. **Secrets** (in your own terminal, from `backend/`):
+   - `npx wrangler secret put RUNPOD_API_KEY`: a RunPod API key. Best a **restricted** key, with access only to this endpoint (RunPod → Settings → API Keys).
+   - `openssl rand -base64 32 | npx wrangler secret put APP_SECRET`: signs the image links and the webhook. Changing it breaks the links of requests in progress, nothing else.
+6. **Try it:** open the address, sign up, send a Fast / Small video, and watch *My requests*. In RunPod's endpoint → Requests, the job should show the `webhook`; in the worker log, `Progress:` lines (needs the endpoint's image rebuilt with the progress updates).
+
+The R2 bucket binding (`natural`) needs no key: the Worker reaches the bucket directly. The R2 API token in the RunPod endpoint stays as it is.
+
+Later deploys: `npx wrangler deploy` (the pages too: they're part of the Worker). New tables or columns: a new file in `migrations/`, then `npx wrangler d1 migrations apply natural --remote`.
+
+## Not done yet
+
+- **Payments** (Stripe Checkout + its webhook), with the prices computed here from the table in `webapp/js/pricing.js`.
+- **Password reset** (needs an email service).
+- **Sign-in rate limiting** beyond the cost of PBKDF2.

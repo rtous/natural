@@ -1,0 +1,33 @@
+// The NaturalAI backend: one Worker serving the webapp (../webapp) and its API (/api/*).
+// Secrets (never here; the repo is public): RUNPOD_API_KEY, APP_SECRET. See README.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "natural",
+  "main": "src/index.js",
+  "compatibility_date": "2026-05-01",
+  "observability": { "enabled": true },
+  "workers_dev": true,      // https://natural.ruben-tous-2.workers.dev
+  "preview_urls": false,
+
+  // The pages are static files; only /api/* runs the Worker.
+  "assets": { "directory": "../webapp", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+
+  "d1_databases": [
+    // database_id: printed by `npx wrangler d1 create natural` (README.md, Deploying)
+    { "binding": "DB", "database_name": "natural", "database_id": "671b43c3-ea02-4980-92e0-0b4ae268a19c",
+      "migrations_dir": "migrations" }
+  ],
+  // The bucket the RunPod endpoint uploads its videos to (runpod/ENDPOINT.md): reference images
+  // go in it too (uploads/), and videos are served from it.
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "natural" }],
+
+  // Fallback for job updates (RunPod's webhook is the main way): every 5 minutes.
+  "triggers": { "crons": ["*/5 * * * *"] },
+
+  "vars": {
+    "RUNPOD_ENDPOINT_ID": "0di12rar1vbhkb",                   // the Ref2VA endpoint's ID (not secret)
+    "RUNPOD_API_BASE": "https://api.runpod.ai/v2",
+    "DAILY_LIMIT": "10",                          // videos per user per 24 h (failed ones don't count)
+    "MAX_QUEUE": "30"                             // queued + running videos, all users together
+  }
+}

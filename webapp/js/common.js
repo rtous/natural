@@ -41,7 +41,14 @@ const UI = {
   async refreshNavBadge() {
     const el = document.getElementById("nav-active");
     if (!el) return;
-    const n = (await API.listRequests()).filter((r) => ["queued", "running"].includes(r.status)).length;
+    if (document.hidden) return;
+    const n = (await API.listRequests({ active: true })).filter((r) => ["queued", "running"].includes(r.status)).length;
+    UI.setNavBadge(n);
+  },
+
+  setNavBadge(n) {
+    const el = document.getElementById("nav-active");
+    if (!el) return;
     el.textContent = n;
     el.hidden = n === 0;
   },
@@ -50,7 +57,11 @@ const UI = {
 // Pages and sign-in:
 //   data-auth="required": signed-out users go to sign-in and come back afterwards.
 //   data-auth="optional": anyone; the top bar offers sign-in/sign-up when signed out.
-UI.here = () => (location.pathname.split("/").pop() || "index.html") + location.search;
+// The page's file name (with ".html": Cloudflare serves /new.html as /new) and query.
+UI.here = () => {
+  const name = location.pathname.split("/").pop() || "index.html";
+  return (name.includes(".") ? name : name + ".html") + location.search;
+};
 (() => {
   const mode = document.body.dataset.auth;
   if (!mode) return;
@@ -74,8 +85,11 @@ UI.here = () => (location.pathname.split("/").pop() || "index.html") + location.
     await API.signOut();
     location.href = "index.html";
   });
-  UI.refreshNavBadge();
-  setInterval(UI.refreshNavBadge, 5000);
+  // "My requests" updates the badge itself as it refreshes.
+  if (!document.getElementById("list")) {
+    UI.refreshNavBadge();
+    setInterval(UI.refreshNavBadge, 15000);
+  }
 })();
 
 // A request waiting for payment, between the form and the payment page (this tab only).

@@ -600,7 +600,9 @@ def build_keyframes(args):
 
 def _install_latent_saver(pipe):
     """Wrap pipe.step so the denoised video+audio latents are written to `pipe._latents_path`
-    after every step. A crash in VAE decode (or a Colab disconnect) then doesn't lose the sampling."""
+    after every step. A crash in VAE decode (or a Colab disconnect) then doesn't lose the sampling.
+    Also calls `pipe._on_step(progress_id)` (0-based) when a step is done, if set: the RunPod handler
+    reports progress with it. Each step runs the video scheduler, then the audio one."""
     orig_step = pipe.step
     state = {}
 
@@ -609,8 +611,15 @@ def _install_latent_saver(pipe):
         key = "audio_latents" if scheduler is pipe.scheduler_audio else "video_latents"
         state[key] = out.detach().cpu()
         state["step"] = progress_id
-        if key == "audio_latents" and getattr(pipe, "_latents_path", None):
-            torch.save(state, pipe._latents_path)
+        if key == "audio_latents":
+            if getattr(pipe, "_latents_path", None):
+                torch.save(state, pipe._latents_path)
+            on_step = getattr(pipe, "_on_step", None)
+            if on_step:
+                try:
+                    on_step(progress_id)
+                except Exception as e:  # progress must never fail a generation
+                    print(f"Progress callback failed: {type(e).__name__}: {e}")
         return out
 
     pipe.step = step

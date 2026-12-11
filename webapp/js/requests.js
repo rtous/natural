@@ -20,12 +20,25 @@
     UI.toast("Request added to the queue.", "ok");
     history.replaceState(null, "", "requests.html");
   }
+  // What the worker is doing, from the endpoint's progress updates (runpod/README.md#progress).
+  function stageLabel(r) {
+    switch (r.stage) {
+      case "loading": return "Starting a GPU (a few minutes)";
+      case "preparing": return "Preparing";
+      case "sampling": return r.steps ? `Step ${r.step} of ${r.steps}` : null; // the status already says "Generating"
+      case "decoding": return "Finishing the video";
+      case "uploading": return "Saving";
+      default: return null;
+    }
+  }
+
   function detail(r) {
     switch (r.status) {
       case "queued":
         return r.queue_position === 1 ? "Next in the queue" : `Position ${r.queue_position} in the queue`;
       case "running":
-        return `${Math.round(r.progress * 100)}% · started ${UI.ago(r.started_at)}`;
+        return [stageLabel(r), `${Math.round(r.progress * 100)}%`, `started ${UI.ago(r.started_at)}`]
+          .filter(Boolean).join(" · ");
       case "completed":
         return `Finished ${UI.ago(r.finished_at)} · took ${UI.duration(r.finished_at - r.started_at)}`;
       case "failed":
@@ -113,6 +126,7 @@
   async function refresh() {
     items = await API.listRequests();
     render();
+    UI.setNavBadge(items.filter((r) => ["queued", "running"].includes(r.status)).length);
   }
 
   function confirmCancel(r) {
@@ -169,11 +183,25 @@
     render();
   });
 
-  $("reset").addEventListener("click", () => {
-    API.resetDemo();
-    refresh().then(UI.refreshNavBadge);
-  });
+  if (API.resetDemo) {
+    $("reset").addEventListener("click", () => {
+      API.resetDemo();
+      refresh().then(UI.refreshNavBadge);
+    });
+  } else {
+    document.querySelector(".demo-note").hidden = true;
+  }
 
-  refresh();
-  setInterval(refresh, 2000);
+  // Every 3 s while something is queued or running, else every 30 s; not while the tab is hidden.
+  let last = 0;
+  setInterval(() => {
+    const active = items.some((r) => ["queued", "running"].includes(r.status));
+    if (document.hidden || Date.now() - last < (active ? 3000 : 30000)) return;
+    last = Date.now();
+    refresh().catch(() => {});
+  }, 1000);
+  refresh().then(() => (last = Date.now()));
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refresh().then(() => (last = Date.now())).catch(() => {});
+  });
 })();

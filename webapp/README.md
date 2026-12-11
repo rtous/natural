@@ -1,6 +1,8 @@
 # webapp
 
-A web interface for requesting videos from the Ref2VA endpoint. **Frontend only for now:** the backend is a mock that runs in the browser, so the pages can be tried as they are.
+A web interface for requesting videos from the Ref2VA endpoint. Its backend is in [`../backend`](../backend) (a Cloudflare Worker that also serves these pages). A mock of it, running in the browser, lets the pages be tried without a server.
+
+**Beta: no payments.** With the real backend (`API.PAYMENTS = false`) the form shows "Free during the beta", a signed-out user signs up and comes back to the form to press Generate, and the payment page isn't used; each user has a daily limit of videos. The mock still simulates payments and the monthly plan.
 
 | page | what it does |
 |---|---|
@@ -12,7 +14,7 @@ A web interface for requesting videos from the Ref2VA endpoint. **Frontend only 
 
 ## Prices
 
-In `js/pricing.js`: one video costs $0.99 to $4.99 depending on quality and size, roughly following its GPU time; the monthly plan is $9.99/month.
+Not charged yet (beta). In `js/pricing.js`: one video costs $0.99 to $4.99 depending on quality and size, roughly following its GPU time; the monthly plan is $9.99/month.
 
 | | Small | Medium | Large |
 |---|---|---|---|
@@ -24,13 +26,16 @@ In `js/pricing.js`: one video costs $0.99 to $4.99 depending on quality and size
 
 ## Trying it
 
-Open `index.html` in a browser. The form can be filled in without an account; submitting asks to sign up or sign in. In the mock, any email and password sign in, payments are simulated, and the monthly plan starts at a click. There's no build step and no server needed. To serve it anyway: `python3 -m http.server -d webapp 8000`.
+**With the backend:** see [`backend/README.md`](../backend/README.md) (`npm test`, or `wrangler dev` with a fake RunPod).
+
+**With the mock:** open `index.html` in a browser (as a file), or add `?mock` to the address when the pages are served (it stays on for that tab). The form can be filled in without an account; submitting asks to sign up or sign in. In the mock, any email and password sign in, payments are simulated, and the monthly plan starts at a click. There's no build step and no server needed. To serve it anyway: `python3 -m http.server -d webapp 8000`, then `http://localhost:8000/index.html?mock`.
 
 The mock keeps accounts and each user's requests in the browser's `localStorage` and moves them through the queue on a timer, one at a time (seconds instead of minutes). It starts with some example requests. Put "fail" in a prompt to see a failure. "Reset demo data" at the bottom of *My requests* starts over. Downloads don't work in the mock, since it has no videos.
 
 ## Files
 
-- `js/api.js`: **the backend interface.** It is the only file the real backend replaces. The comment at the top lists the endpoints and the request object the pages expect.
+- `js/api.js`: **the backend interface**, calling `/api/*`. `js/api-mock.js`: the mock, used as files or with `?mock`; the comment at its top lists the endpoints and the request object the pages expect. The signed-in user is cached in `localStorage` (the session itself is an HttpOnly cookie) and checked with the server on each page load.
+- `.assetsignore`: files not served (this README).
 - `js/shapes.js`: output dimensions, mirroring `SIZES` and `dims_from_image` in `infer.py`, so the form shows the exact video size.
 - `js/pricing.js`: prices.
 - `js/new.js`, `js/pay.js`, `js/requests.js`, `js/auth.js`: the pages. `js/common.js`: shared helpers. `css/style.css`: styles, light and dark.
@@ -44,6 +49,8 @@ The form builds the endpoint's `input` (see [`runpod/README.md`](../runpod/READM
  "aspect_ratio": "image", "match_composition": true}
 ```
 
+- The image is sent as a JPEG scaled to a 1024-px short edge (the size the endpoint resizes references to), uploaded on its own before the request; the backend gives RunPod a link to it. `frames` is 22, set by the backend.
 - "Match the reference image" → `aspect_ratio: "image"`. Otherwise `landscape`/`portrait`/`square`, and the composition choice → `match_composition`. When the image already has the chosen shape, the composition question is hidden and `true` is sent.
-- "Reference image's size" sends `height` and `width` instead of `size`: the image's own resolution in multiples of 32. Images above 768p get what `large` gives for their shape. The option needs "Match the reference image", and the form warns when the result is above Medium (slow, needs memory) or below Small (poor quality). The endpoint itself doesn't limit `height`/`width` yet, so the form's limit is the only one.
+- "Reference image's size" sends `height` and `width` instead of `size`: the image's own resolution in multiples of 32. Images above 768p get what `large` gives for their shape. The option needs "Match the reference image", and the form warns when the result is above Medium (slow, needs memory) or below Small (poor quality). The endpoint refuses anything above the large size's pixel count or beyond 3:1 too (with 6% for rounding), so the form's limit is not the only one ([`runpod/README.md`](../runpod/README.md#limits)).
+- **Progress:** *My requests* shows the endpoint's progress updates ([`runpod/README.md`](../runpod/README.md#progress)): the stage, the sampling step and a percentage. The mock imitates them.
 - Not exposed yet: `frames` (fixed at 22), `seed`, `lora`, `pad_fill`.

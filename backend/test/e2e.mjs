@@ -1,0 +1,241 @@
+// End-to-end test against a local `wrangler dev` wired to test/fake-runpod.mjs (README.md, Testing).
+// node test/e2e.mjs [worker URL] [fake RunPod URL]
+import assert from "node:assert/strict";
+
+const BASE = process.argv[2] || "http://localhost:8787";
+const FAKE = process.argv[3] || "http://127.0.0.1:8790";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let passed = 0;
+
+/** A browser stand-in: keeps the session cookie. */
+function client() {
+  let cookie = "";
+  return async (method, path, body, headers = {}) => {
+    const h = { ...headers, ...(cookie ? { cookie } : {}) };
+    let b = body;
+    if (body !== undefined && !(body instanceof Uint8Array)) { b = JSON.stringify(body); h["content-type"] ??= "application/json"; }
+    const res = await fetch(BASE + path, { method, headers: h, body: b, redirect: "manual" });
+    const set = res.headers.get("set-cookie");
+    if (set) cookie = set.split(";")[0].endsWith("=") ? "" : set.split(";")[0];
+    const text = await res.text();
+    let data; try { data = JSON.parse(text); } catch { data = text; }
+    return { status: res.status, data, headers: res.headers };
+  };
+}
+
+async function check(name, fn) {
+  try { await fn(); passed++; console.log(`ok   ${name}`); }
+  catch (e) { console.log(`FAIL ${name}\n     ${e.message}`); process.exitCode = 1; }
+}
+
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...Array(500).fill(7), 0xff, 0xd9]);
+const THUMB = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+const form = (over = {}) => ({
+  input: { prompt: "The cat in image 1 yawns.", quality: "turbo4", size: "small", aspect_ratio: "portrait",
+           match_composition: true, ...over },
+  reference: { name: "cat.jpg", width: 900, height: 1200, thumb: THUMB },
+});
+
+async function newRequest(api, over) {
+  const up = await api("PUT", "/api/uploads", JPEG, { "content-type": "image/jpeg" });
+  assert.equal(up.status, 200, JSON.stringify(up.data));
+  return api("POST", "/api/requests", { upload_id: up.data.id, ...form(over) });
+}
+
+async function until(api, id, pred, ms = 15000) {
+  const t = Date.now();
+  const seen = [];
+  while (Date.now() - t < ms) {
+    const r = (await api("GET", "/api/requests")).data.find((x) => x.id === id);
+    seen.push(r);
+    if (pred(r)) return { r, seen };
+    await sleep(700);
+  }
+  throw new Error(`timed out; last: ${JSON.stringify(seen.at(-1))}`);
+}
+
+const a = client(), b = client();
+const email = `t${Date.now()}@example.com`;
+
+await check("pages are served, README is not", async () => {
+  const home = await fetch(BASE + "/");
+  assert.equal(home.status, 200);
+  assert.match(await home.text(), /<html/i);
+  assert.equal((await fetch(BASE + "/js/api.js")).status, 200);
+  assert.equal((await fetch(BASE + "/README.md")).status, 404);
+});
+
+await check("unknown API path: 404 JSON", async () => {
+  const r = await a("GET", "/api/nope");
+  assert.equal(r.status, 404);
+  assert.equal(r.data.error, "Not found.");
+});
+
+await check("signed out: 401", async () => {
+  assert.equal((await a("GET", "/api/auth/me")).status, 401);
+  assert.equal((await a("GET", "/api/requests")).status, 401);
+});
+
+await check("sign-up validation", async () => {
+  assert.equal((await a("POST", "/api/auth/signup", { name: "T", email: "bad", password: "12345678" })).status, 400);
+  assert.equal((await a("POST", "/api/auth/signup", { name: "T", email, password: "short" })).status, 400);
+  assert.equal((await a("POST", "/api/auth/signup", { name: "T", email, password: "12345678" }, { "content-type": "text/plain" })).status, 415);
+});
+
+await check("sign up, me, duplicate", async () => {
+  const r = await a("POST", "/api/auth/signup", { name: "Test User", email: email.toUpperCase(), password: "correct horse" });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data, { name: "Test User", email, plan: null });
+  assert.match(r.headers.get("set-cookie"), /HttpOnly; Secure; SameSite=Lax/);
+  assert.deepEqual((await a("GET", "/api/auth/me")).data, r.data);
+  assert.equal((await b("POST", "/api/auth/signup", { name: "X", email, password: "whatever1" })).status, 409);
+});
+
+await check("sign in: wrong password, unknown email, right password", async () => {
+  const wrong = await b("POST", "/api/auth/signin", { email, password: "wrong password" });
+  assert.equal(wrong.status, 401);
+  const unknown = await b("POST", "/api/auth/signin", { email: "nobody@example.com", password: "wrong password" });
+  assert.equal(unknown.data.error, wrong.data.error);
+  assert.equal((await b("POST", "/api/auth/signin", { email, password: "correct horse" })).status, 200);
+  assert.equal((await b("POST", "/api/auth/signout")).status, 200);
+  assert.equal((await b("GET", "/api/auth/me")).status, 401);
+  // b becomes a second user
+  assert.equal((await b("POST", "/api/auth/signup", { name: "Other", email: "o" + email, password: "12345678" })).status, 200);
+});
+
+await check("uploads: type and size checks", async () => {
+  assert.equal((await a("PUT", "/api/uploads", JPEG, { "content-type": "image/gif" })).status, 415);
+  assert.equal((await a("PUT", "/api/uploads", new Uint8Array(21 * 1024 * 1024), { "content-type": "image/jpeg" })).status, 413);
+});
+
+await check("request validation", async () => {
+  const up = (await a("PUT", "/api/uploads", JPEG, { "content-type": "image/jpeg" })).data.id;
+  const bad = async (over, ref) => {
+    const f = form(over);
+    const r = await a("POST", "/api/requests", { upload_id: up, ...f, ...(ref ? { reference: ref } : {}) });
+    assert.equal(r.status, 400, `${JSON.stringify(over)} -> ${r.status} ${JSON.stringify(r.data)}`);
+  };
+  await bad({ quality: "ultra" });
+  await bad({ prompt: "  " });
+  await bad({ size: "huge" });
+  await bad({ size: undefined, aspect_ratio: "image", height: 2048, width: 2048 });
+  await bad({ size: undefined, aspect_ratio: "image", height: 100, width: 320 });
+  await bad({ size: undefined, aspect_ratio: "portrait", height: 544, width: 320 });
+  await bad({}, { name: "x", width: 1, height: 1, thumb: "javascript:alert(1)" });
+  // b can't use a's upload
+  const r = await b("POST", "/api/requests", { upload_id: up, ...form() });
+  assert.equal(r.status, 400);
+});
+
+let doneId;
+await check("a video: queued -> running with progress -> completed, image sent to RunPod", async () => {
+  const r = await newRequest(a, { size: undefined, aspect_ratio: "image", height: 544, width: 416 });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.status, "queued");
+  assert.equal(r.data.queue_position, 1);
+  assert.equal(r.data.reference.thumb, THUMB);
+  doneId = r.data.id;
+  const { r: done, seen } = await until(a, doneId, (x) => x.status === "completed");
+  const running = seen.filter((x) => x.status === "running");
+  assert.ok(running.length, "never seen running");
+  assert.ok(running.some((x) => x.stage === "sampling" && x.steps === 4 && x.progress > 0), JSON.stringify(running));
+  assert.deepEqual(done.output, { width: 320, height: 544, frames: 22, seconds: 0.9 });
+  assert.ok(done.started_at && done.finished_at);
+  const job = (await (await fetch(FAKE + "/_jobs")).json()).find((j) => j.input.prompt === "The cat in image 1 yawns." && j.input.height === 544);
+  assert.deepEqual(job.image, { status: 200, bytes: JPEG.length, type: "image/jpeg" });
+  assert.equal(job.input.frames, 22);
+  assert.equal(job.input.width, 416);
+  assert.ok(!("size" in job.input));
+});
+
+await check("download: owner only", async () => {
+  const v = await a("GET", `/api/requests/${doneId}/video`);
+  assert.equal(v.status, 200);
+  assert.match(v.data, /^fake mp4 for job-/);
+  assert.equal(v.headers.get("content-type"), "video/mp4");
+  assert.match(v.headers.get("content-disposition"), /attachment; filename="natural_r_/);
+  assert.equal((await b("GET", `/api/requests/${doneId}/video`)).status, 404);
+  assert.ok(!(await b("GET", "/api/requests")).data.some((x) => x.id === doneId));
+});
+
+await check("an upload can't be used twice", async () => {
+  const up = (await a("PUT", "/api/uploads", JPEG, { "content-type": "image/jpeg" })).data.id;
+  assert.equal((await a("POST", "/api/requests", { upload_id: up, ...form({ prompt: "slow once" }) })).status, 200);
+  const again = await a("POST", "/api/requests", { upload_id: up, ...form({ prompt: "slow twice" }) });
+  assert.equal(again.status, 400);
+});
+
+await check("failure: the endpoint's error is shown", async () => {
+  const r = await newRequest(a, { prompt: "please fail" });
+  const { r: f } = await until(a, r.data.id, (x) => x.status === "failed");
+  assert.match(f.error, /more elongated than 3:1/);
+});
+
+await check("webhook: bad signature refused; a good one completes the job", async () => {
+  const bad = await fetch(`${BASE}/api/runpod/webhook/${doneId}?sig=nope`, { method: "POST", body: "{}" });
+  assert.equal(bad.status, 403);
+  const r = await newRequest(a, { prompt: "hook me" });
+  const { r: done } = await until(a, r.data.id, (x) => x.status === "completed");
+  assert.equal(done.progress, 1);
+  assert.ok(done.started_at <= done.finished_at);
+  const job = (await (await fetch(FAKE + "/_jobs")).json()).find((j) => j.input.prompt === "hook me");
+  assert.equal(job.webhookStatus, 200);
+});
+
+await check("never seen running: the start time comes from RunPod's executionTime", async () => {
+  const r = await newRequest(a, { prompt: "hookq me" });
+  const { r: done, seen } = await until(a, r.data.id, (x) => x.status === "completed");
+  assert.ok(seen.every((x) => x.status !== "running"));
+  assert.ok(Math.abs(done.finished_at - done.started_at - 3000) < 100, `${done.finished_at - done.started_at} ms`);
+});
+
+await check("cancel: running job cancelled on RunPod too; then can't cancel again", async () => {
+  const r = await newRequest(a, { prompt: "slow cancel me" });
+  await until(a, r.data.id, (x) => x.status === "running");
+  const c = await a("POST", `/api/requests/${r.data.id}/cancel`);
+  assert.equal(c.status, 200);
+  assert.equal(c.data.status, "cancelled");
+  assert.equal((await a("POST", `/api/requests/${r.data.id}/cancel`)).status, 409);
+  const job = (await (await fetch(FAKE + "/_jobs")).json()).find((j) => j.input.prompt === "slow cancel me");
+  assert.equal(job.cancelled, true);
+  assert.equal((await b("POST", `/api/requests/${r.data.id}/cancel`)).status, 404);
+});
+
+await check("active filter", async () => {
+  const all = (await a("GET", "/api/requests")).data;
+  const active = (await a("GET", "/api/requests?active=1")).data;
+  assert.ok(active.length >= 1 && active.length < all.length);
+  assert.ok(active.every((x) => ["queued", "running"].includes(x.status)));
+});
+
+await check("delete: gone from the list, video gone", async () => {
+  assert.equal((await b("DELETE", `/api/requests/${doneId}`)).status, 404);
+  assert.equal((await a("DELETE", `/api/requests/${doneId}`)).status, 200);
+  assert.ok(!(await a("GET", "/api/requests")).data.some((x) => x.id === doneId));
+  assert.equal((await a("GET", `/api/requests/${doneId}/video`)).status, 404);
+});
+
+await check("daily limit (DAILY_LIMIT=6 in the test setup; failed ones don't count)", async () => {
+  // a has: completed (deleted: still counts), slow once, failed, hook, hookq, cancelled = 5 counted. One more fits.
+  assert.equal((await newRequest(a, { prompt: "slow 6" })).status, 200);
+  const r = await newRequest(a, { prompt: "slow 7" });
+  assert.equal(r.status, 429);
+  assert.match(r.data.error, /limit of 6 videos a day/);
+});
+
+await check("signed file links: no or bad signature refused", async () => {
+  assert.equal((await fetch(`${BASE}/api/files/uploads/up_x.jpg`)).status, 403);
+  assert.equal((await fetch(`${BASE}/api/files/uploads/up_x.jpg?exp=9999999999&sig=abc`)).status, 403);
+});
+
+await check("cron runs", async () => {
+  const r = await fetch(`${BASE}/__scheduled?cron=*/5+*+*+*+*`); // wrangler dev --test-scheduled
+  assert.equal(r.status, 200, await r.text());
+});
+
+await check("sign out", async () => {
+  assert.equal((await a("POST", "/api/auth/signout")).status, 200);
+  assert.equal((await a("GET", "/api/requests")).status, 401);
+});
+
+console.log(`\n${passed} passed${process.exitCode ? ", some FAILED" : ""}`);

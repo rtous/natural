@@ -1,0 +1,13 @@
+{
+  "name": "natural-backend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "sh test/run.sh"
+  },
+  "devDependencies": {
+    "wrangler": "4.86.0"
+  }
+}

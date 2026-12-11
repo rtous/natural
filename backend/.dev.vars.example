@@ -1,0 +1,3 @@
+# Copy to .dev.vars for `npm run dev` (local only; never committed).
+RUNPOD_API_KEY=test
+APP_SECRET=a-long-random-string-for-local-dev

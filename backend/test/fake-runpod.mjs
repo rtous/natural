@@ -1,0 +1,66 @@
+// A fake RunPod serverless API for local tests (node test/fake-runpod.mjs [port]).
+// /run downloads the first image (as the real worker does), then the job goes IN_QUEUE (1 s),
+// IN_PROGRESS with the handler's progress updates (~3 s), and COMPLETED with a base64 "video".
+// Prompts containing: "fail" -> FAILED; "slow" -> stays IN_PROGRESS; "hook" -> /status never
+// finishes, only the webhook reports COMPLETED; "hookq": the same, and /status never leaves IN_QUEUE.
+import http from "node:http";
+
+const port = Number(process.argv[2] || 8790);
+const jobs = new Map();
+let n = 0;
+
+function state(job) {
+  if (job.cancelled) return { status: "CANCELLED" };
+  const t = (Date.now() - job.created) / 1000;
+  const p = job.input.prompt;
+  if (t < 1 || (/hookq/.test(p) && !job.final)) return { status: "IN_QUEUE" };
+  if (/slow/.test(p) || (/hook/.test(p) && !job.final) || t < 4) {
+    const step = Math.min(4, Math.floor(t - 1) + 1);
+    return { status: "IN_PROGRESS", output: { stage: "sampling", progress: 0.1 + (0.75 * step) / 4, step, steps: 4 } };
+  }
+  if (/fail/.test(p)) return { status: "FAILED", error: "ValueError: output 4096x32 is more elongated than 3:1" };
+  return {
+    status: "COMPLETED", executionTime: 3000,
+    output: { encoding: "base64", video: Buffer.from("fake mp4 for " + job.id).toString("base64"), preview: null,
+              meta: { width: 320, height: 544, frames_used: 22, seconds: 12.3 } },
+  };
+}
+
+const server = http.createServer(async (req, res) => {
+  const send = (code, data) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(data)); };
+  let body = "";
+  for await (const c of req) body += c;
+  if (req.url === "/_jobs") return send(200, [...jobs.values()]);
+  if (req.headers.authorization !== "Bearer test") return send(401, { error: "unauthorized" });
+  let m;
+  if (req.method === "POST" && (m = req.url.match(/^\/v2\/(\w+)\/run$/))) {
+    const { input, webhook } = JSON.parse(body);
+    const job = { id: `job-${++n}`, endpoint: m[1], input, webhook, created: Date.now(), cancelled: false };
+    // Download the reference, as the worker does.
+    const r = await fetch(input.images[0]);
+    job.image = { status: r.status, bytes: (await r.arrayBuffer()).byteLength, type: r.headers.get("content-type") };
+    jobs.set(job.id, job);
+    if (/hook/.test(input.prompt)) {
+      setTimeout(async () => {
+        job.final = true;
+        const w = await fetch(webhook, { method: "POST", headers: { "content-type": "application/json" },
+                                         body: JSON.stringify({ id: job.id, ...state(job) }) });
+        job.webhookStatus = w.status;
+        job.final = false; // /status keeps saying IN_PROGRESS: only the webhook can finish it
+      }, 4500);
+    }
+    return send(200, { id: job.id, status: "IN_QUEUE" });
+  }
+  if (req.method === "GET" && (m = req.url.match(/^\/v2\/\w+\/status\/([\w-]+)$/))) {
+    const job = jobs.get(m[1]);
+    return job ? send(200, { id: job.id, ...state(job) }) : send(404, { error: "job not found" });
+  }
+  if (req.method === "POST" && (m = req.url.match(/^\/v2\/\w+\/cancel\/([\w-]+)$/))) {
+    const job = jobs.get(m[1]);
+    if (!job) return send(404, { error: "job not found" });
+    job.cancelled = true;
+    return send(200, { id: job.id, status: "CANCELLED" });
+  }
+  send(404, { error: "not found" });
+});
+server.listen(port, "127.0.0.1", () => console.log(`fake RunPod on http://127.0.0.1:${port}`));

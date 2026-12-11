@@ -5,6 +5,8 @@
   const user = API.currentUser();
 
   if (!user) return; // common.js is sending the user to sign in
+  // Payments off (the beta): the form queues videos itself.
+  if (!API.PAYMENTS) return location.replace(pending ? "new.html?edit" : "new.html");
   if (!pending) {
     $("nothing").hidden = false;
     return;
