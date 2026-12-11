@@ -8,6 +8,12 @@
   "observability": { "enabled": true },
   "workers_dev": true,      // https://natural.ruben-tous-2.workers.dev
   "preview_urls": false,
+  // The custom domain (a zone in the same Cloudflare account): Cloudflare creates its DNS records
+  // and certificate. The workers.dev address above keeps working too.
+  "routes": [
+    { "pattern": "mandyvideos.com", "custom_domain": true },
+    { "pattern": "www.mandyvideos.com", "custom_domain": true }
+  ],
 
   // The pages are static files; only /api/* runs the Worker.
   "assets": { "directory": "../webapp", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
