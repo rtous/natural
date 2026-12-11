@@ -1,3 +1,7 @@
 # Copy to .dev.vars for `npm run dev` (local only; never committed).
 RUNPOD_API_KEY=test
 APP_SECRET=a-long-random-string-for-local-dev
+# Optional, to try Stripe's sandbox locally (README.md, Payments): a test key and the signing
+# secret printed by `stripe listen --forward-to localhost:8787/api/stripe/webhook`.
+# STRIPE_SECRET_KEY=sk_test_...
+# STRIPE_WEBHOOK_SECRET=whsec_...

@@ -1,4 +1,5 @@
-// A fake RunPod serverless API for local tests (node test/fake-runpod.mjs [port]).
+// A fake RunPod serverless API for local tests (node test/fake-runpod.mjs [port]), and a fake
+// Stripe API (POST /v1/checkout/sessions only) at the same address.
 // /run downloads the first image (as the real worker does), then the job goes IN_QUEUE (1 s),
 // IN_PROGRESS with the handler's progress updates (~3 s), and COMPLETED with a base64 "video".
 // Prompts containing: "fail" -> FAILED; "slow" -> stays IN_PROGRESS; "hook" -> /status never
@@ -7,6 +8,7 @@ import http from "node:http";
 
 const port = Number(process.argv[2] || 8790);
 const jobs = new Map();
+const sessions = [];
 let n = 0;
 
 function state(job) {
@@ -31,6 +33,14 @@ const server = http.createServer(async (req, res) => {
   let body = "";
   for await (const c of req) body += c;
   if (req.url === "/_jobs") return send(200, [...jobs.values()]);
+  if (req.url === "/_sessions") return send(200, sessions);
+  if (req.url === "/v1/checkout/sessions" && req.method === "POST") {
+    if (req.headers.authorization !== "Bearer sk_test_fake") return send(401, { error: { message: "Invalid API Key" } });
+    const params = Object.fromEntries(new URLSearchParams(body));
+    const id = `cs_test_${sessions.length + 1}`;
+    sessions.push({ id, params });
+    return send(200, { id, object: "checkout.session", url: `https://checkout.stripe.test/${id}`, livemode: false });
+  }
   if (req.headers.authorization !== "Bearer test") return send(401, { error: "unauthorized" });
   let m;
   if (req.method === "POST" && (m = req.url.match(/^\/v2\/(\w+)\/run$/))) {

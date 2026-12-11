@@ -2,6 +2,7 @@
 // node test/e2e.mjs [worker URL] [fake RunPod URL]
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 
 const BASE = process.argv[2] || "http://localhost:8787";
 const FAKE = process.argv[3] || "http://127.0.0.1:8790";
@@ -289,6 +290,69 @@ await check("signed file links: no or bad signature refused", async () => {
 await check("no frames (pages from before the length choice): the default, 22", async () => {
   const jobs = (await (await fetch(FAKE + "/_jobs")).json()).filter((j) => !j.input.height);
   assert.ok(jobs.length && jobs.every((j) => j.input.frames === 22), JSON.stringify(jobs.map((j) => j.input.frames)));
+});
+
+// ---------------------------------------------------------------------------- buying credit (Stripe)
+
+/** Sends a Stripe event to the webhook, signed as Stripe does (test/run.sh: whsec_test). */
+function stripeEvent(type, session, { secret = "whsec_test", t = Math.floor(Date.now() / 1000) } = {}) {
+  const body = JSON.stringify({ id: "evt_" + Math.random(), type, data: { object: session } });
+  const sig = createHmac("sha256", secret).update(`${t}.${body}`).digest("hex");
+  return fetch(`${BASE}/api/stripe/webhook`, { method: "POST", body, headers: { "stripe-signature": `t=${t},v1=${sig}` } });
+}
+
+let sessionId;
+await check("credit packs: listed; checkout needs a known pack and a session", async () => {
+  const p = (await fetch(`${BASE}/api/credit/packs`).then((r) => r.json()));
+  assert.equal(p.enabled, true);
+  assert.equal(p.test_mode, true);
+  assert.deepEqual(p.packs.map((x) => x.id), ["p10", "p25", "p50"]);
+  assert.equal((await client()("POST", "/api/credit/checkout", { pack: "p10" })).status, 401);
+  assert.equal((await b("POST", "/api/credit/checkout", { pack: "p1000" })).status, 400);
+});
+
+await check("credit checkout: a Stripe Checkout session for the pack, recorded as pending", async () => {
+  const r = await b("POST", "/api/credit/checkout", { pack: "p10" });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.match(r.data.url, /^https:\/\/checkout\.stripe\.test\/cs_test_/);
+  const s = (await (await fetch(FAKE + "/_sessions")).json()).at(-1);
+  sessionId = s.id;
+  assert.equal(s.params.mode, "payment");
+  assert.equal(s.params["line_items[0][price_data][unit_amount]"], "1000");
+  assert.equal(s.params["line_items[0][price_data][currency]"], "usd");
+  assert.equal(s.params["metadata[credit_cents]"], "1000");
+  assert.equal(s.params.customer_email, "o" + email);
+  assert.match(s.params.success_url, /^http:\/\/localhost:8787\/new\.html\?credit=paid$/);
+});
+
+await check("stripe webhook: bad or old signatures refused, nothing credited", async () => {
+  const before = await credit(b);
+  const session = { id: sessionId, payment_status: "paid" };
+  assert.equal((await stripeEvent("checkout.session.completed", session, { secret: "whsec_wrong" })).status, 400);
+  assert.equal((await stripeEvent("checkout.session.completed", session, { t: Math.floor(Date.now() / 1000) - 3600 })).status, 400);
+  assert.equal((await fetch(`${BASE}/api/stripe/webhook`, { method: "POST", body: "{}" })).status, 400);
+  assert.equal(await credit(b), before);
+});
+
+await check("stripe webhook: a paid session adds the credit, once", async () => {
+  const before = await credit(b);
+  const session = { id: sessionId, payment_status: "paid" };
+  assert.equal((await stripeEvent("checkout.session.completed", session)).status, 200);
+  assert.equal(await credit(b), before + 1000);
+  assert.equal((await stripeEvent("checkout.session.completed", session)).status, 200); // Stripe retries
+  assert.equal((await stripeEvent("checkout.session.async_payment_succeeded", session)).status, 200);
+  assert.equal(await credit(b), before + 1000);
+});
+
+await check("stripe webhook: unpaid or expired sessions add nothing", async () => {
+  const r = await b("POST", "/api/credit/checkout", { pack: "p25" });
+  const id = (await (await fetch(FAKE + "/_sessions")).json()).at(-1).id;
+  assert.ok(r.data.url.endsWith(id));
+  const before = await credit(b);
+  await stripeEvent("checkout.session.completed", { id, payment_status: "unpaid" }); // a bank debit still pending
+  await stripeEvent("checkout.session.expired", { id, payment_status: "unpaid" });
+  await stripeEvent("checkout.session.async_payment_succeeded", { id, payment_status: "paid" }); // too late: expired
+  assert.equal(await credit(b), before);
 });
 
 await check("cron runs", async () => {

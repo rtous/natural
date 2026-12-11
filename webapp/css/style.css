@@ -419,3 +419,19 @@ html.age-gate body > *:not(.age-overlay) { filter: blur(14px); pointer-events: n
 .age-card h1 { font-size: 22px; }
 .age-card p { margin: 8px 0 20px; }
 .age-card .btn-block { margin: 6px 0; }
+
+/* ---------------------------------------------------------------- buying credit (new.html) */
+.credit-bar .btn { margin-left: 6px; align-self: center; }
+.pack-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0 6px; }
+.pack { font: inherit; cursor: pointer; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 10px;
+        padding: 14px 8px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.pack:hover { border-color: var(--text); }
+.pack:disabled { opacity: .5; cursor: progress; }
+.pack b { font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
+
+/* Signed-in user on the landing (index.html): white over the picture; the name opens the app. */
+.user-link { display: flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; }
+.user-link:hover .user-name { text-decoration: underline; text-underline-offset: 3px; }
+.landing-bg .user, .landing-bg .user .muted-link { color: #fff; }
+.landing-bg .avatar { background: rgba(255, 255, 255, .2); color: #fff; border-color: rgba(255, 255, 255, .45); }
+@media (max-width: 480px) { .landing-bg .user-name { display: none; } }

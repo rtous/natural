@@ -23,8 +23,8 @@ The webapp's backend: one **Cloudflare Worker** serving the pages ([`../webapp`]
 - **`DAILY_LIMIT`** (10) videos per user per 24 h. Failed ones don't count; removed ones do.
 - **`MAX_QUEUE`** (30) queued + running videos for everyone together; above it new requests get "We're very busy".
 - Output size, shape and frames are checked as the endpoint does ([`runpod/README.md`](../runpod/README.md#limits)); `frames` must be one of the form's lengths (22, 56, 73, 124, 243; 22 when absent), up to what the quality and size allow (`maxFrames` in `src/requests.js`: full 124, or 56 above the medium size; large 124; the rest 243), because of the endpoint's timeout and memory. Images up to 20 MB (JPG, PNG, WebP).
-- **Credit** (`src/credit.js`): each account has a prepaid credit in cents (`users.credit_cents`, 0 at sign-up). Generate takes the video's price (the table in `webapp/js/pricing.js`, repeated in `src/credit.js`) from it in one conditional update; without enough credit the request is refused (402). A video that fails, or is cancelled before it starts running, gets its price back, once. There is no way to add credit yet: `scripts/demo-users.mjs` creates `demo1@gmail.com` and `demo2@gmail.com` ($1,000 each; the password comes from `DEMO_PASSWORD`, never the repo), and SQL can set anyone's.
-- **Payments are off**: `/api/checkout` and `/api/billing/subscribe` answer 501, and the webapp (`API.PAYMENTS = false`) skips the payment page.
+- **Credit** (`src/credit.js`): each account has a prepaid credit in cents (`users.credit_cents`, 0 at sign-up). Generate takes the video's price (the table in `webapp/js/pricing.js`, repeated in `src/credit.js`) from it in one conditional update; without enough credit the request is refused (402). A video that fails, or is cancelled before it starts running, gets its price back, once. Users buy credit with Stripe (Payments, below). `scripts/demo-users.mjs` creates `demo1@gmail.com` and `demo2@gmail.com` ($1,000 each; the password comes from `DEMO_PASSWORD`, never the repo), and SQL can set anyone's.
+- **Paying per video or by monthly plan is off**: `/api/checkout` and `/api/billing/subscribe` answer 501, and the webapp (`API.PAYMENTS = false`) skips the payment page. Credit is bought instead (Payments, below).
 
 Change `DAILY_LIMIT` / `MAX_QUEUE` in `wrangler.jsonc` and deploy.
 
@@ -75,8 +75,22 @@ Later deploys: `npx wrangler deploy` (the pages too: they're part of the Worker)
 
 Demo accounts: `DEMO_PASSWORD=... node scripts/demo-users.mjs --remote` (or `--local`). It creates them, or resets their password and credit.
 
+## Payments (Stripe)
+
+Users buy **credit packs** ($10, $25, $50: `PACKS` in `src/stripe.js`) from *Add credit* on the New video page. The Worker creates a **Stripe Checkout** session and sends the browser to Stripe's page; Stripe calls `POST /api/stripe/webhook` when the payment is done, and the Worker adds the credit there, once per session (table `credit_purchases`, migration 0003). The signature of every webhook call is checked with the webhook's signing secret. No card data reaches the Worker. Without `STRIPE_SECRET_KEY` the dialog says buying credit isn't available.
+
+**Setting it up in Stripe's sandbox (test mode):** no real money moves; pay with the card 4242 4242 4242 4242, any future date, any CVC.
+
+1. Stripe dashboard, in a sandbox (or test mode): **Developers → API keys**, the **secret key** (`sk_test_...`). Then, in your own terminal from `backend/`: `npx wrangler secret put STRIPE_SECRET_KEY`.
+2. **Developers → Webhooks → Add endpoint**: `https://mandyvideos.com/api/stripe/webhook`, with the events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` and `checkout.session.expired`. Open it and reveal its **signing secret** (`whsec_...`): `npx wrangler secret put STRIPE_WEBHOOK_SECRET`.
+3. The table: `npx wrangler d1 migrations apply natural --remote`, then `npx wrangler deploy`.
+4. Try it: sign in, *Add credit*, a pack, the test card. Back on the page the credit goes up within seconds; in Stripe, the webhook endpoint lists the event as delivered (200).
+
+**Going live** later: the same two steps with the live secret key and a live-mode webhook endpoint (its own `whsec_`). Before that, Stripe wants the account activated (business details, bank account), and the site should have terms, refund and privacy pages.
+
+**Locally:** `npm test` runs against a fake Stripe (in `test/fake-runpod.mjs`) and signs its own webhook events. To try the real sandbox from `wrangler dev`, put `STRIPE_SECRET_KEY` in `.dev.vars` and forward events with the Stripe CLI: `stripe listen --forward-to localhost:8787/api/stripe/webhook` (it prints the `whsec_` to use as `STRIPE_WEBHOOK_SECRET`).
+
 ## Not done yet
 
-- **Payments** (Stripe Checkout + its webhook), with the prices computed here from the table in `webapp/js/pricing.js`.
 - **Password reset** (needs an email service).
 - **Sign-in rate limiting** beyond the cost of PBKDF2.

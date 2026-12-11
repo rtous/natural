@@ -35,6 +35,7 @@
       <div class="credit-bar" id="credit" hidden>
         <span class="muted">Your credit</span> <b id="credit-amount"></b>
         <span class="muted small">· each video's price is taken from it when you press Generate</span>
+        <button type="button" class="btn btn-ghost btn-sm" id="credit-add">Add credit</button>
       </div>
     </div>
 
@@ -259,6 +260,15 @@
       </aside>
     </form>
   </main>
+
+  <dialog id="credit-dialog" class="dialog">
+    <h2>Add credit</h2>
+    <p class="muted small">Choose an amount. You'll pay on Stripe's secure page and come back here.</p>
+    <div class="pack-list" id="credit-packs"><span class="muted small">Loading…</span></div>
+    <p class="hint warn small" id="credit-test" hidden>Test mode: no real money is charged. Pay with the card
+      <b>4242 4242 4242 4242</b>, any future date and any CVC.</p>
+    <div class="dialog-actions"><button type="button" class="btn btn-ghost" id="credit-close">Cancel</button></div>
+  </dialog>
 
   <div class="toast" id="toast" hidden></div>
 

@@ -207,7 +207,7 @@
     const short = !!user && !API.PAYMENTS && !hasCredit(input, user);
     $("sum-price").innerHTML = !API.PAYMENTS
       ? `<b>${price}</b> <span class="${short ? "warn-text" : "muted"} small">${
-          !user ? "from your credit" : short ? "· not enough credit" : "from your credit"}</span>`
+          !user ? "from your credit" : short ? '· not enough credit · <button type="button" class="link-btn" id="price-add">Add credit</button>' : "from your credit"}</span>`
       : onPlan
         ? "Included in your plan"
         : `<b>${price}</b> <span class="muted small">or ${Pricing.fmt(Pricing.SUBSCRIPTION.price)}/${Pricing.SUBSCRIPTION.period}</span>`;
@@ -220,6 +220,59 @@
 
   // The credit can change elsewhere (a refund, another tab): api.js tells when it read a new one.
   window.addEventListener("naturalai:user", render);
+
+  // ---------------------------------------------------------------- buying credit
+  const creditDialog = $("credit-dialog");
+  async function openCredit() {
+    creditDialog.showModal();
+    const box = $("credit-packs");
+    try {
+      const info = await API.creditPacks();
+      if (!info.enabled) {
+        box.innerHTML = '<span class="muted small">Buying credit isn\'t available yet.</span>';
+        return;
+      }
+      $("credit-test").hidden = !info.test_mode;
+      box.innerHTML = info.packs.map((p) =>
+        `<button type="button" class="pack" data-pack="${p.id}"><b>${UI.money(p.credit_cents)}</b>` +
+        `<span class="muted small">credit</span></button>`).join("");
+    } catch (err) {
+      box.innerHTML = `<span class="field-error">${UI.esc(err.message)}</span>`;
+    }
+  }
+  $("credit-add").addEventListener("click", openCredit);
+  $("credit-close").addEventListener("click", () => creditDialog.close());
+  $("credit-packs").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-pack]");
+    if (!btn) return;
+    $("credit-packs").querySelectorAll("button").forEach((b) => (b.disabled = true));
+    btn.querySelector(".muted").textContent = "Opening Stripe…";
+    try {
+      await API.buyCredit(btn.dataset.pack); // leaves the page
+    } catch (err) {
+      UI.toast(err.message || "Couldn't start the payment.", "error");
+      creditDialog.close();
+    }
+  });
+  // "not enough credit" in the summary opens it too
+  $("sum-price").addEventListener("click", (e) => { if (e.target.closest("#price-add")) openCredit(); });
+
+  // Back from Stripe: the webhook adds the credit within a few seconds, so read it again a few times.
+  const creditParam = new URLSearchParams(location.search).get("credit");
+  if (creditParam) {
+    history.replaceState(null, "", location.pathname + location.search.replace(/[?&]credit=\w+/, "").replace(/^&/, "?"));
+    if (creditParam === "paid") {
+      UI.toast("Payment received. Your credit will update in a moment.", "ok");
+      const start = API.currentUser()?.credit_cents;
+      let tries = 0;
+      const poll = setInterval(async () => {
+        await API.refreshUser();
+        if (++tries >= 8 || API.currentUser()?.credit_cents !== start) clearInterval(poll);
+      }, 2000);
+    } else if (creditParam === "cancelled") {
+      UI.toast("Payment cancelled. Nothing was charged.");
+    }
+  }
 
   // ---------------------------------------------------------------- submit
   form.addEventListener("submit", async (e) => {
@@ -254,6 +307,7 @@
 
     if (!API.PAYMENTS && !hasCredit(toInput(s), user)) {
       UI.toast(`You don't have enough credit for this video (${Pricing.fmt(Pricing.price(toInput(s)))}; you have ${UI.money(user.credit_cents)}).`, "error");
+      openCredit();
       return;
     }
     const btn = $("submit");

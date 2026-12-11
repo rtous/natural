@@ -3,6 +3,9 @@
 // goes back to the landing page. Loaded in <head>, so the page is never shown unblurred first.
 // A self-declaration, not an age verification.
 (() => {
+  const ENABLED = false; // switched off for now; set to true to ask again
+  if (!ENABLED) return;
+
   const KEY = "mandy.age_confirmed";
   let confirmed = false;
   try { confirmed = !!localStorage.getItem(KEY); } catch { /* storage blocked: ask every time */ }

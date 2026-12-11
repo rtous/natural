@@ -56,8 +56,8 @@ const API = (() => {
   }
 
   // The cached user may be stale (the session expired, or changed in another tab): check it, and
-  // reload once if it changed, so the page shows the right state.
-  fetch("/api/auth/me", { credentials: "same-origin" })
+  // reload once if it changed, so the page shows the right state. Also called after buying credit.
+  const refreshUser = () => fetch("/api/auth/me", { credentials: "same-origin" })
     .then(async (res) => {
       if (res.status !== 200 && res.status !== 401) return; // server trouble: keep the cache
       const fresh = res.ok ? await res.json() : null;
@@ -73,6 +73,7 @@ const API = (() => {
       }
     })
     .catch(() => {});
+  refreshUser();
 
   const noPayments = async () => {
     throw new Error("Payments aren't available yet.");
@@ -103,6 +104,18 @@ const API = (() => {
       } finally {
         setUser(null);
       }
+    },
+
+    refreshUser,
+
+    // Credit packs and buying one with Stripe Checkout: the browser goes to Stripe's page, and
+    // comes back to new.html?credit=paid (or =cancelled). The credit is added by Stripe's webhook.
+    async creditPacks() {
+      return call("GET", "/api/credit/packs");
+    },
+    async buyCredit(pack) {
+      const { url } = await call("POST", "/api/credit/checkout", { pack });
+      location.href = url;
     },
 
     subscribe: noPayments,

@@ -241,6 +241,21 @@ const MockAPI = (() => {
       return user;
     },
 
+    async refreshUser() {},
+
+    // Buying credit: the real API goes to Stripe's page and back; the mock adds it at once.
+    async creditPacks() {
+      return { enabled: true, test_mode: true,
+               packs: [1000, 2500, 5000].map((c) => ({ id: "p" + c / 100, amount_cents: c, credit_cents: c })) };
+    },
+    async buyCredit(pack) {
+      await delay(600);
+      const user = MockAPI.currentUser();
+      user.credit_cents = (user.credit_cents || 0) + Number(pack.slice(1)) * 100;
+      setSession(user);
+      location.href = "new.html?credit=paid";
+    },
+
     // Paid from the account's credit, as the real API (backend/src/credit.js).
     async createRequest(form) {
       await delay(400);

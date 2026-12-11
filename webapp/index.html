@@ -14,9 +14,13 @@
 <body class="landing landing-bg">
   <header class="landing-top">
     <a class="brand" href="index.html"><img class="brand-mark" src="img/icon_white.png" alt=""> Mandy Videos</a>
-    <div class="landing-actions">
+    <div class="landing-actions" id="actions-out">
       <a class="btn btn-ghost-plain" href="signin.html">Sign in</a>
       <a class="btn btn-primary" href="signup.html">Sign up free</a>
+    </div>
+    <div class="user" id="actions-in" hidden>
+      <a class="user-link" href="new.html" id="user-link"><span class="avatar" id="user-avatar"></span><span class="user-name" id="user-name"></span></a>
+      <button class="link-btn small muted-link" id="sign-out">Sign out</button>
     </div>
   </header>
 
@@ -31,18 +35,27 @@
     </div>
   </main>
 
-  <footer class="landing-foot muted small"><span>© Mandy Videos</span></footer>
 
   <script src="js/shapes.js"></script>
   <script src="js/pricing.js"></script>
   <script src="js/api-mock.js"></script>
   <script src="js/api.js"></script>
   <script>
-    // Signed in already: the main button says "Make a video". The top bar keeps Sign in / Sign up
-    // (for a signed-in user, those pages go straight on to the app).
-    if (API.currentUser()) {
-      document.getElementById("cta-out").hidden = true;
-      document.getElementById("cta-in").hidden = false;
+    // Signed in already: the top bar shows who (name, or email if there's none) with Sign out,
+    // instead of Sign in / Sign up, and the main button says "Make a video".
+    const user = API.currentUser();
+    if (user) {
+      const $ = (id) => document.getElementById(id);
+      const label = user.name || user.email;
+      ["actions-out", "cta-out"].forEach((id) => ($(id).hidden = true));
+      ["actions-in", "cta-in"].forEach((id) => ($(id).hidden = false));
+      $("user-avatar").textContent = label.split(/[\s@.]+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+      $("user-name").textContent = label;
+      $("user-link").title = user.email;
+      $("sign-out").addEventListener("click", async () => {
+        await API.signOut();
+        location.reload();
+      });
     }
   </script>
 </body>
