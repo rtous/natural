@@ -22,8 +22,9 @@ The webapp's backend: one **Cloudflare Worker** serving the pages ([`../webapp`]
 
 - **`DAILY_LIMIT`** (10) videos per user per 24 h. Failed ones don't count; removed ones do.
 - **`MAX_QUEUE`** (30) queued + running videos for everyone together; above it new requests get "We're very busy".
-- Output size, shape and frames are checked as the endpoint does ([`runpod/README.md`](../runpod/README.md#limits)); frames are fixed at 22. Images up to 20 MB (JPG, PNG, WebP).
-- **Payments are off** (the beta): `/api/checkout` and `/api/billing/subscribe` answer 501, and the webapp (`API.PAYMENTS = false`) shows "Free during the beta" and skips the payment page.
+- Output size, shape and frames are checked as the endpoint does ([`runpod/README.md`](../runpod/README.md#limits)); `frames` must be one of the form's lengths (22, 56, 73, 124; 22 when absent), and full quality above the medium size is limited to 56 (the endpoint's timeout). Images up to 20 MB (JPG, PNG, WebP).
+- **Credit** (`src/credit.js`): each account has a prepaid credit in cents (`users.credit_cents`, 0 at sign-up). Generate takes the video's price (the table in `webapp/js/pricing.js`, repeated in `src/credit.js`) from it in one conditional update; without enough credit the request is refused (402). A video that fails, or is cancelled before it starts running, gets its price back, once. There is no way to add credit yet: `scripts/demo-users.mjs` creates `demo1@gmail.com` and `demo2@gmail.com` ($1,000 each; the password comes from `DEMO_PASSWORD`, never the repo), and SQL can set anyone's.
+- **Payments are off**: `/api/checkout` and `/api/billing/subscribe` answer 501, and the webapp (`API.PAYMENTS = false`) skips the payment page.
 
 Change `DAILY_LIMIT` / `MAX_QUEUE` in `wrangler.jsonc` and deploy.
 
@@ -70,7 +71,9 @@ Once per account. **No keys go in this repo** (it is public) or in a chat: secre
 
 The R2 bucket binding (`natural`) needs no key: the Worker reaches the bucket directly. The R2 API token in the RunPod endpoint stays as it is.
 
-Later deploys: `npx wrangler deploy` (the pages too: they're part of the Worker). New tables or columns: a new file in `migrations/`, then `npx wrangler d1 migrations apply natural --remote`.
+Later deploys: `npx wrangler deploy` (the pages too: they're part of the Worker). New tables or columns: a new file in `migrations/`, then `npx wrangler d1 migrations apply natural --remote` (before deploying the code that uses them).
+
+Demo accounts: `DEMO_PASSWORD=... node scripts/demo-users.mjs --remote` (or `--local`). It creates them, or resets their password and credit.
 
 ## Not done yet
 

@@ -2,13 +2,18 @@
 // requests, the video download, and RunPod's links (the image it downloads, the webhook it calls).
 
 import { requireUser } from "./auth.js";
+import { charge, priceCents } from "./credit.js";
 import { ACTIVE, applyJob, cancelJob, refreshFromRunpod, runJob, save } from "./runpod.js";
 import { fail, json, newId, now, origin, readJson, sign, verify } from "./util.js";
 
 const IMAGE_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;  // the form scales images to ~1-2 MB; 20 MB as in its own check
 const FILE_LINK_SECONDS = 24 * 3600;        // how long RunPod can download the image (queue + retries)
-const FRAMES = 22;                          // fixed for now (webapp/README.md, "Not exposed yet")
+// The form's lengths (webapp/js/common.js, UI.LENGTHS): 1, 2, 3, 5 s as frame counts the model takes
+// (17k+5 at 24 fps). The endpoint's MAX_FRAMES must allow the longest (runpod/ENDPOINT.md).
+const FRAMES = [22, 56, 73, 124];
+const DEFAULT_FRAMES = 22;                  // pages from before the length choice send none
+const MAX_FULL_LARGE_FRAMES = 56;           // full quality above the medium size: longer would pass the 900 s timeout
 const STATUS_CHECK_MS = 3000;               // read a job's status from RunPod at most this often per request
 
 // Output limits, as runpod/handler.py's defaults (MAX_PIXELS, MAX_ASPECT, + 6% for rounding).
@@ -70,7 +75,10 @@ function checkInput(i) {
   if (!["turbo4", "turbo8", "full"].includes(i.quality)) fail(400, "Unknown quality.");
   if (!["landscape", "portrait", "square", "image"].includes(i.aspect_ratio)) fail(400, "Unknown shape.");
   const input = { prompt, quality: i.quality, aspect_ratio: i.aspect_ratio,
-                  match_composition: i.match_composition !== false, frames: FRAMES };
+                  match_composition: i.match_composition !== false };
+  const frames = i.frames == null ? DEFAULT_FRAMES : Number(i.frames);
+  if (!FRAMES.includes(frames)) fail(400, "Unknown video length.");
+  input.frames = frames;
   if (i.height != null || i.width != null) {
     // "Reference image's size": explicit dimensions, only with the image's own shape.
     const h = Number(i.height), w = Number(i.width);
@@ -84,6 +92,10 @@ function checkInput(i) {
     if (!["small", "medium", "large"].includes(i.size)) fail(400, "Unknown size.");
     input.size = i.size;
   }
+  // As webapp/js/pricing.js's tier(): an explicit size above the medium one counts as large.
+  const large = input.size ? input.size === "large" : input.height * input.width > 480 * 832;
+  if (input.quality === "full" && large && frames > MAX_FULL_LARGE_FRAMES)
+    fail(400, "Full quality at the Large size is limited to 2 seconds.");
   return input;
 }
 
@@ -117,17 +129,26 @@ export async function create(request, env) {
   if (!up) fail(400, "The image upload was not found. Please choose the image again.");
   if (up.used) fail(400, "That image upload was already used. Please choose the image again.");
 
+  // The price comes out of the user's credit now; failed or cancelled-while-queued videos give it back.
+  const cents = priceCents(input);
+  await charge(env, user.id, cents);
   const row = {
     id: newId("r_"), user_id: user.id, created_at: now(), started_at: null, finished_at: null,
     status: "queued", progress: 0, stage: null, step: null, steps: null, error: null,
-    input: JSON.stringify(input), reference: JSON.stringify(reference), payment: null, output: null,
+    input: JSON.stringify(input), reference: JSON.stringify(reference), output: null,
+    payment: JSON.stringify({ amount: cents / 100, cents, method: "credit" }),
     upload_key: up.key, runpod_job_id: null, video_key: null, checked_at: null, deleted_at: null,
   };
-  await env.DB.batch([
-    env.DB.prepare(`INSERT INTO requests (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`)
-      .bind(...Object.values(row)),
-    env.DB.prepare("UPDATE uploads SET used = 1 WHERE id = ?").bind(up.id),
-  ]);
+  try {
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO requests (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`)
+        .bind(...Object.values(row)),
+      env.DB.prepare("UPDATE uploads SET used = 1 WHERE id = ?").bind(up.id),
+    ]);
+  } catch (e) {
+    await env.DB.prepare("UPDATE users SET credit_cents = credit_cents + ? WHERE id = ?").bind(cents, user.id).run();
+    throw e;
+  }
 
   try {
     const webhook = `${origin(env, request)}/api/runpod/webhook/${row.id}?sig=${await sign(env, `webhook:${row.id}`)}`;
@@ -243,11 +264,12 @@ export async function cron(env) {
   ).bind(t - 60e3).all();
   await Promise.all(due.map((r) => refreshFromRunpod(env, r).catch((e) => console.error(e.stack || e))));
 
-  // Created but never sent to RunPod (the Worker stopped in between).
-  await env.DB.prepare(
-    `UPDATE requests SET status = 'failed', finished_at = ?, error = 'It could not be sent to the GPU service. Please try again.'
-     WHERE status = 'queued' AND runpod_job_id IS NULL AND created_at < ?`,
-  ).bind(t, t - 10 * 60e3).run();
+  // Created but never sent to RunPod (the Worker stopped in between): failed, and refunded.
+  const { results: unsent } = await env.DB.prepare(
+    "SELECT * FROM requests WHERE status = 'queued' AND runpod_job_id IS NULL AND created_at < ? LIMIT 40",
+  ).bind(t - 10 * 60e3).all();
+  for (const r of unsent)
+    await save(env, r, { status: "failed", finished_at: t, error: "It could not be sent to the GPU service. Please try again." });
 
   // Images uploaded but never used, after a day.
   const { results: old } = await env.DB.prepare("SELECT id, key FROM uploads WHERE used = 0 AND created_at < ? LIMIT 100")

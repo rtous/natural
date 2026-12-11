@@ -61,10 +61,15 @@ const API = (() => {
     .then(async (res) => {
       if (res.status !== 200 && res.status !== 401) return; // server trouble: keep the cache
       const fresh = res.ok ? await res.json() : null;
-      const cached = localStorage.getItem(USER);
-      if (JSON.stringify(fresh) !== (cached || "null")) {
+      const cached = JSON.parse(localStorage.getItem(USER) || "null");
+      // Only the credit changed (a video paid or refunded): update it in place, no reload.
+      const withoutCredit = (u) => JSON.stringify(u && { ...u, credit_cents: undefined });
+      if (withoutCredit(fresh) !== withoutCredit(cached)) {
         setUser(fresh);
         location.reload();
+      } else if (fresh && fresh.credit_cents !== cached.credit_cents) {
+        setUser(fresh);
+        window.dispatchEvent(new Event("naturalai:user"));
       }
     })
     .catch(() => {});

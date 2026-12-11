@@ -58,6 +58,7 @@
       `<span class="chip ${i.quality === "full" ? "chip-strong" : ""}">${UI.QUALITY[i.quality].label}</span>`,
       `<span class="chip">${UI.SIZE[i.size || "reference"]}${d ? ` · ${d.width}×${d.height}` : ""}</span>`,
       `<span class="chip">${shape}</span>`,
+      `<span class="chip">${Math.round(((i.frames || 22) / 24) * 10) / 10} s</span>`,
     ].join("");
   }
 
@@ -91,7 +92,7 @@
           <div class="req-more" ${isOpen ? "" : "hidden"}>
             <dl class="kv small">
               <dt>Requested</dt><dd>${created}</dd>
-              ${r.payment ? `<dt>Paid</dt><dd>${Pricing.fmt(r.payment.amount)}</dd>` : ""}
+              ${r.payment ? `<dt>Paid</dt><dd>${Pricing.fmt(r.payment.amount)}${r.payment.method === "credit" ? " from your credit" : ""}${r.payment.refunded ? " · refunded" : ""}</dd>` : ""}
               <dt>Reference</dt><dd>${UI.esc(r.reference.name)} · ${r.reference.width}×${r.reference.height}</dd>
               ${r.output ? `<dt>Video</dt><dd>${r.output.width}×${r.output.height} · ${r.output.frames} frames · ${r.output.seconds} s</dd>` : ""}
               <dt>ID</dt><dd><code>${r.id}</code></dd>

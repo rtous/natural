@@ -14,4 +14,4 @@ until curl -s -o /dev/null http://localhost:8787/; do
   kill -0 $WORKER 2>/dev/null || { cat "$DIR/worker.log"; exit 1; }
   sleep 1
 done
-node test/e2e.mjs || { echo "Worker log: $DIR/worker.log"; exit 1; }
+PERSIST="$DIR" node test/e2e.mjs || { echo "Worker log: $DIR/worker.log"; exit 1; }

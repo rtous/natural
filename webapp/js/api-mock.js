@@ -9,7 +9,8 @@
  *   signIn({email, password})       -> user     POST /api/auth/signin
  *   signOut()                                   POST /api/auth/signout
  *   currentUser()                   -> user|null   (from the session; sync here, an API call later)
- *                                                  user: { name, email, plan: null | { name, price, since } }
+ *                                                  user: { name, email, plan: null | { name, price, since },
+ *                                                          credit_cents }   (prepaid credit; videos are paid from it)
  *   subscribe()                     -> user     POST /api/billing/subscribe   (signed in; real: Stripe Checkout)
  *
  * Every request belongs to a (free) account: it's where its progress and video are.
@@ -35,7 +36,8 @@
  *     input: {                  // what is sent to the RunPod Ref2VA endpoint as "input"
  *       prompt, images: [<url or data URI>], quality,
  *       size,                  // or height + width, for "Reference image's size"
- *       aspect_ratio, match_composition },
+ *       aspect_ratio, match_composition,
+ *       frames },              // 22, 56, 73 or 124 (1, 2, 3, 5 s; UI.LENGTHS)
  *     reference: { name, width, height, thumb },   // for display
  *     payment: null | { amount },                  // paid one-off (null: monthly plan)
  *     output: { width, height, frames, seconds } } // when completed
@@ -48,6 +50,8 @@ const MockAPI = (() => {
   const key = (b = bucket()) => "naturalai.mock.requests." + b;
   // Mock run times in seconds, per quality. Real ones are minutes (turbo4) to an hour (full).
   const MOCK_SECONDS = { turbo4: 20, turbo8: 35, full: 90 };
+  // Mock accounts start with this credit (cents), so the demo can generate; real ones start at 0.
+  const MOCK_CREDIT = 1000_00;
 
   const load = (b) => JSON.parse(localStorage.getItem(key(b)) || "null");
   const save = (list, b) => {
@@ -82,7 +86,8 @@ const MockAPI = (() => {
           r.error = "CUDA out of memory (mock error)";
         } else {
           r.status = "completed";
-          r.output = { ...Shapes.outputDims(r.input, r.reference), frames: 22, seconds: 0.9 };
+          const frames = r.input.frames || 22;
+          r.output = { ...Shapes.outputDims(r.input, r.reference), frames, seconds: Math.round((frames / 24) * 10) / 10 };
         }
         r.finished_at = r.started_at + dur;
       }
@@ -165,6 +170,7 @@ const MockAPI = (() => {
         ...(form.height ? { height: form.height, width: form.width } : { size: form.size }),
         aspect_ratio: form.aspect_ratio,
         match_composition: form.match_composition,
+        frames: form.frames || 22,
       },
       reference: form.reference,
       payment,
@@ -194,7 +200,7 @@ const MockAPI = (() => {
   const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
   return {
-    PAYMENTS: true, // the mock simulates payments; the real API has them off for now
+    PAYMENTS: false, // as the real API: no payments, videos are paid from the account's credit
 
     currentUser() {
       return JSON.parse(localStorage.getItem(SESSION) || "null");
@@ -208,7 +214,7 @@ const MockAPI = (() => {
       if (password.length < 8) throw new Error("The password needs at least 8 characters.");
       const all = users();
       if (all[email]) throw new Error("There is already an account with this email. Sign in instead.");
-      setSession({ name: name.trim(), email, plan: null });
+      setSession({ name: name.trim(), email, plan: null, credit_cents: MOCK_CREDIT });
       return MockAPI.currentUser();
     },
 
@@ -217,7 +223,7 @@ const MockAPI = (() => {
       email = email.trim().toLowerCase();
       if (!validEmail(email)) throw new Error("Please enter a valid email address.");
       if (!password) throw new Error("Please enter your password.");
-      setSession(users()[email] || { name: nameFromEmail(email), email, plan: null });
+      setSession(users()[email] || { name: nameFromEmail(email), email, plan: null, credit_cents: MOCK_CREDIT });
       return MockAPI.currentUser();
     },
 
@@ -235,12 +241,16 @@ const MockAPI = (() => {
       return user;
     },
 
-    // Subscribers queue requests directly.
+    // Paid from the account's credit, as the real API (backend/src/credit.js).
     async createRequest(form) {
       await delay(400);
-      if (!MockAPI.currentUser()) throw new Error("Please sign in.");
-      if (!MockAPI.currentUser().plan) throw new Error("This video needs a payment or the monthly plan.");
-      return queue(newRequest(form, null));
+      const user = MockAPI.currentUser();
+      if (!user) throw new Error("Please sign in.");
+      const cents = Math.round(Pricing.price(form) * 100);
+      if ((user.credit_cents || 0) < cents) throw new Error("You don't have enough credit for this video.");
+      user.credit_cents -= cents;
+      setSession(user);
+      return queue(newRequest(form, { amount: cents / 100, cents, method: "credit" }));
     },
 
     // One video, paid once.

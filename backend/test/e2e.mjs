@@ -1,6 +1,7 @@
 // End-to-end test against a local `wrangler dev` wired to test/fake-runpod.mjs (README.md, Testing).
 // node test/e2e.mjs [worker URL] [fake RunPod URL]
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 
 const BASE = process.argv[2] || "http://localhost:8787";
 const FAKE = process.argv[3] || "http://127.0.0.1:8790";
@@ -21,6 +22,12 @@ function client() {
     let data; try { data = JSON.parse(text); } catch { data = text; }
     return { status: res.status, data, headers: res.headers };
   };
+}
+
+/** Sets a user's credit in the local database (test/run.sh passes its folder as PERSIST). */
+function setCredit(email, cents) {
+  execFileSync("npx", ["wrangler", "d1", "execute", "natural", "--local", "--persist-to", process.env.PERSIST,
+    "--command", `UPDATE users SET credit_cents = ${cents} WHERE email = '${email}'`], { stdio: "ignore" });
 }
 
 async function check(name, fn) {
@@ -85,7 +92,7 @@ await check("sign-up validation", async () => {
 await check("sign up, me, duplicate", async () => {
   const r = await a("POST", "/api/auth/signup", { name: "Test User", email: email.toUpperCase(), password: "correct horse" });
   assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.deepEqual(r.data, { name: "Test User", email, plan: null });
+  assert.deepEqual(r.data, { name: "Test User", email, plan: null, credit_cents: 0 });
   assert.match(r.headers.get("set-cookie"), /HttpOnly; Secure; SameSite=Lax/);
   assert.deepEqual((await a("GET", "/api/auth/me")).data, r.data);
   assert.equal((await b("POST", "/api/auth/signup", { name: "X", email, password: "whatever1" })).status, 409);
@@ -108,6 +115,42 @@ await check("uploads: type and size checks", async () => {
   assert.equal((await a("PUT", "/api/uploads", new Uint8Array(21 * 1024 * 1024), { "content-type": "image/jpeg" })).status, 413);
 });
 
+await check("credit: none at sign-up, so a video is refused (402) and nothing is taken", async () => {
+  const r = await newRequest(a);
+  assert.equal(r.status, 402, JSON.stringify(r.data));
+  assert.match(r.data.error, /enough credit/);
+  assert.equal((await a("GET", "/api/requests")).data.length, 0);
+  setCredit(email, 1000_00);
+  setCredit("o" + email, 150);
+  assert.equal((await a("GET", "/api/auth/me")).data.credit_cents, 1000_00);
+});
+
+const credit = async (api) => (await api("GET", "/api/auth/me")).data.credit_cents;
+
+await check("credit: the price is taken on Generate; not enough left -> 402", async () => {
+  // b has $1.50: Fast / Small costs $0.99, Full / Small $2.49.
+  assert.equal((await newRequest(b, { quality: "full" })).status, 402);
+  const r = await newRequest(b, { prompt: "slow b" });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.payment, { amount: 0.99, cents: 99, method: "credit" });
+  assert.equal(await credit(b), 51);
+  assert.equal((await newRequest(b)).status, 402);
+  // Cancelled while queued or running here: on the fake it's running, so not refunded.
+  await until(b, r.data.id, (x) => x.status === "running");
+  await b("POST", `/api/requests/${r.data.id}/cancel`);
+  assert.equal(await credit(b), 51);
+});
+
+await check("credit: cancelled while queued -> refunded", async () => {
+  setCredit("o" + email, 500);
+  const r = await newRequest(b, { prompt: "hookq cancel me" }); // stays queued on the fake
+  assert.equal(await credit(b), 401);
+  const c = await b("POST", `/api/requests/${r.data.id}/cancel`);
+  assert.equal(c.data.status, "cancelled");
+  assert.equal(c.data.payment.refunded, true);
+  assert.equal(await credit(b), 500);
+});
+
 await check("request validation", async () => {
   const up = (await a("PUT", "/api/uploads", JPEG, { "content-type": "image/jpeg" })).data.id;
   const bad = async (over, ref) => {
@@ -122,6 +165,10 @@ await check("request validation", async () => {
   await bad({ size: undefined, aspect_ratio: "image", height: 100, width: 320 });
   await bad({ size: undefined, aspect_ratio: "portrait", height: 544, width: 320 });
   await bad({}, { name: "x", width: 1, height: 1, thumb: "javascript:alert(1)" });
+  await bad({ frames: 39 });
+  await bad({ frames: 200 });
+  await bad({ quality: "full", size: "large", frames: 73 });
+  await bad({ quality: "full", size: undefined, aspect_ratio: "image", height: 1344, width: 768, frames: 124 });
   // b can't use a's upload
   const r = await b("POST", "/api/requests", { upload_id: up, ...form() });
   assert.equal(r.status, 400);
@@ -129,7 +176,7 @@ await check("request validation", async () => {
 
 let doneId;
 await check("a video: queued -> running with progress -> completed, image sent to RunPod", async () => {
-  const r = await newRequest(a, { size: undefined, aspect_ratio: "image", height: 544, width: 416 });
+  const r = await newRequest(a, { size: undefined, aspect_ratio: "image", height: 544, width: 416, frames: 124 });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.status, "queued");
   assert.equal(r.data.queue_position, 1);
@@ -143,7 +190,7 @@ await check("a video: queued -> running with progress -> completed, image sent t
   assert.ok(done.started_at && done.finished_at);
   const job = (await (await fetch(FAKE + "/_jobs")).json()).find((j) => j.input.prompt === "The cat in image 1 yawns." && j.input.height === 544);
   assert.deepEqual(job.image, { status: 200, bytes: JPEG.length, type: "image/jpeg" });
-  assert.equal(job.input.frames, 22);
+  assert.equal(job.input.frames, 124);
   assert.equal(job.input.width, 416);
   assert.ok(!("size" in job.input));
 });
@@ -166,9 +213,16 @@ await check("an upload can't be used twice", async () => {
 });
 
 await check("failure: the endpoint's error is shown", async () => {
-  const r = await newRequest(a, { prompt: "please fail" });
+  const before = await credit(a);
+  const r = await newRequest(a, { prompt: "please fail", quality: "turbo8", size: "medium" });
+  assert.equal(await credit(a), before - 199);
   const { r: f } = await until(a, r.data.id, (x) => x.status === "failed");
   assert.match(f.error, /more elongated than 3:1/);
+  assert.equal(await credit(a), before, "a failed video gives its price back");
+  assert.equal(f.payment.refunded, true);
+  // Once only: reading it again doesn't refund again.
+  await a("GET", "/api/requests");
+  assert.equal(await credit(a), before);
 });
 
 await check("webhook: bad signature refused; a good one completes the job", async () => {
@@ -226,6 +280,11 @@ await check("daily limit (DAILY_LIMIT=6 in the test setup; failed ones don't cou
 await check("signed file links: no or bad signature refused", async () => {
   assert.equal((await fetch(`${BASE}/api/files/uploads/up_x.jpg`)).status, 403);
   assert.equal((await fetch(`${BASE}/api/files/uploads/up_x.jpg?exp=9999999999&sig=abc`)).status, 403);
+});
+
+await check("no frames (pages from before the length choice): the default, 22", async () => {
+  const jobs = (await (await fetch(FAKE + "/_jobs")).json()).filter((j) => !j.input.height);
+  assert.ok(jobs.length && jobs.every((j) => j.input.frames === 22), JSON.stringify(jobs.map((j) => j.input.frames)));
 });
 
 await check("cron runs", async () => {

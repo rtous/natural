@@ -29,10 +29,23 @@
     <div class="page-head">
       <h1>New video</h1>
       <p class="muted">Give a reference image and describe what happens. Your request joins the queue and you can follow it in <a href="requests.html">My requests</a>.</p>
+      <div class="credit-bar" id="credit" hidden>
+        <span class="muted">Your credit</span> <b id="credit-amount"></b>
+        <span class="muted small">· each video's price is taken from it when you press Generate</span>
+      </div>
     </div>
 
     <form id="form" class="layout" novalidate>
       <div class="col-main">
+
+        <!-- Content rules -->
+        <div class="alert alert-danger" id="rules" role="note">
+          <div class="alert-icon">⚠</div>
+          <div>
+            <b>Not allowed:</b> anything involving minors, violence of any kind, and images of real people, whether used as they are or altered.
+            Requests that break these rules are refused and <b>will be reported to the authorities</b>.
+          </div>
+        </div>
 
         <!-- 1. Reference image -->
         <section class="card">
@@ -166,9 +179,21 @@
           <div class="hint warn small" id="size-ref-note" hidden></div>
         </section>
 
-        <!-- 5. Quality -->
+        <!-- 5. Length -->
         <section class="card">
-          <h2><span class="step">5</span> Quality</h2>
+          <h2><span class="step">5</span> Length</h2>
+          <div class="segmented" id="length">
+            <label><input type="radio" name="length" value="22" checked><span>1 s</span></label>
+            <label><input type="radio" name="length" value="56"><span>2 s</span></label>
+            <label><input type="radio" name="length" value="73"><span>3 s</span></label>
+            <label><input type="radio" name="length" value="124"><span>5 s</span></label>
+          </div>
+          <p class="muted small" id="length-desc">Longer videos take longer to generate.</p>
+        </section>
+
+        <!-- 6. Quality -->
+        <section class="card">
+          <h2><span class="step">6</span> Quality</h2>
           <div class="option-grid" id="quality">
             <label class="option">
               <input type="radio" name="quality" value="full">
@@ -214,7 +239,7 @@
           <dl class="kv">
             <dt>Shape</dt><dd id="sum-shape">—</dd>
             <dt>Video</dt><dd id="sum-dims">—</dd>
-            <dt>Length</dt><dd>22 frames · ~0.9 s</dd>
+            <dt>Length</dt><dd id="sum-length">—</dd>
             <dt>Quality</dt><dd id="sum-quality">—</dd>
             <dt>Wait</dt><dd id="sum-time">—</dd>
             <dt>Price</dt><dd id="sum-price">—</dd>

@@ -2,7 +2,7 @@
 
 A web interface for requesting videos from the Ref2VA endpoint. Its backend is in [`../backend`](../backend) (a Cloudflare Worker that also serves these pages). A mock of it, running in the browser, lets the pages be tried without a server.
 
-**Beta: no payments.** With the real backend (`API.PAYMENTS = false`) the form shows "Free during the beta", a signed-out user signs up and comes back to the form to press Generate, and the payment page isn't used; each user has a daily limit of videos. The mock still simulates payments and the monthly plan.
+**Beta: prepaid credit, no payments.** With the real backend (`API.PAYMENTS = false`) the form shows the signed-in user's **credit** at the top and the video's price in the summary; Generate takes the price from the credit, and without enough credit it shows an error instead (the backend refuses it too). Failed videos, and ones cancelled before they start, get their price back. There is no way to add credit yet (backend/README.md, Limits: demo accounts). A signed-out user signs up and comes back to the form to press Generate; the payment page isn't used; each user has a daily limit of videos. The mock works the same way, with $1,000 of credit for every mock account.
 
 | page | what it does |
 |---|---|
@@ -14,7 +14,7 @@ A web interface for requesting videos from the Ref2VA endpoint. Its backend is i
 
 ## Prices
 
-Not charged yet (beta). In `js/pricing.js`: one video costs $0.99 to $4.99 depending on quality and size, roughly following its GPU time; the monthly plan is $9.99/month.
+Paid from the account's credit (beta). In `js/pricing.js` (the backend repeats the table in `backend/src/credit.js`, and charges from its own copy): one video costs $0.99 to $4.99 depending on quality and size, roughly following its GPU time; the monthly plan is $9.99/month.
 
 | | Small | Medium | Large |
 |---|---|---|---|
@@ -28,7 +28,7 @@ Not charged yet (beta). In `js/pricing.js`: one video costs $0.99 to $4.99 depen
 
 **With the backend:** see [`backend/README.md`](../backend/README.md) (`npm test`, or `wrangler dev` with a fake RunPod).
 
-**With the mock:** open `index.html` in a browser (as a file), or add `?mock` to the address when the pages are served (it stays on for that tab). The form can be filled in without an account; submitting asks to sign up or sign in. In the mock, any email and password sign in, payments are simulated, and the monthly plan starts at a click. There's no build step and no server needed. To serve it anyway: `python3 -m http.server -d webapp 8000`, then `http://localhost:8000/index.html?mock`.
+**With the mock:** open `index.html` in a browser (as a file), or add `?mock` to the address when the pages are served (it stays on for that tab). The form can be filled in without an account; submitting asks to sign up or sign in. In the mock, any email and password sign in, and every account starts with $1,000 of credit. There's no build step and no server needed. To serve it anyway: `python3 -m http.server -d webapp 8000`, then `http://localhost:8000/index.html?mock`.
 
 The mock keeps accounts and each user's requests in the browser's `localStorage` and moves them through the queue on a timer, one at a time (seconds instead of minutes). It starts with some example requests. Put "fail" in a prompt to see a failure. "Reset demo data" at the bottom of *My requests* starts over. Downloads don't work in the mock, since it has no videos.
 
@@ -49,8 +49,8 @@ The form builds the endpoint's `input` (see [`runpod/README.md`](../runpod/READM
  "aspect_ratio": "image", "match_composition": true}
 ```
 
-- The image is sent as a JPEG scaled to a 1024-px short edge (the size the endpoint resizes references to), uploaded on its own before the request; the backend gives RunPod a link to it. `frames` is 22, set by the backend.
+- The image is sent as a JPEG scaled to a 1024-px short edge (the size the endpoint resizes references to), uploaded on its own before the request; the backend gives RunPod a link to it. "Length" (1, 2, 3 or 5 s) sends `frames` 22, 56, 73 or 124: the model takes 17k+5 frames at 24 fps (`UI.LENGTHS` in `js/common.js`). Full quality at the Large size (or a reference size above Medium) offers only 1 and 2 s: longer would run past the endpoint's 900 s timeout.
 - "Match the reference image" → `aspect_ratio: "image"`. Otherwise `landscape`/`portrait`/`square`, and the composition choice → `match_composition`. When the image already has the chosen shape, the composition question is hidden and `true` is sent.
 - "Reference image's size" sends `height` and `width` instead of `size`: the image's own resolution in multiples of 32. Images above 768p get what `large` gives for their shape. The option needs "Match the reference image", and the form warns when the result is above Medium (slow, needs memory) or below Small (poor quality). The endpoint refuses anything above the large size's pixel count or beyond 3:1 too (with 6% for rounding), so the form's limit is not the only one ([`runpod/README.md`](../runpod/README.md#limits)).
 - **Progress:** *My requests* shows the endpoint's progress updates ([`runpod/README.md`](../runpod/README.md#progress)): the stage, the sampling step and a percentage. The mock imitates them.
-- Not exposed yet: `frames` (fixed at 22), `seed`, `lora`, `pad_fill`.
+- Not exposed yet: `seed`, `lora`, `pad_fill`.

@@ -19,20 +19,32 @@
     if (!match && refOpt.checked) form.querySelector('input[name="size"][value="small"]').checked = true;
     const aspect = match ? "image" : val("aspect");
     const sameShape = !match && image && Shapes.matches(image.width, image.height, aspect);
-    return {
+    const s = {
       prompt: prompt.value.trim(),
       quality: val("quality"),
       size: val("size"),
       aspect_ratio: aspect,
       // With the image's own shape, padding changes nothing: send the default.
       match_composition: match || sameShape ? true : val("compo") === "keep",
+      frames: Number(val("length")),
       sameShape,
     };
+    // Full quality at the Large size would run past the endpoint's time limit with the long lengths.
+    s.shortOnly = s.quality === "full" && Pricing.tier(toInput(s)) === "large";
+    for (const l of UI.LENGTHS) {
+      const r = form.querySelector(`input[name="length"][value="${l.frames}"]`);
+      r.disabled = s.shortOnly && !!l.long;
+      if (r.disabled && r.checked) {
+        form.querySelector('input[name="length"][value="56"]').checked = true;
+        s.frames = 56;
+      }
+    }
+    return s;
   }
 
   // The endpoint's "input". "Reference image's size" is sent as explicit height/width.
   function toInput(s) {
-    const { sameShape, ...input } = s;
+    const { sameShape, shortOnly, ...input } = s;
     if (input.size === "reference") {
       const d = image && Shapes.fromImageNative(image.width, image.height);
       delete input.size;
@@ -160,6 +172,12 @@
         ? "This image is smaller than the Small size: the video may come out blurry or blocky. Small or Medium usually give a better result."
         : "Above the Medium size this is much slower, and needs a GPU with enough memory, like Large.";
 
+    // length
+    $("length-desc").textContent = s.shortOnly
+      ? "Full quality at the Large size can be at most 2 s long. Choose Balanced or Fast, or a smaller size, for longer videos."
+      : "Longer videos take longer to generate.";
+    $("length-desc").classList.toggle("warn-text", s.shortOnly);
+
     // quality alert
     $("quality-alert").hidden = s.quality !== "full";
 
@@ -171,6 +189,7 @@
     $("sum-shape").textContent = shape;
     const d = Shapes.outputDims(s, image);
     $("sum-dims").textContent = `${UI.SIZE[s.size]}${d ? ` · ${d.width}×${d.height}` : ""}`;
+    $("sum-length").textContent = UI.lengthLabel(s.frames);
     $("sum-quality").textContent = UI.QUALITY[s.quality].label;
     $("sum-time").textContent = UI.QUALITY[s.quality].wait;
     $("sum-time").classList.toggle("warn-text", s.quality === "full");
@@ -179,14 +198,25 @@
     const user = API.currentUser();
     const onPlan = !!user?.plan;
     const price = Pricing.fmt(Pricing.price(input));
+    // Credit: shown at the top for signed-in users; the price comes out of it.
+    $("credit").hidden = !user || API.PAYMENTS;
+    if (user) $("credit-amount").textContent = UI.money(user.credit_cents);
+    const short = !!user && !API.PAYMENTS && !hasCredit(input, user);
     $("sum-price").innerHTML = !API.PAYMENTS
-      ? "<b>Free</b> <span class=\"muted small\">during the beta</span>"
+      ? `<b>${price}</b> <span class="${short ? "warn-text" : "muted"} small">${
+          !user ? "from your credit" : short ? "· not enough credit" : "from your credit"}</span>`
       : onPlan
         ? "Included in your plan"
         : `<b>${price}</b> <span class="muted small">or ${Pricing.fmt(Pricing.SUBSCRIPTION.price)}/${Pricing.SUBSCRIPTION.period}</span>`;
     $("sum-pay-note").hidden = !!user;
     $("payload").textContent = JSON.stringify({ input: { ...input, images: [image ? `<${image.name}>` : "<image>"] } }, null, 2);
   }
+
+  const priceCents = (input) => Math.round(Pricing.price(input) * 100);
+  const hasCredit = (input, user) => (user.credit_cents || 0) >= priceCents(input);
+
+  // The credit can change elsewhere (a refund, another tab): api.js tells when it read a new one.
+  window.addEventListener("naturalai:user", render);
 
   // ---------------------------------------------------------------- submit
   form.addEventListener("submit", async (e) => {
@@ -219,6 +249,10 @@
       return;
     }
 
+    if (!API.PAYMENTS && !hasCredit(toInput(s), user)) {
+      UI.toast(`You don't have enough credit for this video (${Pricing.fmt(Pricing.price(toInput(s)))}; you have ${UI.money(user.credit_cents)}).`, "error");
+      return;
+    }
     const btn = $("submit");
     btn.disabled = true;
     btn.textContent = "Sending…";

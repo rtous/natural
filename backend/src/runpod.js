@@ -3,6 +3,7 @@
 // COMPLETED (`output`: {video, preview, encoding, meta}), FAILED (`error`), CANCELLED, TIMED_OUT.
 // See runpod/README.md.
 
+import { refund } from "./credit.js";
 import { fromBase64, now } from "./util.js";
 
 export const ACTIVE = new Set(["queued", "running"]);
@@ -128,8 +129,12 @@ async function storeVideo(env, row, job, out) {
   return null;
 }
 
-/** Writes the changed columns and returns the row with them. */
+/** Writes the changed columns and returns the row with them. A request that fails, or is
+ * cancelled before it started, gets its price back (src/credit.js). */
 export async function save(env, row, patch) {
+  if (patch.status === "failed" || (patch.status === "cancelled" && row.status === "queued")) {
+    if (row.status !== patch.status) patch = { ...patch, payment: await refund(env, row) };
+  }
   const cols = Object.keys(patch).filter((k) => patch[k] !== row[k]);
   if (cols.length) {
     await env.DB.prepare(`UPDATE requests SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`)

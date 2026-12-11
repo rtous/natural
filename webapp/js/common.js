@@ -5,6 +5,21 @@ const UI = {
     turbo8: { label: "Balanced", wait: "Medium: about 2× Fast" },
     turbo4: { label: "Fast", wait: "Shortest" },
   },
+  // Video lengths offered, as frame counts the model takes (17k+5 at 24 fps); the backend accepts
+  // only these (backend/src/requests.js, FRAMES). "long": not with Full quality at the Large size.
+  LENGTHS: [
+    { seconds: 1, frames: 22 },
+    { seconds: 2, frames: 56 },
+    { seconds: 3, frames: 73, long: true },
+    { seconds: 5, frames: 124, long: true },
+  ],
+  lengthLabel(frames) {
+    return `${frames} frames · ${Math.round((frames / 24) * 10) / 10} s`;
+  },
+  /** An amount in cents as dollars: 100000 -> "$1,000.00". */
+  money(cents) {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((cents || 0) / 100);
+  },
   SIZE: { small: "Small", medium: "Medium", large: "Large", reference: "Reference image's size" },
   SHAPE: { landscape: "Landscape", portrait: "Portrait", square: "Square", image: "As the image" },
 

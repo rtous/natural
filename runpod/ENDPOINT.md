@@ -47,7 +47,7 @@ An idle worker costs ~$0.00034/s on 48 GB; a cold start costs ~200–300 s of mo
 | `BUCKET_ACCESS_KEY_ID` | from the R2 token | RunPod secret |
 | `BUCKET_SECRET_ACCESS_KEY` | from the R2 token | RunPod secret |
 
-Everything else keeps its default, including the per-job limits (`MAX_PIXELS` 768×1344, `MAX_ASPECT` 3, `MAX_FRAMES` 56, `MAX_STEPS` 50, `MAX_INPUT_MB` 50; [README](README.md#limits)): `MODE=ref2va`, `GPU_TYPE=big`, `PRECISION=nf4`, `PRUNED=0`, `PRELOAD=1`, `VOLUME=/runpod-volume` (models and LoRAs under it), downloads off (`DIFFSYNTH_SKIP_DOWNLOAD=true`, set by the handler). The bucket settings are environment variables rather than code so the bucket can change without rebuilding the image, and because the SDK reads the credentials from the environment anyway.
+Everything else keeps its default, including the per-job limits (`MAX_PIXELS` 768×1344, `MAX_ASPECT` 3, `MAX_FRAMES` 124, `MAX_STEPS` 50, `MAX_INPUT_MB` 50; [README](README.md#limits)): `MODE=ref2va`, `GPU_TYPE=big`, `PRECISION=nf4`, `PRUNED=0`, `PRELOAD=1`, `VOLUME=/runpod-volume` (models and LoRAs under it), downloads off (`DIFFSYNTH_SKIP_DOWNLOAD=true`, set by the handler). The bucket settings are environment variables rather than code so the bucket can change without rebuilding the image, and because the SDK reads the credentials from the environment anyway.
 
 ## 5. Output bucket (Cloudflare R2)
 

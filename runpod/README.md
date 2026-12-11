@@ -81,11 +81,11 @@ The endpoint refuses jobs it can't or shouldn't run, before generating, with `{"
 |---|---|---|
 | output size (`height` × `width`) | 768 × 1344 pixels, the large size | `MAX_PIXELS` |
 | output shape | 3:1 | `MAX_ASPECT` |
-| `frames`, after rounding up | 56 (~2.3 s) | `MAX_FRAMES` |
+| `frames`, after rounding up | 124 (~5.2 s) | `MAX_FRAMES` |
 | `steps` (`quality: "full"`) | 50 | `MAX_STEPS` |
 | each input file (`images`, `video`, `audio`), downloaded or base64 | 50 MB | `MAX_INPUT_MB` |
 
-Size and shape get 6% for rounding: shapes taken from an image round each side to 32 px, which goes up to 5.6% above the pixel count and up to 3.14:1, so whatever `size` gives is always accepted. 56 frames at full / large took 518 s, under the 900 s execution timeout ([`ENDPOINT.md`](ENDPOINT.md)); raise `MAX_FRAMES` together with the timeout.
+Size and shape get 6% for rounding: shapes taken from an image round each side to 32 px, which goes up to 5.6% above the pixel count and up to 3.14:1, so whatever `size` gives is always accepted. 124 frames is the webapp's longest length (5 s). Full / large took 518 s at 56 frames, so longer would likely pass the 900 s execution timeout ([`ENDPOINT.md`](ENDPOINT.md)): the webapp's backend limits full quality above the medium size to 56 frames. Raise `MAX_FRAMES` together with the timeout.
 
 ## Progress
 

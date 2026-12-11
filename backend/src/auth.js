@@ -21,7 +21,8 @@ async function hashPassword(password, salt, iterations) {
 const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 254;
 
 /** What the pages see of a user. */
-export const publicUser = (u) => ({ name: u.name, email: u.email, plan: u.plan ? JSON.parse(u.plan) : null });
+export const publicUser = (u) => ({ name: u.name, email: u.email, plan: u.plan ? JSON.parse(u.plan) : null,
+                                    credit_cents: u.credit_cents || 0 });
 
 function cookieOf(request, name) {
   for (const part of (request.headers.get("cookie") || "").split(";")) {
