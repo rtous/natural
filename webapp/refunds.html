@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Credits & refunds · Mandy Videos</title>
+  <link rel="icon" type="image/png" href="img/favicon.png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body data-auth="optional">
+  <header class="topbar">
+    <a class="brand" href="index.html"><img class="brand-mark" src="img/logo_black.png" alt=""> Mandy Videos</a>
+    <nav>
+      <a href="new.html">New video</a>
+      <a href="requests.html">My requests <span class="badge" id="nav-active" hidden></span></a>
+    </nav>
+    <div class="user" id="user-in" hidden>
+      <span class="avatar" id="user-avatar"></span><span class="user-name" id="user-name"></span>
+      <button class="link-btn small muted-link" id="sign-out">Sign out</button>
+    </div>
+    <div class="landing-actions" id="user-out" hidden>
+      <a class="btn btn-ghost-plain btn-sm" href="signin.html">Sign in</a>
+      <a class="btn btn-primary btn-sm" href="signup.html">Sign up free</a>
+    </div>
+  </header>
+
+  <main class="page legal">
+    <h1>Credits & refunds</h1>
+    <p class="muted small">Last updated: 11 December 2026</p>
+
+    <p>Mandy Videos is paid for with prepaid credit. This page explains how credit works and when you get money or credit back.</p>
+
+    <h2>1. Buying credit</h2>
+    <p>You buy credit in packs from <i>Add credit</i> on the New video page. Payment is handled by Stripe; the credit is added to your account as soon as Stripe confirms the payment, usually within seconds. Prices are in US dollars and include any taxes that apply, unless shown otherwise at checkout.</p>
+
+    <h2>2. Spending credit</h2>
+    <p>Each video's price depends on its quality, size and length, and is shown in the summary before you press Generate. It is taken from your credit when you send the request. Without enough credit, the request isn't sent.</p>
+
+    <h2>3. Automatic refunds to your credit</h2>
+    <ul>
+      <li><b>Failed videos:</b> if a video can't be generated (a technical error, a time-out, or the GPU service losing the job), its price goes back to your credit automatically.</li>
+      <li><b>Cancelled before it starts:</b> if you cancel a request while it is still waiting in the queue, its price goes back to your credit.</li>
+      <li>A request cancelled after generation has started is not refunded, because the GPU time has been used.</li>
+    </ul>
+
+    <h2>4. Refunds of unused credit</h2>
+    <p>You can ask for a refund of credit you bought and haven't used, within 14 days of buying it, by writing to <a href="mailto:liminallabs.info@gmail.com">liminallabs.info@gmail.com</a> from your account's email address. We refund it to the original payment method, usually within 5 to 10 days. Credit already spent on videos that were generated isn't refundable, except under section 3 or where the law requires it.</p>
+    <p>If your account is closed by us without a breach on your part, we refund all your unused credit.</p>
+
+    <h2>5. Videos you're not happy with</h2>
+    <p>AI results vary, and a video may not turn out as you hoped. Generated videos aren't refundable for that reason alone. Videos deleted after their 24 hours (see <a href="terms.html">Terms</a>, section 7) aren't refunded either, so download them in time. If you believe a video is clearly broken (for example, blank or corrupted), write within those 24 hours to <a href="mailto:liminallabs.info@gmail.com">liminallabs.info@gmail.com</a> with the request's ID (shown in <i>My requests</i>, under Details) and we'll look at it.</p>
+
+    <h2>6. Right of withdrawal (EU and UK consumers)</h2>
+    <p>For digital services, you have 14 days to withdraw from the purchase. By using credit to generate a video, you ask us to provide that service immediately and acknowledge that you lose the right to withdraw for the credit used. Unused credit remains refundable as in section 4.</p>
+
+    <h2>7. Chargebacks</h2>
+    <p>Please contact us before disputing a payment with your bank: we can usually solve it faster. If a payment is reversed, we may remove the corresponding credit and suspend the account until it is settled.</p>
+
+  </main>
+
+  <footer class="site-foot">
+    <nav class="legal-links small">
+      <a href="terms.html">Terms</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="refunds.html">Credits &amp; refunds</a>
+      <a href="acceptable-use.html">Acceptable use</a>
+    </nav>
+  </footer>
+
+  <script src="js/shapes.js"></script>
+  <script src="js/pricing.js"></script>
+  <script src="js/api-mock.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/common.js"></script>
+</body>
+</html>

@@ -40,12 +40,17 @@
         return [stageLabel(r), `${Math.round(r.progress * 100)}%`, `started ${UI.ago(r.started_at)}`]
           .filter(Boolean).join(" · ");
       case "completed":
-        return `Finished ${UI.ago(r.finished_at)} · took ${UI.duration(r.finished_at - r.started_at)}`;
+        return `Finished ${UI.ago(r.finished_at)} · took ${UI.duration(r.finished_at - r.started_at)}${expiry(r)}`;
       case "failed":
-        return `Failed ${UI.ago(r.finished_at)}`;
+        return `Failed ${UI.ago(r.finished_at)}${expiry(r)}`;
       case "cancelled":
-        return `Cancelled ${UI.ago(r.finished_at)}`;
+        return `Cancelled ${UI.ago(r.finished_at)}${expiry(r)}`;
     }
+  }
+
+  /** Finished requests: when they will be deleted (UI.KEEP_HOURS). */
+  function expiry(r) {
+    return r.expires_at ? ` · deleted ${UI.until(r.expires_at)}` : "";
   }
 
   function chips(r) {

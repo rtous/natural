@@ -72,6 +72,10 @@ async function fileLink(env, request, key) {
 
 const limit = (env, name, dflt) => Number(env[name]) || dflt;
 
+/** How long a finished request (its video, reference image and prompt) is kept: 24 hours after it
+ * finishes, then the cron removes it as if its owner had (remove, below). VIDEO_KEEP_HOURS overrides. */
+const keepMs = (env) => limit(env, "VIDEO_KEEP_HOURS", 24) * 3600e3;
+
 /** The endpoint's input from the form's, checked and limited to what the webapp offers. */
 function checkInput(i) {
   if (!i || typeof i !== "object") fail(400, "Missing the video's settings.");
@@ -176,6 +180,7 @@ async function toApi(env, row, positions) {
     status: row.status, queue_position: row.status === "queued" ? positions?.get(row.id) ?? null : null,
     progress: row.progress, stage: row.stage, step: row.step, steps: row.steps, error: row.error,
     input: parse(row.input), reference: parse(row.reference), payment: parse(row.payment), output: parse(row.output),
+    expires_at: row.finished_at && !ACTIVE.has(row.status) ? row.finished_at + keepMs(env) : null,
   };
 }
 
@@ -226,11 +231,20 @@ export async function remove(request, env, id) {
     if (row.runpod_job_id) await cancelJob(env, row.runpod_job_id);
     await save(env, row, { status: "cancelled", finished_at: t, stage: null });
   }
-  const keys = [row.upload_key, row.video_key];
-  if (row.runpod_job_id) keys.push(`${row.runpod_job_id}/video.mp4`, `${row.runpod_job_id}/preview.png`);
-  await env.BUCKET.delete([...new Set(keys.filter(Boolean))]);
-  await save(env, row, { deleted_at: t, video_key: null, upload_key: null, reference: JSON.stringify({}) });
+  await purge(env, [row], t);
   return json({ ok: true });
+}
+
+/** Deletes finished requests' files (video, reference image) and hides them. Their rows, with the
+ * prompt, are erased two days later by the cron (deleted_at), as are the upload records now. */
+async function purge(env, rows, t) {
+  const keys = rows.flatMap((r) => [r.upload_key, r.video_key, ...(r.runpod_job_id ? [`${r.runpod_job_id}/video.mp4`, `${r.runpod_job_id}/preview.png`] : [])]);
+  const unique = [...new Set(keys.filter(Boolean))];
+  if (unique.length) await env.BUCKET.delete(unique);
+  for (const r of rows) {
+    if (r.upload_key) await env.DB.prepare("DELETE FROM uploads WHERE key = ?").bind(r.upload_key).run();
+    await save(env, r, { deleted_at: t, video_key: null, upload_key: null, reference: JSON.stringify({}) });
+  }
 }
 
 /** GET /api/requests/:id/video: the mp4, to its owner only. */
@@ -282,6 +296,13 @@ export async function cron(env) {
     await env.BUCKET.delete(old.map((u) => u.key));
     await env.DB.batch(old.map((u) => env.DB.prepare("DELETE FROM uploads WHERE id = ?").bind(u.id)));
   }
+  // Finished requests, 24 hours after they finished (keepMs): video, image and request removed.
+  const { results: expired } = await env.DB.prepare(
+    `SELECT * FROM requests WHERE status IN ('completed', 'failed', 'cancelled') AND deleted_at IS NULL
+     AND finished_at < ? ORDER BY finished_at LIMIT 50`,
+  ).bind(t - keepMs(env)).all();
+  if (expired.length) await purge(env, expired, t);
+
   await env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(t).run();
   await env.DB.prepare("DELETE FROM requests WHERE deleted_at < ?").bind(t - 2 * 86400e3).run();
 }

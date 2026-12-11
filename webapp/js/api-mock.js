@@ -38,6 +38,7 @@
  *       size,                  // or height + width, for "Reference image's size"
  *       aspect_ratio, match_composition,
  *       frames },              // 22, 56, 73 or 124 (1, 2, 3, 5 s; UI.LENGTHS)
+ *     expires_at,               // when finished: finished_at + 24 h, when it is deleted (UI.KEEP_HOURS)
  *     reference: { name, width, height, thumb },   // for display
  *     payment: null | { amount },                  // paid one-off (null: monthly plan)
  *     output: { width, height, frames, seconds } } // when completed
@@ -108,6 +109,10 @@ const MockAPI = (() => {
     let list = load(b);
     if (!list) list = [];
     tick(list);
+    // Finished requests are deleted 24 hours after they finish, as on the server.
+    list.forEach((r) => (r.expires_at = r.finished_at && !["queued", "running"].includes(r.status)
+      ? r.finished_at + (window.UI?.KEEP_HOURS || 24) * 3600e3 : null));
+    list = list.filter((r) => !r.expires_at || r.expires_at > now());
     save(list, b);
     return list;
   }

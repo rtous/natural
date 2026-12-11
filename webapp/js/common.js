@@ -47,6 +47,18 @@ const UI = {
     return new Date(ts).toLocaleDateString(undefined, { day: "numeric", month: "short" });
   },
 
+  // Finished requests (video, reference image, prompt) are deleted this long after they finish
+  // (backend/src/requests.js, keepMs).
+  KEEP_HOURS: 24,
+
+  /** "in 5 h", "in 40 min": how long until a time, rounded down. */
+  until(ts) {
+    const m = Math.floor((ts - Date.now()) / 60000);
+    if (m < 1) return "soon";
+    if (m < 60) return `in ${m} min`;
+    return `in ${Math.floor(m / 60)} h`;
+  },
+
   duration(ms) {
     const s = Math.max(0, Math.round(ms / 1000));
     if (s < 60) return `${s} s`;

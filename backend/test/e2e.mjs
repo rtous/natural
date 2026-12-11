@@ -27,8 +27,14 @@ function client() {
 
 /** Sets a user's credit in the local database (test/run.sh passes its folder as PERSIST). */
 function setCredit(email, cents) {
-  execFileSync("npx", ["wrangler", "d1", "execute", "natural", "--local", "--persist-to", process.env.PERSIST,
-    "--command", `UPDATE users SET credit_cents = ${cents} WHERE email = '${email}'`], { stdio: "ignore" });
+  sql(`UPDATE users SET credit_cents = ${cents} WHERE email = '${email}'`);
+}
+
+/** Runs SQL on the local database; returns the first statement's rows. */
+function sql(command) {
+  const out = execFileSync("npx", ["wrangler", "d1", "execute", "natural", "--local", "--persist-to", process.env.PERSIST,
+    "--json", "--command", command], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  return JSON.parse(out)[0]?.results || [];
 }
 
 async function check(name, fn) {
@@ -353,6 +359,28 @@ await check("stripe webhook: unpaid or expired sessions add nothing", async () =
   await stripeEvent("checkout.session.expired", { id, payment_status: "unpaid" });
   await stripeEvent("checkout.session.async_payment_succeeded", { id, payment_status: "paid" }); // too late: expired
   assert.equal(await credit(b), before);
+});
+
+await check("finished requests expire 24 h after finishing: video, image and request removed", async () => {
+  // b, who has made few videos today (a is at the daily limit).
+  setCredit("o" + email, 1000_00);
+  const r = await newRequest(b, {});
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const { r: done } = await until(b, r.data.id, (x) => x.status === "completed");
+  assert.equal(done.expires_at, done.finished_at + 24 * 3600e3);
+  const [row] = sql(`SELECT upload_key FROM requests WHERE id = '${done.id}'`);
+  assert.ok(row.upload_key);
+  // Still there just before the 24 hours, gone just after.
+  sql(`UPDATE requests SET finished_at = finished_at - ${23 * 3600e3} WHERE id = '${done.id}'`);
+  assert.equal((await fetch(`${BASE}/__scheduled?cron=*/5+*+*+*+*`)).status, 200);
+  assert.ok((await b("GET", "/api/requests")).data.some((x) => x.id === done.id));
+  sql(`UPDATE requests SET finished_at = finished_at - ${2 * 3600e3} WHERE id = '${done.id}'`);
+  assert.equal((await fetch(`${BASE}/__scheduled?cron=*/5+*+*+*+*`)).status, 200);
+  assert.ok(!(await b("GET", "/api/requests")).data.some((x) => x.id === done.id));
+  assert.equal((await b("GET", `/api/requests/${done.id}/video`)).status, 404);
+  assert.deepEqual(sql(`SELECT id FROM uploads WHERE key = '${row.upload_key}'`), []);
+  const [gone] = sql(`SELECT deleted_at, video_key, upload_key FROM requests WHERE id = '${done.id}'`);
+  assert.ok(gone.deleted_at && !gone.video_key && !gone.upload_key);
 });
 
 await check("cron runs", async () => {

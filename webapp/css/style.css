@@ -435,3 +435,29 @@ html.age-gate body > *:not(.age-overlay) { filter: blur(14px); pointer-events: n
 .landing-bg .user, .landing-bg .user .muted-link { color: #fff; }
 .landing-bg .avatar { background: rgba(255, 255, 255, .2); color: #fff; border-color: rgba(255, 255, 255, .45); }
 @media (max-width: 480px) { .landing-bg .user-name { display: none; } }
+
+/* ---------------------------------------------------------------- footer, legal pages */
+.site-foot { border-top: 1px solid var(--line); padding: 18px 24px; }
+.legal-links { display: flex; gap: 6px 18px; flex-wrap: wrap; justify-content: center; }
+.legal-links a { color: var(--muted); text-decoration: none; }
+.legal-links a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.auth-foot { border-top: 0; margin-top: auto; padding-top: 32px; }
+.landing-legal { border-top: 0; padding: 0 32px 18px; }
+.landing-legal .legal-links { justify-content: flex-start; }
+.landing-bg .landing-legal .legal-links a { color: rgba(255, 255, 255, .7); }
+.landing-bg .landing-legal .legal-links a:hover { color: #fff; }
+.landing-bg .hero { padding-bottom: 32px; }
+.consent { margin: 4px 0 0; line-height: 1.5; }
+.consent a { color: inherit; }
+
+.legal { max-width: 760px; }
+.legal h2 { font-size: 17px; margin: 30px 0 8px; display: block; }
+.legal p, .legal li { line-height: 1.65; color: #2b2b2b; }
+.legal ul { padding-left: 20px; margin: 0 0 10px; }
+.legal li { margin-bottom: 6px; }
+.legal a { text-underline-offset: 3px; }
+/* Details the operator must fill in before launch: shown in yellow until replaced. */
+.todo { background: #fff2a8; padding: 0 3px; border-radius: 3px; font-weight: 500; }
+
+/* My requests: the 24-hour deletion notice */
+.keep-note { margin: 0 0 18px; padding: 12px 14px; border-radius: 10px; background: var(--warn-bg); border: 1px solid var(--warn-line); line-height: 1.5; }
