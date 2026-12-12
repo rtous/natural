@@ -21,6 +21,7 @@ function state(job) {
     const step = Math.min(4, Math.floor(t - 1) + 1);
     return { status: "IN_PROGRESS", output: { stage: "sampling", progress: 0.1 + (0.75 * step) / 4, step, steps: 4 } };
   }
+  if (/fail oom/.test(p)) return { status: "FAILED", error: "OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB" };
   if (/fail/.test(p)) return { status: "FAILED", error: "ValueError: output 4096x32 is more elongated than 3:1" };
   return {
     status: "COMPLETED", executionTime: 3000,

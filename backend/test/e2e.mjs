@@ -227,14 +227,18 @@ await check("an upload can't be used twice", async () => {
   assert.equal(again.status, 400);
 });
 
-await check("failure: the endpoint's error is shown", async () => {
+await check("failure: told in plain words, and refunded", async () => {
   const before = await credit(a);
   const r = await newRequest(a, { prompt: "please fail", quality: "turbo8", size: "medium" });
   assert.equal(await credit(a), before - 139);
   const { r: f } = await until(a, r.data.id, (x) => x.status === "failed");
-  assert.match(f.error, /more elongated than 3:1/);
+  assert.match(f.error, /^Something went wrong/); // not the endpoint's "ValueError: ..."
   assert.equal(await credit(a), before, "a failed video gives its price back");
   assert.equal(f.payment.refunded, true);
+  const oom = await newRequest(a, { prompt: "please fail oom" });
+  const { r: f2 } = await until(a, oom.data.id, (x) => x.status === "failed");
+  assert.match(f2.error, /shorter length/);
+  assert.doesNotMatch(f2.error, /CUDA|memory/i);
   // Once only: reading it again doesn't refund again.
   await a("GET", "/api/requests");
   assert.equal(await credit(a), before);
@@ -484,6 +488,12 @@ await check("audio prompt: kept apart, sent to the endpoint after the prompt", a
   const job = await jobFor("A boat at dawn. Soft piano.");
   assert.ok(job && !("audio_prompt" in job.input));
   await until(a, r.data.id, (y) => y.status === "completed"); // not left for the queue tests
+});
+
+await check("reference video trimmed for a 1 s video (0.9 s) is accepted", async () => {
+  const r = await withVideo(v, 0, { prompt: "one second" }, { reference_video: { ...REF_VIDEO, seconds: 0.9 } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  await until(v, r.data.id, (y) => y.status === "completed");
 });
 
 await check("reference video validation: nothing is charged", async () => {

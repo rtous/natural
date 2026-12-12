@@ -30,6 +30,17 @@
       placeholder: 'A silver robot dances on a neon-lit stage with the same movements as the person in video 1. The camera stays still.',
       example: 'A clay puppet makes the same movements as the subject in video 1, in a miniature town made of cardboard. The camera follows as in video 1.',
     },
+    // A video and an image: typically, the video's movement with the image's subject.
+    swap: {
+      prompt: "Say what to take from the video and what from the image. Call them “video 1” and “image 1”.",
+      placeholder: "Make the character in video 1 look like the character in image 1.",
+      example: "Make the character in video 1 look like the character in image 1.",
+    },
+    swap2: {
+      prompt: "Say what to take from the video and what from each image. Call them “video 1”, “image 1” and “image 2”.",
+      placeholder: "Make the character in video 1 look like the character in image 1, in the place shown in image 2.",
+      example: "Make the character in video 1 look like the character in image 1, in the place shown in image 2.",
+    },
     frames: {
       use: "The video starts from the first image exactly as it is and, if you add a second one, ends at it.",
       slots: ["First frame", "Last frame (optional)"],
@@ -197,6 +208,9 @@
     const input = videoSlot.querySelector("input[type=file]");
     const dz = videoSlot.querySelector(".dropzone");
     input.addEventListener("change", () => { const f = input.files[0]; input.value = ""; loadVideo(f); });
+    // The preview plays only the part that will be used.
+    const preview = videoSlot.querySelector("video");
+    preview.addEventListener("timeupdate", () => { if (preview.currentTime >= Number(val("length")) / 24) preview.currentTime = 0; });
     videoSlot.querySelector('[data-act="change"]').addEventListener("click", (e) => { e.preventDefault(); input.click(); });
     videoSlot.querySelector('[data-act="remove"]').addEventListener("click", (e) => { e.preventDefault(); video = null; render(); });
     ["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("drag"); }));
@@ -215,7 +229,7 @@
   }
   form.querySelectorAll("[data-insert]").forEach((el) =>
     el.querySelector("button").addEventListener("click", () => insertAtCursor(el.dataset.insert === "video" ? "video 1" : `image ${Number(el.dataset.insert) + 1}`)));
-  const textFor = (s) => TEXT[s.imageUse === "reference" && !s.refImages ? "video" : s.imageUse || "none"];
+  const textFor = (s) => TEXT[!s.withVideo ? s.imageUse || "none" : !s.refImages ? "video" : images[1] ? "swap2" : "swap"];
   $("example").addEventListener("click", () => { prompt.value = textFor(state()).example; render(); });
   audioPrompt.addEventListener("input", () => render());
   prompt.addEventListener("input", () => { $("err-prompt").hidden = true; render(); });
@@ -269,13 +283,19 @@
     const [empty, busy] = videoSlot.querySelectorAll(".dz-empty");
     empty.hidden = !!(video || preparing);
     busy.hidden = !preparing;
+    const newSeconds = UI.LENGTHS.find((l) => l.frames === s.frames).seconds;
+    videoSlot.querySelector("[data-length]").textContent = `${newSeconds} s`;
     videoSlot.querySelector(".dz-filled").hidden = !video || !!preparing;
     if (video) {
       const el = videoSlot.querySelector("video");
       if (el.src !== video.url) el.src = video.url;
       videoSlot.querySelector(".dz-name").textContent = video.name;
+      const length = video.original ?? video.seconds;
       const cut = s.aspect_ratio === "image" ? !!images[0] && !sameRatio(images[0], video) : !Shapes.matches(video.width, video.height, s.aspect_ratio);
-      videoSlot.querySelector(".dz-meta").textContent = `“video 1” · ${video.seconds} s · ${Shapes.describe(video.width, video.height)}${cut ? " · its edges are cropped to the new video's shape" : ""}`;
+      videoSlot.querySelector(".dz-meta").textContent = `“video 1” · ${length} s · ${Shapes.describe(video.width, video.height)}${cut ? " · its edges are cropped to the new video's shape" : ""}`;
+      const note = videoSlot.querySelector(".dz-trim");
+      note.hidden = length <= s.frames / 24;
+      note.textContent = `Trimmed to its first ${newSeconds} s, the length of the new video.`;
     }
     $("frames-shape-hint").hidden = !(use === "frames" && images[0] && images[1] && !sameRatio(images[0], images[1]));
     $("match-desc").textContent = image
@@ -331,7 +351,7 @@
     if (!note.hidden)
       note.textContent = native.tooSmall
         ? "This image is smaller than the Small size: the video may come out blurry or blocky. Small or Medium usually give a better result."
-        : "Above the Medium size this is much slower, and needs a GPU with enough memory, like Large.";
+        : "Above the Medium size this is much slower, like Large.";
 
     // length
     const balanced = !form.querySelector('input[name="quality"][value="turbo8"]').closest(".option").hidden;
@@ -374,7 +394,6 @@
     $("sum-price").innerHTML = `<b>${price}</b> <span class="${short ? "warn-text" : "muted"} small">${
       short ? '· not enough credit · <button type="button" class="link-btn" id="price-add">Add credit</button>' : "from your credit"}</span>`;
     $("sum-pay-note").hidden = !!user;
-    $("payload").textContent = JSON.stringify({ input: { ...input, ...(given.length ? { images: given.map((i) => `<${i.name}>`) } : {}), ...(s.withVideo ? { video: `<${video.name}, 320p>` } : {}) } }, null, 2);
   }
 
   const priceCents = (input) => Math.round(Pricing.price(input) * 100);
@@ -474,6 +493,7 @@
     btn.disabled = true;
     btn.textContent = "Sending…";
     try {
+      if (request.video) request.video = await RefVideo.trim(request.video, s.frames);
       const r = await API.createRequest(request);
       keepForm(); // the next video starts from this one: users try variations
       location.href = `requests.html?new=${encodeURIComponent(r.id)}`;

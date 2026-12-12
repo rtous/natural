@@ -62,7 +62,7 @@ export async function refreshFromRunpod(env, row) {
   // the webhook never came, give up on it after an hour.
   const patch = { checked_at: now() };
   if (r.status === 404 && now() - row.created_at > 3600e3)
-    Object.assign(patch, { status: "failed", error: "The GPU service lost this request. Please try again.", finished_at: now() });
+    Object.assign(patch, { status: "failed", error: "Something went wrong and this video couldn't be generated. Please try again.", finished_at: now() });
   else if (!r.ok) console.error(`RunPod /status ${row.runpod_job_id} answered ${r.status}: ${r.text.slice(0, 300)}`);
   return save(env, row, patch);
 }
@@ -95,7 +95,7 @@ async function patchFromJob(env, row, job) {
       const out = job.output || {};
       if (out.error) return { ...failed(row, out.error), started_at: startedAt };
       const videoKey = await storeVideo(env, row, job, out);
-      if (!videoKey) return failed(row, "The video was made but couldn't be found in storage.");
+      if (!videoKey) return failed(row, "The video was made but isn't in the bucket.");
       const meta = out.meta || {};
       const frames = meta.frames_used || meta.frames || null;
       return {
@@ -108,7 +108,7 @@ async function patchFromJob(env, row, job) {
     case "CANCELLED":
       return { status: "cancelled", finished_at: t };
     case "TIMED_OUT":
-      return { ...failed(row, "It took too long and was stopped."), started_at: startedAt };
+      return { ...failed(row, "Execution timed out."), started_at: startedAt };
     case "FAILED":
       return { ...failed(row, job.error), started_at: startedAt };
     default:
@@ -117,11 +117,21 @@ async function patchFromJob(env, row, job) {
 }
 
 function failed(row, error) {
-  return { status: "failed", finished_at: now(), stage: null, error: errorMessage(error) };
+  const raw = rawError(error);
+  console.error(`Request ${row.id} failed (job ${row.runpod_job_id}): ${raw}`);
+  return { status: "failed", finished_at: now(), stage: null, error: userError(raw) };
+}
+
+/** What the user is told. The real error goes to the log only (`npx wrangler tail`, or the Worker's
+ * logs in Cloudflare): it's technical, and says how the Service works. */
+function userError(raw) {
+  if (/out of memory|OutOfMemory/i.test(raw)) return "This video was too demanding to generate. Please try a shorter length or a smaller size.";
+  if (/timed? ?out/i.test(raw)) return "This video took too long to generate and was stopped. Please try a shorter length, a smaller size or Fast quality.";
+  return "Something went wrong and this video couldn't be generated. Please try again.";
 }
 
 /** The handler's errors are "ValueError: ..." strings; a crash comes as JSON with error_message. */
-function errorMessage(error) {
+function rawError(error) {
   let msg = error;
   if (typeof msg === "string" && msg.trim().startsWith("{")) {
     try { msg = JSON.parse(msg).error_message || msg; } catch { /* keep it */ }

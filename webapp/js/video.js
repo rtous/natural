@@ -1,5 +1,5 @@
 // Reference videos, made small in the browser before uploading: 320p on the short edge (as the
-// Small size), 24 fps, silent, the first 10 s. The model uses at most as many frames as the new video has
+// Small size), 24 fps, silent, the first 10 s; on Generate, trimmed to the new video's length. The model uses at most as many frames as the new video has
 // and the endpoint resizes them to 320p anyway, so nothing useful is lost and the upload is ~1-2 MB.
 // The work is done by Mediabunny (js/vendor, MPL-2.0: https://mediabunny.dev) with the browser's own
 // codecs (WebCodecs), loaded only when a video is chosen.
@@ -22,7 +22,7 @@ const RefVideo = (() => {
     r.readAsDataURL(blob);
   });
 
-  /** {name, width, height, seconds, dataUrl, thumb, url}: a small mp4 made from the file.
+  /** {name, width, height, seconds, original (the file's own length), dataUrl, thumb, url}: a small mp4 made from the file.
    * onProgress(0..1). Throws an Error with a message for the user. */
   async function prepare(file, onProgress) {
     try {
@@ -63,9 +63,31 @@ const RefVideo = (() => {
 
       const blob = new Blob([output.target.buffer], { type: "video/mp4" });
       return {
-        name: file.name, ...size, seconds: Math.round(Math.min(seconds, 10) * 10) / 10,
+        name: file.name, ...size, seconds: Math.round(Math.min(seconds, 10) * 10) / 10, original: Math.round(seconds * 10) / 10,
         dataUrl: await dataUrl(blob), thumb: await thumbnail(M, blob), url: URL.createObjectURL(blob),
       };
+    } finally {
+      input.dispose?.();
+    }
+  }
+
+  /** A prepared video cut to its first `frames` frames, the new video's length: what is uploaded. The
+   * form keeps the long one, so a longer length can be chosen later. Nothing is encoded again. */
+  async function trim(video, frames) {
+    const end = frames / FPS;
+    const M = await import(new URL("js/vendor/mediabunny.min.mjs", document.baseURI));
+    const source = await (await fetch(video.dataUrl)).blob();
+    const input = new M.Input({ source: new M.BlobSource(source), formats: M.ALL_FORMATS });
+    try {
+      if ((await input.computeDuration()) <= end + 0.001) return video;
+      const output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: "in-memory" }), target: new M.BufferTarget() });
+      const conversion = await M.Conversion.init({ input, output, trim: { start: 0, end }, tags: {} });
+      if (!conversion.isValid) throw new Error("can't trim");
+      await conversion.execute();
+      return { ...video, seconds: Math.round(end * 10) / 10, dataUrl: await dataUrl(new Blob([output.target.buffer], { type: "video/mp4" })) };
+    } catch (e) {
+      console.warn("Reference video, trimming:", e);
+      throw new Error("Your reference video couldn't be trimmed. Please remove it and add it again.");
     } finally {
       input.dispose?.();
     }
@@ -87,5 +109,5 @@ const RefVideo = (() => {
     return c.toDataURL("image/jpeg", 0.8);
   }
 
-  return { prepare };
+  return { prepare, trim };
 })();

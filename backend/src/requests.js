@@ -157,7 +157,8 @@ function checkVideo(body) {
   if (!body.video_upload_id) return null;
   if ((body.image_use ?? "reference") !== "reference") fail(400, "A reference video can't be used with a first or last frame.");
   const seconds = Number(body.reference_video?.seconds);
-  if (!(seconds >= 1 && seconds < 60)) fail(400, "The reference video must be at least 1 second long.");
+  if (!(seconds >= 0.9 && seconds < 60)) // trimmed for a 1 s video: 22 frames, 0.9 s
+    fail(400, "The reference video must be at least 1 second long.");
   return { uploadId: String(body.video_upload_id), video: { ...checkReference(body.reference_video), seconds } };
 }
 
@@ -230,7 +231,7 @@ export async function create(request, env) {
     await save(env, row, { runpod_job_id: jobId, checked_at: now() });
   } catch (e) {
     console.error(`Request ${row.id}: ${e.stack || e}`);
-    await save(env, row, { status: "failed", finished_at: now(), error: "Couldn't reach the GPU service. Please try again." });
+    await save(env, row, { status: "failed", finished_at: now(), error: "We couldn't start this video. Please try again." });
   }
   return json(await toApi(env, row));
 }
@@ -381,7 +382,7 @@ export async function cron(env) {
     "SELECT * FROM requests WHERE status = 'queued' AND runpod_job_id IS NULL AND created_at < ? LIMIT 40",
   ).bind(t - 10 * 60e3).all();
   for (const r of unsent)
-    await save(env, r, { status: "failed", finished_at: t, error: "It could not be sent to the GPU service. Please try again." });
+    await save(env, r, { status: "failed", finished_at: t, error: "We couldn't start this video. Please try again." });
 
   // Images uploaded but never used, after a day.
   const { results: old } = await env.DB.prepare("SELECT id, key FROM uploads WHERE used = 0 AND created_at < ? LIMIT 100")

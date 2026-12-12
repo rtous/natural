@@ -28,7 +28,7 @@ Built from [`Dockerfile`](Dockerfile) (repo root as build context, Dockerfile pa
 | GPU | **48 GB, previous generation only**; uncheck 24 GB (RunPod may add it as a fallback) | see below |
 | Container configuration (start command) | **empty** | the Dockerfile's `CMD` starts the handler; anything typed here replaces it |
 | Idle timeout | **300 s** | ≈ the cold start: see below |
-| Initialization timeout | **600 s** | the worker loads the models before reporting ready (`PRELOAD=1`): 183–287 s measured, and a worker that misses the timeout is killed and restarted from scratch |
+| Initialization timeout | **1200 s** (was 600 s until 2026-12-12) | the worker loads the models before reporting ready (`PRELOAD=1`): 183–413 s measured, and a worker that misses the timeout is killed and restarted from scratch, again and again |
 | Execution timeout | **enabled, 900 s** | the slowest job measured is full / large / 56 frames, 518 s. Enabled so a stuck job can't bill forever |
 | FlashBoot | **on** | free; faster restarts. Whether it also keeps the loaded models is to be seen in the logs: no new `Models loaded in` line on a restart means it does |
 | Cached model | **off** | it caches one Hugging Face repo; our weights come from three repos plus `lora1`, in the volume's layout (`models/<repo>/<file>`), so it would need code changes. Reconsider only if cold starts are a problem |
@@ -103,6 +103,8 @@ Each endpoint has its own workers, so cold starts and idle time are paid separat
 ## Status
 
 - **2026-12-12:** `natural2` created; prompt-only generation not tested yet, nor whether `lora1` (a Ref2VA LoRA) helps or hurts there. The backend sends prompt-only and first/last-frame requests there (`RUNPOD_FL2VA_ENDPOINT_ID`); deployed, not tried with real jobs yet.
+
+- **2026-12-12, both endpoints stuck starting:** they got a job within 90 s of each other and both stopped at `Loading models from: …text-encoder-nf4.safetensors`, the one big file they share, until the 600 s timeout restarted them, about every 12 min. A worker loading alone gets through it in under 3 min. Likely cause (not proven): both reading the same file on the network volume at once. Way out: max workers 0 on one endpoint until the other says `Models loaded in`. Planned fix: natural2 gets its own copy of the files (`DIFFSYNTH_MODEL_BASE_PATH`). Until then, max workers 1 on both.
 
 - **2026-12-11:** endpoint created with the settings above.
   - **Image build:** first failed at `pip install` (the base image's Ubuntu Python refuses system-wide installs, PEP 668); fixed by installing into a venv (`Dockerfile`, commit `c96aab3`).

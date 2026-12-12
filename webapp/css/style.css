@@ -140,6 +140,7 @@ textarea:focus { background: var(--bg); border-color: var(--line-strong); outlin
 .dz-icon { font-size: 22px; color: var(--muted); }
 .dz-filled { display: flex; gap: 14px; padding: 12px; align-items: center; }
 .slot-video { margin-top: 12px; }
+.dz-trim { margin-top: 2px; font-weight: 500; }
 .slot-video .dz-empty { padding: 20px 16px; }
 .slot-video .progress { max-width: 260px; margin: 10px auto 0; background: var(--line); }
 .slot-video .progress span { transition: none; }
@@ -242,9 +243,6 @@ fieldset { border: 0; padding: 0; margin: 0; }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; margin: 0 0 14px; font-size: 13px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; font-weight: 500; }
-.payload { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
-.payload summary { cursor: pointer; color: var(--muted); }
-.payload pre { font-size: 11px; background: var(--surface); padding: 10px; border-radius: 8px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
 
 /* ---------------------------------------------------------------- requests */
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; overflow-x: auto; }
