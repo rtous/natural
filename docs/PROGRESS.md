@@ -10,8 +10,8 @@ A **low-cost video generation service**: a user uploads a reference image and a 
 |---|---|---|
 | Generation code (`infer.py`, `run_batch.py`) | repo root | works; tested on a Colab T4 (rounds 1–3) and a RunPod A40 (round 4) |
 | RunPod serverless endpoint | [`runpod/`](../runpod/) | **working** since 2026-12-11: test job OK, videos uploaded to R2 ([`ENDPOINT.md`](../runpod/ENDPOINT.md)) |
-| Webapp | [`webapp/`](../webapp/) | frontend; a mock backend in the browser (`js/api-mock.js`) for trying it |
-| Backend | [`backend/`](../backend/) | Cloudflare Worker + D1 + the R2 bucket, Free plan; tested locally against a fake RunPod, **not deployed yet** |
+| Webapp | [`webapp/`](../webapp/) | **live**, served by the backend |
+| Backend | [`backend/`](../backend/) | Cloudflare Worker + D1 + the R2 bucket, Free plan; tested locally against a fake RunPod, **live** at mandyvideos.com |
 
 The product decision behind the defaults: the webapp's default is the **cheapest acceptable quality**, Fast (turbo4) + Small, judged acceptable from the A40 test videos.
 
@@ -31,6 +31,8 @@ The product decision behind the defaults: the webapp's default is the **cheapest
 - **2026-12-11, backend** ([`backend/`](../backend/)): a Cloudflare Worker serving the webapp and its API: accounts (PBKDF2, session cookie), image upload to R2, requests sent to the RunPod endpoint with a signed image link and a webhook, status and progress from RunPod, cancel, remove, download from R2 to the owner only, a 5-minute cron as fallback. Beta without payments: 10 videos per user per day, 30 in the queue for everyone. `npm test`: 21 end-to-end checks against a fake RunPod, plus the sign-up → generate → progress → download flow clicked through in Chrome. Not deployed: needs `wrangler login`, the D1 database, the RunPod endpoint ID and two secrets (backend/README.md, Deploying).
 
 - **2026-12-12, second endpoint `natural2` (FL2VA)**, for prompt-only videos: same image, volume and settings as `natural`, plus `MODE=fl2va`. FL2VA's files were added to the volume ([`ENDPOINT.md`](../runpod/ENDPOINT.md#8-the-second-endpoint-natural2-fl2va)). The form now takes 0 to 2 images, as references (Ref2VA) or as first and last frame (FL2VA; also with no images): [`webapp/README.md`](../webapp/README.md#images). Tested locally against the fake RunPod and deployed the same day. Still to do: test `natural2` with real jobs, with and without `lora1`.
+
+- **2026-12-12, production:** the beta is over: no daily limit of videos, no beta wording, no demo-accounts script. Stripe is in live mode. Also: the form's *Advanced settings*, 10 s by default, Large up to 3 s, and a message while a GPU server starts (4–9 min from cold).
 
 ## Next steps
 

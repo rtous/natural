@@ -3,7 +3,7 @@
 
 import { requireUser } from "./auth.js";
 import { charge, priceCents, tier } from "./credit.js";
-import { ACTIVE, applyJob, cancelJob, endpointFor, endpointOf, refreshFromRunpod, runJob, save } from "./runpod.js";
+import { ACTIVE, applyJob, cancelJob, endpointFor, endpointOf, jobsInProgress, refreshFromRunpod, runJob, save } from "./runpod.js";
 import { fail, json, newId, now, origin, readJson, sign, verify } from "./util.js";
 
 const IMAGE_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
@@ -20,6 +20,8 @@ function maxFrames(quality, size) {
   if (quality === "full") return size === "large" ? 56 : 124;
   return size === "large" ? 73 : 243; // large at 124 ran out of memory on 48 GB (2026-12-11)
 }
+// A queued job starts within this on a server that is up (measured: 0-30 s); see startingEndpoints.
+const WARM_START_MS = 30e3;
 const STATUS_CHECK_MS = 3000;               // read a job's status from RunPod at most this often per request
 
 // Output limits, as runpod/handler.py's defaults (MAX_PIXELS, MAX_ASPECT, + 6% for rounding).
@@ -39,7 +41,8 @@ export async function upload(request, env) {
   if (size > MAX_UPLOAD_BYTES) fail(413, "That image is over 20 MB.");
   const day = await env.DB.prepare("SELECT COUNT(*) AS n FROM uploads WHERE user_id = ? AND created_at > ?")
     .bind(user.id, now() - 86400e3).first("n");
-  if (day >= limit(env, "DAILY_LIMIT", 10) * 5) fail(429, "Too many uploads today. Please try again tomorrow.");
+  // Uploads are free, unlike videos: a ceiling no real use reaches, against abuse of the storage.
+  if (day >= limit(env, "MAX_UPLOADS_PER_DAY", 500)) fail(429, "Too many image uploads today. Please try again tomorrow.");
 
   const id = newId("up_");
   const key = `uploads/${id}.${ext}`;
@@ -147,12 +150,6 @@ export async function create(request, env) {
   const endpoint = endpointFor(env, imageUse);
   if (!endpoint) fail(503, "Videos without a reference image aren't available yet.");
 
-  const daily = limit(env, "DAILY_LIMIT", 10);
-  const today = await env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM requests WHERE user_id = ? AND created_at > ? AND status != 'failed'",
-  ).bind(user.id, now() - 86400e3).first("n");
-  if (today >= daily)
-    fail(429, `You've reached the limit of ${daily} videos a day during the beta. Please try again tomorrow.`);
   const busy = await env.DB.prepare("SELECT COUNT(*) AS n FROM requests WHERE status IN ('queued', 'running')").first("n");
   if (busy >= limit(env, "MAX_QUEUE", 30)) fail(503, "We're very busy right now. Please try again in a few minutes.");
 
@@ -201,7 +198,7 @@ export async function create(request, env) {
 // ---------------------------------------------------------------------------- reading
 
 /** The request as the pages see it (webapp/js/api.js, top). */
-async function toApi(env, row, positions) {
+async function toApi(env, row, positions, starting) {
   if (row.status === "queued" && !positions) positions = await queuePositions(env);
   const parse = (s) => (s ? JSON.parse(s) : null);
   const ref = parse(row.reference);
@@ -209,6 +206,7 @@ async function toApi(env, row, positions) {
   return {
     id: row.id, created_at: row.created_at, started_at: row.started_at, finished_at: row.finished_at,
     status: row.status, queue_position: row.status === "queued" ? positions?.get(row.id) ?? null : null,
+    server_starting: row.status === "queued" && !!starting?.has(endpointOf(env, row)),
     progress: row.progress, stage: row.stage, step: row.step, steps: row.steps, error: row.error,
     input: parse(row.input), references, image_use: references.length ? row.image_use || "reference" : null,
     payment: parse(row.payment), output: parse(row.output),
@@ -226,6 +224,22 @@ async function queuePositions(env) {
   }));
 }
 
+/** The endpoints, among those of these queued requests, that are starting a server (4 to 9 minutes:
+ * the models load before the first job): jobs have waited longer than a server that is up takes,
+ * and RunPod is generating nothing there. */
+async function startingEndpoints(env, queued) {
+  const starting = new Set();
+  for (const e of new Set(queued.map((r) => endpointOf(env, r)))) {
+    const oldest = Math.min(...queued.filter((r) => endpointOf(env, r) === e).map((r) => r.created_at));
+    // Between two jobs nothing is in progress for a moment: count from the last one's end.
+    const ended = await env.DB.prepare(
+      "SELECT MAX(finished_at) AS t FROM requests WHERE runpod_endpoint = ? AND started_at IS NOT NULL",
+    ).bind(e).first("t");
+    if (now() - Math.max(oldest, ended || 0) > WARM_START_MS && (await jobsInProgress(env, e)) === 0) starting.add(e);
+  }
+  return starting;
+}
+
 /** GET /api/requests[?active=1]: the user's requests, newest first; active ones refreshed from RunPod. */
 export async function list(request, env) {
   const user = await requireUser(request, env);
@@ -237,8 +251,9 @@ export async function list(request, env) {
   const due = rows.filter((r) => ACTIVE.has(r.status) && r.runpod_job_id && !(now() - (r.checked_at || 0) < STATUS_CHECK_MS));
   await Promise.all(due.slice(0, 10).map((r) => refreshFromRunpod(env, r).catch((e) => console.error(e.stack || e))));
   const positions = rows.some((r) => r.status === "queued") ? await queuePositions(env) : null;
+  const starting = await startingEndpoints(env, rows.filter((r) => r.status === "queued" && r.runpod_job_id));
   const shown = activeOnly ? rows.filter((r) => ACTIVE.has(r.status)) : rows;
-  return json(await Promise.all(shown.map((r) => toApi(env, r, positions))));
+  return json(await Promise.all(shown.map((r) => toApi(env, r, positions, starting))));
 }
 
 async function ownRequest(request, env, id) {
@@ -258,8 +273,8 @@ export async function cancel(request, env, id) {
   return json(await toApi(env, row));
 }
 
-/** DELETE /api/requests/:id: hides the request and deletes its files. The row stays two days
- * (deleted_at), so deleting videos doesn't make room under the daily limit. */
+/** DELETE /api/requests/:id: hides the request and deletes its files. Its row stays two
+ * more days (deleted_at), then the cron erases it. */
 export async function remove(request, env, id) {
   const row = await ownRequest(request, env, id);
   const t = now();

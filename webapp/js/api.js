@@ -26,6 +26,7 @@
  *   { id, created_at, started_at, finished_at,
  *     status: "queued" | "running" | "completed" | "failed" | "cancelled",
  *     queue_position,           // when queued
+ *     server_starting,          // queued while its GPU server starts (4 to 9 minutes)
  *     progress,                 // 0..1 when running; only grows
  *     stage, step, steps,       // when running, from the endpoint's progress updates (runpod/README.md#progress):
  *                               // stage "loading" | "preparing" | "sampling" | "decoding" | "uploading";

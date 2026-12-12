@@ -15,19 +15,19 @@ The webapp's backend: one **Cloudflare Worker** serving the pages ([`../webapp`]
 
 1. The form uploads the images, if any (`PUT /api/uploads`, one each, scaled in the browser to a 1024-px short edge, what the endpoint uses), then creates the request (`POST /api/requests`). The Worker checks the settings and limits, then sends the job to RunPod's `/run` with the images' signed links and a signed **webhook**. The **endpoint depends on the images** (`endpointFor` in `src/runpod.js`): reference images → Ref2VA (`RUNPOD_ENDPOINT_ID`); a first (and last) frame, or no images → FL2VA (`RUNPOD_FL2VA_ENDPOINT_ID`; left empty, those requests are refused). Each request stores the endpoint its job went to (`runpod_endpoint`), for its status, cancelling and its place in the queue.
 2. While *My requests* is open it polls `GET /api/requests` (every 3 s while something is active); each poll reads the active jobs' status from RunPod (at most every 3 s per request), including the **progress** the handler reports ([`runpod/README.md`](../runpod/README.md#progress)).
+   **Cold starts:** a request queued for over 30 s while RunPod's `/health` says nothing is being generated on its endpoint is marked `server_starting`, and the page explains the wait (`startingEndpoints` in `src/requests.js`). Measured: 0–30 s with a server up, 4–9 min from cold.
 3. When the job ends RunPod calls the webhook, so the request finishes even with no page open. A **cron every 5 minutes** reads the status of jobs whose webhook never came, and cleans up: **finished requests 24 hours after they finish** (video, reference image and upload record deleted; the request hidden, as if its owner removed it), unused uploads after a day, expired sessions, and hidden requests' rows two days later.
 4. The video is downloaded through `GET /api/requests/:id/video`, which checks the owner. The endpoint's own 7-day presigned links aren't used, so videos last until the user removes them.
 
 ## Limits
 
-- **`DAILY_LIMIT`** (10) videos per user per 24 h. Failed ones don't count; removed ones do.
+- No limit on videos per user: each one is paid from their credit. Image uploads, which are free, stop at **`MAX_UPLOADS_PER_DAY`** (500, not in `wrangler.jsonc`) per user per 24 h, against abuse of the storage.
 - **`VIDEO_KEEP_HOURS`** (24): how long a finished request and its video are kept. The webapp says 24 hours (`UI.KEEP_HOURS` and the legal pages), so change those too.
 - **`MAX_QUEUE`** (30) queued + running videos for everyone together; above it new requests get "We're very busy".
 - Output size, shape and frames are checked as the endpoint does ([`runpod/README.md`](../runpod/README.md#limits)); `frames` must be one of the form's lengths (22, 56, 73, 124, 243; 22 when absent), up to what the quality and size allow (`maxFrames` in `src/requests.js`: full 124, or 56 above the medium size; large 73, as 124 ran out of GPU memory; the rest 243), because of the endpoint's timeout and memory. Images up to 20 MB (JPG, PNG, WebP).
-- **Credit** (`src/credit.js`): each account has a prepaid credit in cents (`users.credit_cents`, 0 at sign-up). Generate takes the video's price (the table in `webapp/js/pricing.js`, repeated in `src/credit.js`) from it in one conditional update; without enough credit the request is refused (402). A video that fails, or is cancelled before it starts running, gets its price back, once. Users buy credit with Stripe (Payments, below). `scripts/demo-users.mjs` creates `demo1@gmail.com` and `demo2@gmail.com` ($1,000 each; the password comes from `DEMO_PASSWORD`, never the repo), and SQL can set anyone's.
-- **Paying per video or by monthly plan is off**: `/api/checkout` and `/api/billing/subscribe` answer 501, and the webapp (`API.PAYMENTS = false`) skips the payment page. Credit is bought instead (Payments, below).
+- **Credit** (`src/credit.js`): each account has a prepaid credit in cents (`users.credit_cents`, 0 at sign-up). Generate takes the video's price (the table in `webapp/js/pricing.js`, repeated in `src/credit.js`) from it in one conditional update; without enough credit the request is refused (402). A video that fails, or is cancelled before it starts running, gets its price back, once. Users buy credit with Stripe (Payments, below). SQL can set anyone's.
 
-Change `DAILY_LIMIT` / `MAX_QUEUE` in `wrangler.jsonc` and deploy.
+Change `MAX_QUEUE` in `wrangler.jsonc` and deploy.
 
 ## Free plan
 
@@ -73,8 +73,6 @@ Once per account. **No keys go in this repo** (it is public) or in a chat: secre
 The R2 bucket binding (`natural`) needs no key: the Worker reaches the bucket directly. The R2 API token in the RunPod endpoint stays as it is.
 
 Later deploys: `npx wrangler deploy` (the pages too: they're part of the Worker). New tables or columns: a new file in `migrations/`, then `npx wrangler d1 migrations apply natural --remote` (before deploying the code that uses them).
-
-Demo accounts: `DEMO_PASSWORD=... node scripts/demo-users.mjs --remote` (or `--local`). It creates them, or resets their password and credit.
 
 ## Payments (Stripe)
 

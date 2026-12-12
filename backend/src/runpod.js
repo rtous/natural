@@ -41,6 +41,19 @@ export async function cancelJob(env, row) {
   if (!r.ok) console.error(`RunPod /cancel ${row.runpod_job_id} answered ${r.status}: ${r.text.slice(0, 300)}`);
 }
 
+/** How many jobs an endpoint is generating right now, or null if RunPod doesn't say. Its worker
+ * counts don't help to tell a cold start: "idle" is a worker that is shut down, "running" includes
+ * one still loading the models. */
+export async function jobsInProgress(env, endpoint) {
+  try {
+    const n = (await call(env, endpoint, "GET", "health")).data?.jobs?.inProgress;
+    return typeof n === "number" ? n : null;
+  } catch (e) {
+    console.error(`RunPod /health ${endpoint}: ${e}`);
+    return null;
+  }
+}
+
 /** Reads a request's job from RunPod and saves what changed. Returns the updated row. */
 export async function refreshFromRunpod(env, row) {
   const r = await call(env, endpointOf(env, row), "GET", `status/${row.runpod_job_id}`);

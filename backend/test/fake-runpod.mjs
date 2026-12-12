@@ -69,6 +69,10 @@ const server = http.createServer(async (req, res) => {
     }
     return send(200, { id: job.id, status: "IN_QUEUE" });
   }
+  if (req.method === "GET" && (m = req.url.match(/^\/v2\/(\w+)\/health$/))) {
+    const count = (s) => [...jobs.values()].filter((j) => j.endpoint === m[1] && state(j).status === s).length;
+    return send(200, { jobs: { inProgress: count("IN_PROGRESS"), inQueue: count("IN_QUEUE") }, workers: { idle: 1 } });
+  }
   if (req.method === "GET" && (m = req.url.match(/^\/v2\/(\w+)\/status\/([\w-]+)$/))) {
     const job = jobs.get(m[2]);
     return job && job.endpoint === m[1] ? send(200, { id: job.id, ...state(job) }) : send(404, { error: "job not found" });

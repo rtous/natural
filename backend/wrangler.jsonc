@@ -36,7 +36,6 @@
     "RUNPOD_ENDPOINT_ID": "0di12rar1vbhkb",       // natural (Ref2VA)
     "RUNPOD_FL2VA_ENDPOINT_ID": "2ghsvz0htk7qyj", // natural2 (FL2VA)
     "RUNPOD_API_BASE": "https://api.runpod.ai/v2",
-    "DAILY_LIMIT": "10",                          // videos per user per 24 h (failed ones don't count)
     "MAX_QUEUE": "30"                             // queued + running videos, all users together
   }
 }

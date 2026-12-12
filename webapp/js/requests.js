@@ -35,6 +35,7 @@
   function detail(r) {
     switch (r.status) {
       case "queued":
+        if (r.server_starting) return `Starting a GPU server · waiting for ${UI.duration(Date.now() - r.created_at)}`;
         return r.queue_position === 1 ? "Next in the queue" : `Position ${r.queue_position} in the queue`;
       case "running":
         return [stageLabel(r), `${Math.round(r.progress * 100)}%`, `started ${UI.ago(r.started_at)}`]
@@ -46,6 +47,13 @@
       case "cancelled":
         return `Cancelled ${UI.ago(r.finished_at)}${expiry(r)}`;
     }
+  }
+
+  /** Queued while a GPU server starts (none was running): measured, 4 to 9 minutes. */
+  function startingNote(r) {
+    return Date.now() - r.created_at < 10 * 60e3
+      ? "No GPU server was running, so one is being started for your video. It usually takes 5 to 10 minutes; the next videos will start sooner. You can close this page."
+      : "The server is taking longer than usual to start. Your video keeps its place, and you can cancel it for a full refund.";
   }
 
   /** Finished requests: when they will be deleted (UI.KEEP_HOURS). */
@@ -94,6 +102,7 @@
           <p class="req-prompt">${UI.esc(r.input.prompt)}</p>
           ${r.status === "running" ? `<div class="progress"><span style="width:${(r.progress * 100).toFixed(1)}%"></span></div>` : ""}
           ${r.status === "failed" ? `<div class="req-error small">${UI.esc(r.error || "Unknown error")}</div>` : ""}
+          ${r.server_starting ? `<div class="req-note small">${startingNote(r)}</div>` : ""}
           <div class="chips">${chips(r)}</div>
           <div class="req-more" ${isOpen ? "" : "hidden"}>
             <dl class="kv small">

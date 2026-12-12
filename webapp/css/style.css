@@ -271,6 +271,8 @@ fieldset { border: 0; padding: 0; margin: 0; }
   margin: 6px 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .req.open .req-prompt { -webkit-line-clamp: unset; }
+/* queued while a server starts */
+.req-note { margin-bottom: 8px; padding: 8px 12px; background: var(--surface); border-radius: 8px; }
 .req-error { color: var(--danger); margin-bottom: 6px; }
 .req-more { margin-top: 10px; }
 .req-more .kv { margin: 0; }

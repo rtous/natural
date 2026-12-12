@@ -283,14 +283,6 @@ await check("delete: gone from the list, video gone", async () => {
   assert.equal((await a("GET", `/api/requests/${doneId}/video`)).status, 404);
 });
 
-await check("daily limit (DAILY_LIMIT=6 in the test setup; failed ones don't count)", async () => {
-  // a has: completed (deleted: still counts), slow once, failed, hook, hookq, cancelled = 5 counted. One more fits.
-  assert.equal((await newRequest(a, { prompt: "slow 6" })).status, 200);
-  const r = await newRequest(a, { prompt: "slow 7" });
-  assert.equal(r.status, 429);
-  assert.match(r.data.error, /limit of 6 videos a day/);
-});
-
 await check("signed file links: no or bad signature refused", async () => {
   assert.equal((await fetch(`${BASE}/api/files/uploads/up_x.jpg`)).status, 403);
   assert.equal((await fetch(`${BASE}/api/files/uploads/up_x.jpg?exp=9999999999&sig=abc`)).status, 403);
@@ -365,7 +357,6 @@ await check("stripe webhook: unpaid or expired sessions add nothing", async () =
 });
 
 await check("finished requests expire 24 h after finishing: video, image and request removed", async () => {
-  // b, who has made few videos today (a is at the daily limit).
   setCredit("o" + email, 1000_00);
   const r = await newRequest(b, {});
   assert.equal(r.status, 200, JSON.stringify(r.data));
@@ -449,6 +440,24 @@ await check("queue positions: counted per endpoint", async () => {
   assert.equal(pos[t.data.id], 1); // the only one on FL2VA, whatever waits on Ref2VA
   assert.equal(pos[i.data.id], queued("ref2va"));
   for (const x of [t, i]) await c("POST", `/api/requests/${x.data.id}/cancel`);
+});
+
+await check("a cold start is told: queued over 30 s with nothing generating on its endpoint", async () => {
+  const d = client();
+  assert.equal((await d("POST", "/api/auth/signup", { name: "Fourth", email: "d" + email, password: "12345678" })).status, 200);
+  setCredit("d" + email, 1000_00);
+  const r = await withImages(d, 0, null, { prompt: "hookq cold" }); // stays queued on the fake
+  const get = async () => (await d("GET", "/api/requests")).data.find((x) => x.id === r.data.id);
+  assert.equal((await get()).server_starting, false, "too early to tell");
+  // As if everything on FL2VA had happened a minute earlier.
+  const earlier = () => sql("UPDATE requests SET created_at = created_at - 60000, finished_at = finished_at - 60000 WHERE runpod_endpoint = 'fl2va'");
+  earlier();
+  assert.equal((await get()).server_starting, true);
+  // Something is generating there: it's just the queue.
+  const other = await withImages(d, 0, null, { prompt: "slow other" });
+  await until(d, other.data.id, (x) => x.status === "running");
+  assert.equal((await get())?.server_starting, false);
+  for (const x of [r, other]) await d("POST", `/api/requests/${x.data.id}/cancel`);
 });
 
 await check("image validation: nothing is charged", async () => {
