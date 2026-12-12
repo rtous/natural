@@ -7,6 +7,11 @@ import { ACTIVE, applyJob, cancelJob, endpointFor, endpointOf, jobsInProgress, r
 import { fail, json, newId, now, origin, readJson, sign, verify } from "./util.js";
 
 const IMAGE_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+// The browser sends reference videos already small: 320p, 24 fps, 10 s, ~1-2 MB (webapp/js/video.js).
+const VIDEO_TYPE = "video/mp4";
+const MAX_VIDEO_BYTES = 10 * 1024 * 1024;
+// The short edge the endpoint resizes a reference video to, as the Small size (its default is 768).
+const REF_VIDEO_SHORT_EDGE = 320;
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;  // the form scales images to ~1-2 MB; 20 MB as in its own check
 const FILE_LINK_SECONDS = 24 * 3600;        // how long RunPod can download the image (queue + retries)
 // The form's lengths (webapp/js/common.js, UI.LENGTHS): 1, 2, 3, 5, 10 s as frame counts the model
@@ -16,8 +21,12 @@ const DEFAULT_FRAMES = 22;                  // pages from before the length choi
 
 /** The longest length a quality and priced size allow, as UI.maxFrames in webapp/js/common.js:
  * longer would likely pass the endpoint's 900 s timeout or its GPU memory. */
-function maxFrames(quality, size) {
-  if (quality === "full") return size === "large" ? 56 : 124;
+function maxFrames(quality, size, withVideo) {
+  // A reference video takes memory and time too, like as many more frames at 320p. Estimated from
+  // what is known to fit (Medium, 243 frames); not measured.
+  if (withVideo && size === "medium") return quality === "full" ? 73 : 124;
+  // Full / small at 243 is being tried: same memory as Fast, ~6-10 min expected (900 s timeout).
+  if (quality === "full") return size === "large" ? 56 : size === "small" && !withVideo ? 243 : 124;
   return size === "large" ? 73 : 243; // large at 124 ran out of memory on 48 GB (2026-12-11)
 }
 // A queued job starts within this on a server that is up (measured: 0-30 s); see startingEndpoints.
@@ -30,19 +39,21 @@ const MAX_ASPECT = 3 * 1.06;
 
 // ---------------------------------------------------------------------------- uploads
 
-/** PUT /api/uploads, body: the image's bytes. Stored in R2 as is; returns {id}. */
+/** PUT /api/uploads, body: an image's bytes, or a reference video's (mp4). Stored in R2 as is; returns {id}. */
 export async function upload(request, env) {
   const user = await requireUser(request, env);
   const type = (request.headers.get("content-type") || "").split(";")[0].trim();
-  const ext = IMAGE_TYPES[type];
+  const isVideo = type === VIDEO_TYPE;
+  const ext = isVideo ? "mp4" : IMAGE_TYPES[type];
   if (!ext) fail(415, "Please use a JPG, PNG or WebP image.");
   const size = Number(request.headers.get("content-length") || 0);
-  if (!size || !request.body) fail(411, "The image is empty.");
+  if (!size || !request.body) fail(411, "The file is empty.");
+  if (isVideo && size > MAX_VIDEO_BYTES) fail(413, "That video is over 10 MB.");
   if (size > MAX_UPLOAD_BYTES) fail(413, "That image is over 20 MB.");
   const day = await env.DB.prepare("SELECT COUNT(*) AS n FROM uploads WHERE user_id = ? AND created_at > ?")
     .bind(user.id, now() - 86400e3).first("n");
   // Uploads are free, unlike videos: a ceiling no real use reaches, against abuse of the storage.
-  if (day >= limit(env, "MAX_UPLOADS_PER_DAY", 500)) fail(429, "Too many image uploads today. Please try again tomorrow.");
+  if (day >= limit(env, "MAX_UPLOADS_PER_DAY", 500)) fail(429, "Too many uploads today. Please try again tomorrow.");
 
   const id = newId("up_");
   const key = `uploads/${id}.${ext}`;
@@ -79,20 +90,30 @@ const limit = (env, name, dflt) => Number(env[name]) || dflt;
  * finishes, then the cron removes it as if its owner had (remove, below). VIDEO_KEEP_HOURS overrides. */
 const keepMs = (env) => limit(env, "VIDEO_KEEP_HOURS", 24) * 3600e3;
 
+/** What the model gets: the audio prompt goes after the main one, as another sentence. */
+function fullPrompt(prompt, audio) {
+  if (!audio) return prompt;
+  return `${prompt}${/[.!?…"”'’)\]]$/.test(prompt) ? "" : "."} ${audio}`;
+}
+
 /** The endpoint's input from the form's, checked and limited to what the webapp offers.
- * imageUse: "reference", "frames" or null (no images); see checkImages. */
-function checkInput(i, imageUse) {
+ * imageUse: "reference", "frames" or null (nothing); see checkImages.
+ * withImages, withVideo: what "reference" has. */
+function checkInput(i, imageUse, withImages, withVideo) {
   if (!i || typeof i !== "object") fail(400, "Missing the video's settings.");
   const prompt = String(i.prompt || "").trim();
   if (!prompt) fail(400, "Please write a prompt.");
   if (prompt.length > 2000) fail(400, "The prompt is too long (2000 characters at most).");
+  const audio = String(i.audio_prompt || "").trim();
+  if (audio.length > 500) fail(400, "The audio prompt is too long (500 characters at most).");
   if (!["turbo4", "turbo8", "full"].includes(i.quality)) fail(400, "Unknown quality.");
   if (!["landscape", "portrait", "square", "image"].includes(i.aspect_ratio)) fail(400, "Unknown shape.");
-  if (!imageUse && i.aspect_ratio === "image") fail(400, "Without an image, please choose the video's shape.");
+  if (!withImages && i.aspect_ratio === "image") fail(400, "Without an image, please choose the video's shape.");
   // Another shape would leave black bars in every frame (docs/TESTS.md, round 3).
   if (imageUse === "frames" && i.aspect_ratio !== "image") fail(400, "With a first frame, the video takes that image's shape.");
   const input = { prompt, quality: i.quality, aspect_ratio: i.aspect_ratio };
-  if (imageUse === "reference") input.match_composition = i.match_composition !== false; // Ref2VA only
+  if (audio) input.audio_prompt = audio;
+  if (imageUse === "reference" && withImages) input.match_composition = i.match_composition !== false; // Ref2VA only
   const frames = i.frames == null ? DEFAULT_FRAMES : Number(i.frames);
   if (!FRAMES.includes(frames)) fail(400, "Unknown video length.");
   input.frames = frames;
@@ -109,8 +130,8 @@ function checkInput(i, imageUse) {
     if (!["small", "medium", "large"].includes(i.size)) fail(400, "Unknown size.");
     input.size = i.size;
   }
-  const max = maxFrames(input.quality, tier(input));
-  if (frames > max) fail(400, `That quality and size allow videos up to ${Math.round(max / 24)} seconds.`);
+  const max = maxFrames(input.quality, tier(input), withVideo);
+  if (frames > max) fail(400, `That quality and size${withVideo ? ", with a reference video," : ""} allow videos up to ${Math.round(max / 24)} seconds.`);
   return input;
 }
 
@@ -131,6 +152,15 @@ function checkImages(body) {
            references: references.map(checkReference) };
 }
 
+/** The reference video: {uploadId, video} or null. One at most, only as a reference (Ref2VA). */
+function checkVideo(body) {
+  if (!body.video_upload_id) return null;
+  if ((body.image_use ?? "reference") !== "reference") fail(400, "A reference video can't be used with a first or last frame.");
+  const seconds = Number(body.reference_video?.seconds);
+  if (!(seconds >= 1 && seconds < 60)) fail(400, "The reference video must be at least 1 second long.");
+  return { uploadId: String(body.video_upload_id), video: { ...checkReference(body.reference_video), seconds } };
+}
+
 function checkReference(r) {
   if (!r || typeof r !== "object") fail(400, "Missing the image's details.");
   const thumb = String(r.thumb || "");
@@ -141,12 +171,15 @@ function checkReference(r) {
   return { name: String(r.name || "image").slice(0, 200), width, height, thumb };
 }
 
-/** POST /api/requests {input, image_use, upload_ids, references}: queues a video (checkImages). */
+/** POST /api/requests {input, image_use, upload_ids, references, video_upload_id, reference_video}:
+ * queues a video (checkImages, checkVideo). */
 export async function create(request, env) {
   const user = await requireUser(request, env);
   const body = await readJson(request);
-  const { imageUse, uploadIds, references } = checkImages(body);
-  const input = checkInput(body.input, imageUse);
+  const { imageUse: use, uploadIds, references } = checkImages(body);
+  const refVideo = checkVideo(body);
+  const imageUse = refVideo ? "reference" : use;
+  const input = checkInput(body.input, imageUse, uploadIds.length > 0, !!refVideo);
   const endpoint = endpointFor(env, imageUse);
   if (!endpoint) fail(503, "Videos without a reference image aren't available yet.");
 
@@ -154,12 +187,15 @@ export async function create(request, env) {
   if (busy >= limit(env, "MAX_QUEUE", 30)) fail(503, "We're very busy right now. Please try again in a few minutes.");
 
   const ups = [];
-  for (const id of uploadIds) {
+  for (const id of [...uploadIds, ...(refVideo ? [refVideo.uploadId] : [])]) {
     const up = await env.DB.prepare("SELECT * FROM uploads WHERE id = ? AND user_id = ?").bind(id, user.id).first();
-    if (!up) fail(400, "The image upload was not found. Please choose the image again.");
-    if (up.used || ups.some((u) => u.id === up.id)) fail(400, "That image upload was already used. Please choose the image again.");
+    if (up && (up.content_type === VIDEO_TYPE) !== (ups.length === uploadIds.length)) fail(400, "That file is of the wrong kind.");
+    if (!up) fail(400, "An upload was not found. Please choose the file again.");
+    if (up.used || ups.some((u) => u.id === up.id)) fail(400, "That upload was already used. Please choose the file again.");
     ups.push(up);
   }
+  const imageUps = ups.slice(0, uploadIds.length);
+  const videoUp = ups[uploadIds.length];
 
   // The price comes out of the user's credit now; failed or cancelled-while-queued videos give it back.
   const cents = priceCents(input);
@@ -169,7 +205,8 @@ export async function create(request, env) {
     status: "queued", progress: 0, stage: null, step: null, steps: null, error: null,
     input: JSON.stringify(input), reference: JSON.stringify(references), image_use: imageUse, output: null,
     payment: JSON.stringify({ amount: cents / 100, cents, method: "credit" }),
-    upload_key: ups[0]?.key ?? null, upload_key_2: ups[1]?.key ?? null,
+    upload_key: imageUps[0]?.key ?? null, upload_key_2: imageUps[1]?.key ?? null,
+    upload_key_video: videoUp?.key ?? null, reference_video: refVideo && JSON.stringify(refVideo.video),
     runpod_endpoint: endpoint, runpod_job_id: null, video_key: null, checked_at: null, deleted_at: null,
   };
   try {
@@ -185,8 +222,11 @@ export async function create(request, env) {
 
   try {
     const webhook = `${origin(env, request)}/api/runpod/webhook/${row.id}?sig=${await sign(env, `webhook:${row.id}`)}`;
-    const images = await Promise.all(ups.map((up) => fileLink(env, request, up.key)));
-    const jobId = await runJob(env, endpoint, images.length ? { ...input, images } : input, webhook);
+    const { audio_prompt, ...job } = input; // the endpoint takes one prompt
+    job.prompt = fullPrompt(input.prompt, audio_prompt);
+    if (imageUps.length) job.images = await Promise.all(imageUps.map((up) => fileLink(env, request, up.key)));
+    if (videoUp) Object.assign(job, { video: await fileLink(env, request, videoUp.key), ref_video_short_edge: REF_VIDEO_SHORT_EDGE });
+    const jobId = await runJob(env, endpoint, job, webhook);
     await save(env, row, { runpod_job_id: jobId, checked_at: now() });
   } catch (e) {
     console.error(`Request ${row.id}: ${e.stack || e}`);
@@ -208,7 +248,8 @@ async function toApi(env, row, positions, starting) {
     status: row.status, queue_position: row.status === "queued" ? positions?.get(row.id) ?? null : null,
     server_starting: row.status === "queued" && !!starting?.has(endpointOf(env, row)),
     progress: row.progress, stage: row.stage, step: row.step, steps: row.steps, error: row.error,
-    input: parse(row.input), references, image_use: references.length ? row.image_use || "reference" : null,
+    input: parse(row.input), references, reference_video: parse(row.reference_video),
+    image_use: references.length || row.reference_video ? row.image_use || "reference" : null,
     payment: parse(row.payment), output: parse(row.output),
     expires_at: row.finished_at && !ACTIVE.has(row.status) ? row.finished_at + keepMs(env) : null,
   };
@@ -286,16 +327,17 @@ export async function remove(request, env, id) {
   return json({ ok: true });
 }
 
-/** Deletes finished requests' files (video, images) and hides them. Their rows, with the
- * prompt, are erased two days later by the cron (deleted_at), as are the upload records now. */
+/** Deletes finished requests' files and prompt, and hides them. What is left of the row (settings,
+ * price, dates) is erased two days later by the cron (deleted_at). */
 async function purge(env, rows, t) {
-  const keys = rows.flatMap((r) => [r.upload_key, r.upload_key_2, r.video_key, ...(r.runpod_job_id ? [`${r.runpod_job_id}/video.mp4`, `${r.runpod_job_id}/preview.png`] : [])]);
+  const keys = rows.flatMap((r) => [r.upload_key, r.upload_key_2, r.upload_key_video, r.video_key, ...(r.runpod_job_id ? [`${r.runpod_job_id}/video.mp4`, `${r.runpod_job_id}/preview.png`] : [])]);
   const unique = [...new Set(keys.filter(Boolean))];
   if (unique.length) await env.BUCKET.delete(unique);
   for (const r of rows) {
-    for (const key of [r.upload_key, r.upload_key_2])
+    for (const key of [r.upload_key, r.upload_key_2, r.upload_key_video])
       if (key) await env.DB.prepare("DELETE FROM uploads WHERE key = ?").bind(key).run();
-    await save(env, r, { deleted_at: t, video_key: null, upload_key: null, upload_key_2: null, reference: "[]" });
+    await save(env, r, { deleted_at: t, video_key: null, upload_key: null, upload_key_2: null, upload_key_video: null,
+      reference: "[]", reference_video: null, input: JSON.stringify({ ...JSON.parse(r.input), prompt: "", audio_prompt: undefined }), error: null });
   }
 }
 

@@ -3,13 +3,12 @@
 
 import { fail } from "./util.js";
 
-// Cents, by frames: 22 (1 s), 56 (2 s), 73 (3 s), 124 (5 s), 243 (10 s): the 1 s price x1, x1.5,
-// x2, x3, x5, rounded to .49 / .99 (webapp/js/pricing.js explains). Not every combination is
-// allowed (requests.js, maxFrames).
+// Cents, by frames: 22 (1 s), 56 (2 s), 73 (3 s), 124 (5 s), 243 (10 s)
+// (webapp/js/pricing.js explains). Not every combination is allowed (requests.js, maxFrames).
 const PRICES = {
-  turbo4: { small: [99, 149, 199, 299, 499],  medium: [149, 199, 299, 449, 749], large: [199, 299, 399, 599, 999] },
-  turbo8: { small: [149, 199, 299, 449, 749], medium: [199, 299, 399, 599, 999], large: [299, 449, 599, 899, 1499] },
-  full:   { small: [249, 349, 499, 749, 1249], medium: [349, 499, 699, 1049, 1749], large: [499, 749, 999, 1499, 2499] },
+  turbo4: { small: [99, 119, 139, 169, 249], medium: [119, 149, 179, 229, 349], large: [149, 199, 249, 329, 549] },
+  turbo8: { small: [119, 139, 169, 199, 299], medium: [139, 179, 219, 279, 449], large: [179, 249, 299, 399, 649] },
+  full:   { small: [129, 169, 199, 249, 399], medium: [159, 219, 259, 349, 599], large: [199, 299, 369, 549, 899] },
 };
 const FRAMES = [22, 56, 73, 124, 243];
 

@@ -17,7 +17,7 @@ const ROUTES = [
   ["POST", `/api/requests/${ID}/cancel`, cancel],
   ["DELETE", `/api/requests/${ID}`, remove],
   ["GET", `/api/requests/${ID}/video`, video],
-  ["GET", "/api/files/(uploads/[\\w-]+\\.(?:jpg|png|webp))", file],
+  ["GET", "/api/files/(uploads/[\\w-]+\\.(?:jpg|png|webp|mp4))", file],
   ["POST", `/api/runpod/webhook/${ID}`, webhook],
   ["GET", "/api/credit/packs", creditPacks],
   ["POST", "/api/credit/checkout", creditCheckout],

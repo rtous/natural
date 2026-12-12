@@ -150,12 +150,29 @@ async function storeVideo(env, row, job, out) {
   return null;
 }
 
+/** Deletes the images and reference video a request was made from. Returns the columns to clear;
+ * if the bucket fails, none: they are tried again when the request is removed (requests.js, purge). */
+async function deleteUploads(env, row) {
+  const keys = [row.upload_key, row.upload_key_2, row.upload_key_video].filter(Boolean);
+  if (!keys.length) return {};
+  try {
+    await env.BUCKET.delete(keys);
+    for (const key of keys) await env.DB.prepare("DELETE FROM uploads WHERE key = ?").bind(key).run();
+    return { upload_key: null, upload_key_2: null, upload_key_video: null };
+  } catch (e) {
+    console.error(`Request ${row.id}: its uploads weren't deleted: ${e}`);
+    return {};
+  }
+}
+
 /** Writes the changed columns and returns the row with them. A request that fails, or is
- * cancelled before it started, gets its price back (src/credit.js). */
+ * cancelled before it started, gets its price back (src/credit.js). When it ends, however it ends,
+ * its uploads are deleted: the Privacy Policy says so (webapp/privacy.html, section 5). */
 export async function save(env, row, patch) {
   if (patch.status === "failed" || (patch.status === "cancelled" && row.status === "queued")) {
     if (row.status !== patch.status) patch = { ...patch, payment: await refund(env, row) };
   }
+  if (patch.status && !ACTIVE.has(patch.status) && ACTIVE.has(row.status)) patch = { ...patch, ...(await deleteUploads(env, row)) };
   const cols = Object.keys(patch).filter((k) => patch[k] !== row[k]);
   if (cols.length) {
     await env.DB.prepare(`UPDATE requests SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`)

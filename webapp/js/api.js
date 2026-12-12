@@ -15,7 +15,7 @@
  *   buyCredit(pack)                             POST /api/credit/checkout   (goes to Stripe Checkout)
  *
  * Every request belongs to a (free) account: it's where its progress and video are.
- *   createRequest(form)   -> request   PUT /api/uploads (each image, 0 to 2), then POST /api/requests
+ *   createRequest(form)   -> request   PUT /api/uploads (each image, and the reference video), then POST /api/requests
  *                                             (its price is taken from the account's credit)
  *   listRequests({active})-> request[] GET    /api/requests[?active=1]      (the signed-in user's; active: queued/running only)
  *   cancelRequest(id)     -> request   POST   /api/requests/:id/cancel
@@ -34,13 +34,14 @@
  *     error,                    // when failed
  *     input: {                  // what is sent to the RunPod endpoint as "input" (Ref2VA with
  *                              // reference images; FL2VA with a first/last frame, or no images)
- *       prompt, quality,
+ *       prompt, audio_prompt, quality,
  *       size,                  // or height + width, for "Image's own size"
  *       aspect_ratio, match_composition,   // match_composition: with references only
  *       frames },              // 22, 56, 73 or 124 (1, 2, 3, 5 s; UI.LENGTHS)
  *     expires_at,               // when finished: finished_at + 24 h, when it is deleted (UI.KEEP_HOURS)
  *     image_use,                // "reference" | "frames" (first and last) | null: no images
  *     references: [{ name, width, height, thumb }],   // the 0 to 2 images, for display
+ *     reference_video: { name, width, height, seconds, thumb } | null,
  *     payment: { amount, cents, method },          // what was taken from the credit
  *     output: { width, height, frames, seconds } } // when completed
  */
@@ -148,10 +149,16 @@ const API = (() => {
 
     // The images go first (their bytes, to R2), then the request with the uploads' ids.
     async createRequest(form) {
-      const { images, image_use, ...input } = form;
-      const ups = await Promise.all(images.map((i) => call("PUT", "/api/uploads", dataUrlToBlob(i.dataUrl))));
+      const { images, image_use, video, ...input } = form;
+      const ups = await Promise.all([...images, ...(video ? [video] : [])].map((i) => call("PUT", "/api/uploads", dataUrlToBlob(i.dataUrl))));
       const references = images.map(({ name, width, height, thumb }) => ({ name, width, height, thumb }));
-      return call("POST", "/api/requests", { input, image_use, upload_ids: ups.map((u) => u.id), references });
+      const ids = ups.map((u) => u.id);
+      const body = { input, image_use, upload_ids: ids.slice(0, images.length), references };
+      if (video) {
+        const { name, width, height, seconds, thumb } = video;
+        Object.assign(body, { video_upload_id: ids[images.length], reference_video: { name, width, height, seconds, thumb } });
+      }
+      return call("POST", "/api/requests", body);
     },
 
     async listRequests({ active = false } = {}) {

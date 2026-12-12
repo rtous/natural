@@ -7,19 +7,21 @@ A web interface for requesting videos from the Ref2VA and FL2VA endpoints. Its b
 | page | what it does |
 |---|---|
 | `index.html` | **Landing page**: the NaturalAI tagline, sign up and sign in. "Get started" goes straight to the form. Signing up is free. |
-| `new.html` | **New video**, open to everyone: 0 to 2 images (as references, or as first and last frame), prompt, length (10 s by default) and, under *Advanced settings* (closed at first), shape (the image's, or landscape/portrait/square with a composition choice), size (small by default, or the image's own) and quality (Fast by default; a warning about time for Full). Shows the price and the user's credit, with *Add credit* (credit packs through Stripe). On submit, a signed-out user signs up (free) or signs in first, since an account is where a video's progress and download are; the form is kept meanwhile. Without enough credit, *Add credit* opens. |
+| `new.html` | **New video**, open to everyone: 0 to 2 images (as references, or as first and last frame), prompt, length (5 s by default), quality (Full by default) and, under *Advanced settings* (closed at first), shape (the image's, or landscape/portrait/square with a composition choice), size (small by default, or the image's own). Shows the price and the user's credit, with *Add credit* (credit packs through Stripe). On submit, a signed-out user signs up (free) or signs in first, since an account is where a video's progress and download are; the form is kept meanwhile. Without enough credit, *Add credit* opens. |
 | `requests.html` | **My requests** (signed in): status (queued, generating, ready, failed, cancelled), progress and queue position; download, cancel, remove. |
 | `signup.html`, `signin.html` | Accounts. They go back to where the user came from (`?next=`). |
 
+**Balanced quality is hidden** (2026-12-12): the form offers Fast and Full. To bring it back, delete `hidden` from its option in `new.html`; prices, limits and the backend still support it.
+
 ## Prices
 
-Paid from the account's prepaid credit. In `js/pricing.js` (the backend repeats the table in `backend/src/credit.js`, and charges from its own copy): one video costs $0.99 to $10.49 depending on quality, size and length (the 1 s price ×1.5 for 2 s, ×2 for 3 s, ×3 for 5 s, ×5 for 10 s).
+Paid from the account's prepaid credit. In `js/pricing.js` (the backend repeats the table in `backend/src/credit.js`, and charges from its own copy): one video costs $0.99 to $3.99 depending on quality, size and length. Prices for 1 / 2 / 3 / 5 / 10 s (— : not offered):
 
 | | Small | Medium | Large |
 |---|---|---|---|
-| Fast | $0.99 | $1.49 | $1.99 |
-| Balanced | $1.49 | $1.99 | $2.99 |
-| Full | $2.49 | $3.49 | $4.99 |
+| Fast | $0.99 / $1.19 / $1.39 / $1.69 / $2.49 | $1.19 / $1.49 / $1.79 / $2.29 / $3.49 | $1.49 / $1.99 / $2.49 / — / — |
+| Balanced (hidden) | $1.19 / $1.39 / $1.69 / $1.99 / $2.99 | $1.39 / $1.79 / $2.19 / $2.79 / $4.49 | $1.79 / $2.49 / $2.99 / — / — |
+| Full | $1.29 / $1.69 / $1.99 / $2.49 / $3.99 | $1.59 / $2.19 / $2.59 / $3.49 / — | $1.99 / $2.99 / — / — / — |
 
 "Image's own size" costs as the size it fits in. The backend has to compute prices itself and must not trust the browser's.
 
@@ -33,7 +35,12 @@ See [`backend/README.md`](../backend/README.md) (`npm test`, or `wrangler dev` w
 - `.assetsignore`: files not served (this README).
 - `js/shapes.js`: output dimensions, mirroring `SIZES` and `dims_from_image` in `infer.py`, so the form shows the exact video size.
 - `js/pricing.js`: prices.
+- `js/video.js`: reference videos, made small.
 - `js/new.js`, `js/requests.js`, `js/auth.js`: the pages. `js/common.js`: shared helpers. `css/style.css`: styles, light and dark.
+
+**Audio prompt:** a second, optional text ("Atmospheric background music." by default) for music and sounds. It's stored apart (`input.audio_prompt`); the backend adds it after the prompt, as the endpoint takes one (`fullPrompt` in `backend/src/requests.js`).
+
+**Variations:** after Generate, the form is kept in the tab (`Pending` in `js/common.js`, `sessionStorage`) with its files, and New video opens filled in with it, with a *Start over* link. It is cleared on signing out and never shown to another account.
 
 ## Images
 
@@ -42,11 +49,13 @@ One form for every kind of video. The user says how the images are used (`image_
 | images | used as | endpoint | shape |
 |---|---|---|---|
 | none | – | FL2VA | landscape, portrait or square |
-| 1 or 2 | reference images ("image 1", "image 2" in the prompt) | Ref2VA | image 1's, or landscape, portrait or square |
+| 1 or 2, and/or a video | references ("image 1", "image 2", "video 1" in the prompt) | Ref2VA | image 1's, or landscape, portrait or square (only these with just a video) |
 | 1 or 2 | first and last frame | FL2VA | always the first frame's (another shape would leave black bars in every frame) |
 
 - A last frame needs a first one. If their shapes differ, the last one is cropped, and the form says so.
 - Two references with image 1's shape chosen: if image 2 has another shape, `match_composition: false` is sent, so it isn't padded with borders.
+
+**Reference video** (one, with or without images): `js/video.js` makes it small in the browser before uploading: 320p on the short edge, 24 fps, silent, its first 10 s, as an mp4 of ~1-2 MB. It uses [Mediabunny](https://mediabunny.dev) (`js/vendor/`, MPL-2.0, v1.66.7, its file unchanged, loaded only when a video is chosen) and the browser's codecs, so a format the browser can't decode is refused with a message. The backend also asks the endpoint for 320p (`ref_video_short_edge`). The endpoint uses as many of its frames as the new video has and crops them to its shape. It costs memory and time, so lengths are shorter at Medium (`UI.maxFrames`: 5 s, or 3 s at Full). **Not tried on the GPU yet**: those limits are estimates.
 
 ## What a request sends
 

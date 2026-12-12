@@ -36,7 +36,7 @@
     <h2>1. What we collect</h2>
     <ul>
       <li><b>Account data:</b> your name, email address and password. The password is stored only as a salted hash; we can't read it.</li>
-      <li><b>Your content:</b> the images you upload (as references, or as a video's first and last frame), your prompts and settings, and the videos generated for you.</li>
+      <li><b>Your content:</b> the images and videos you upload (as references, or images as a video's first and last frame), your prompts and settings, and the videos generated for you.</li>
       <li><b>Credit and payments:</b> your credit balance, the price of each video, and the credit packs you buy (amount, date, status). Card details are entered on Stripe's page and never reach us.</li>
       <li><b>Technical data:</b> your IP address, browser and the pages and actions requested, kept in our hosting provider's logs for security and troubleshooting.</li>
     </ul>
@@ -47,13 +47,13 @@
       <li><b>To take payments and keep accounting records:</b> contract, and legal obligations (tax and accounting law).</li>
       <li><b>To keep the Service secure and enforce our rules</b> (preventing abuse, investigating breaches of the <a href="acceptable-use.html">Acceptable Use Policy</a>): our legitimate interests, and legal obligations where they apply.</li>
     </ul>
-    <p>We don't sell your data, don't use it for advertising, and don't use your images, prompts or videos to train AI models.</p>
+    <p>We don't sell your data, don't use it for advertising, and don't use your images, videos or prompts to train AI models.</p>
 
     <h2>3. Who we share it with</h2>
     <p>Only with the service providers that run the Service for us, under contracts that require them to protect it:</p>
     <ul>
       <li><b>Cloudflare</b>: hosting of the website, database and file storage (your account, images and videos).</li>
-      <li><b>RunPod</b>: the GPU servers that generate the videos. They receive your images (if any), prompt and settings for the duration of the job.</li>
+      <li><b>RunPod</b>: the GPU servers that generate the videos. They receive your images and reference video (if any), prompt and settings for the duration of the job.</li>
       <li><b>Stripe</b>: payment processing when you buy credit. Stripe also acts as a controller for some payment data under its own <a href="https://stripe.com/privacy" rel="noopener">privacy policy</a>.</li>
       <li><b>Google Fonts</b>: the site's font is loaded from Google's servers, which receive your IP address when a page loads.</li>
     </ul>
@@ -65,14 +65,18 @@
     <h2>5. How long we keep it</h2>
     <ul>
       <li><b>Account data and credit balance:</b> while your account is open. Ask us to close it at <a href="mailto:support@mandyvideos.com">support@mandyvideos.com</a> and we delete it, except what we must keep by law.</li>
-      <li><b>Images, prompts and videos:</b> <b>24 hours</b> after the video finishes (or fails, or is cancelled), the video and its images are deleted from storage and the request disappears from <i>My requests</i>; you can remove it yourself sooner. The request's record, with its prompt and settings, is erased from our database two days after that. Images uploaded but never used are deleted after one day. The GPU provider (RunPod) receives temporary links to your images and your prompt only to run the job; it keeps job data briefly, under its own retention rules.</li>
+      <li><b>Images and reference videos you upload: we don't keep them.</b> They are deleted as soon as your video is finished (or fails, or is cancelled). Only a small preview stays next to your video in <i>My requests</i>, and goes with it. Files uploaded but never used are deleted after about one day.</li>
+      <li><b>Generated videos: 24 hours.</b> They are then deleted automatically. You can delete them sooner yourself, with <i>Remove</i> in <i>My requests</i>.</li>
+      <li><b>Prompts: we don't keep them.</b> Your prompt is shown next to your video in <i>My requests</i>, and is erased together with it: after 24 hours, or when you remove it.</li>
+      <li><b>What is left of a request:</b> its settings (such as size and length), price and dates, without your prompt or files, for two more days. Our database provider's automatic backups, which we use only to recover from a failure, can hold erased data for a limited time (days to a few weeks).</li>
+      <li><b>Our GPU provider (RunPod)</b> receives temporary links to your files, and your prompt, only to generate the video. It keeps job data briefly, under its own retention rules.</li>
       <li><b>Exception:</b> if content breaks the law or our <a href="acceptable-use.html">Acceptable Use Policy</a>, we may keep what is needed to report it to the authorities or to defend legal claims, for as long as that requires.</li>
       <li><b>Payment records:</b> as long as tax and accounting law requires (typically several years).</li>
       <li><b>Technical logs:</b> a few days to a few weeks, as set by our hosting provider.</li>
     </ul>
 
     <h2>6. Cookies and local storage</h2>
-    <p>We use one cookie, which keeps you signed in. It is strictly necessary for the Service, so it doesn't need consent. The site also stores a few settings in your browser (for example, the form you were filling in, and who is signed in, so pages load faster). We use no advertising or analytics cookies.</p>
+    <p>We use one cookie, which keeps you signed in. It is strictly necessary for the Service, so it doesn't need consent. The site also stores a few settings in your browser (for example, who is signed in, so pages load faster, and the last form you filled in, with its files and prompt, so you can try variations; the form stays only in your browser, until you close the tab or sign out). We use no advertising or analytics cookies.</p>
 
     <h2>7. Your rights</h2>
     <p>You can ask us to give you a copy of your data, correct it, delete it, restrict or object to its use, or transfer it to you in a common format. Write to <a href="mailto:support@mandyvideos.com">support@mandyvideos.com</a>; we answer within one month. You can download your videos and remove them yourself at any time. If you think we've mishandled your data, you can also complain to your data protection authority; in Spain, the <a href="https://www.aepd.es" rel="noopener">Agencia Española de Protección de Datos</a>.</p>
@@ -81,7 +85,7 @@
     <p>The Service is for people aged 18 and over. We don't knowingly collect data from anyone younger; if you believe a minor has an account, tell us and we'll delete it.</p>
 
     <h2>9. Security</h2>
-    <p>Connections are encrypted (HTTPS), passwords are hashed, files are only available to their owner, and the links our GPU provider uses to download your images are signed and expire. No system is perfectly secure, but we work to protect your data and will tell you and the authorities about a breach where the law requires it.</p>
+    <p>Connections are encrypted (HTTPS), passwords are hashed, files are only available to their owner, and the links our GPU provider uses to download your files are signed and expire. No system is perfectly secure, but we work to protect your data and will tell you and the authorities about a breach where the law requires it.</p>
 
     <h2>10. Changes</h2>
     <p>We'll update this policy when what we do with data changes, and tell you about significant changes by email or on the site.</p>

@@ -34,6 +34,10 @@ The product decision behind the defaults: the webapp's default is the **cheapest
 
 - **2026-12-12, production:** the beta is over: no daily limit of videos, no beta wording, no demo-accounts script. Stripe is in live mode. Also: the form's *Advanced settings*, 10 s by default, Large up to 3 s, and a message while a GPU server starts (4–9 min from cold).
 
+- **2026-12-12, reference video:** besides the two images, one video, made small (320p, 24 fps, silent, 10 s at most) in the browser ([`webapp/README.md`](../webapp/README.md#images)); migration 0005. Tested in Chrome and against the fake RunPod, **never on the GPU**: check quality, time and memory at Small / 10 s and Medium / 5 s.
+
+- **2026-12-12, Full / small / 10 s allowed, to be tried:** it was capped at 5 s as a precaution, never tried. Same memory as Fast; time estimated at 6-10 min against the 900 s timeout. If it fails, put 124 back in `maxFrames` (`backend/src/requests.js`, `webapp/js/common.js`).
+
 ## Next steps
 
 1. **Endpoint hardening** (ENDPOINT.md, To do): `handler.py` should fail clearly when the volume is missing and fall back to base64 when the upload fails; before launch, container disk 10–20 GB and max workers 2–3 with a queue-delay scaler.

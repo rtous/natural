@@ -135,8 +135,8 @@ await check("credit: none at sign-up, so a video is refused (402) and nothing is
 const credit = async (api) => (await api("GET", "/api/auth/me")).data.credit_cents;
 
 await check("credit: the price is taken on Generate; not enough left -> 402", async () => {
-  // b has $1.50: Fast / Small costs $0.99, Full / Small $2.49.
-  assert.equal((await newRequest(b, { quality: "full" })).status, 402);
+  // b has $1.50: Fast / Small / 1 s costs $0.99, Full / Small / 5 s $2.49.
+  assert.equal((await newRequest(b, { quality: "full", frames: 124 })).status, 402);
   const r = await newRequest(b, { prompt: "slow b" });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.deepEqual(r.data.payment, { amount: 0.99, cents: 99, method: "credit" });
@@ -168,6 +168,7 @@ await check("request validation", async () => {
   await bad({ quality: "ultra" });
   await bad({ prompt: "  " });
   await bad({ size: "huge" });
+  await bad({ audio_prompt: "x".repeat(501) });
   await bad({ size: undefined, aspect_ratio: "image", height: 2048, width: 2048 });
   await bad({ size: undefined, aspect_ratio: "image", height: 100, width: 320 });
   await bad({ size: undefined, aspect_ratio: "portrait", height: 544, width: 320 });
@@ -175,7 +176,7 @@ await check("request validation", async () => {
   await bad({ frames: 39 });
   await bad({ frames: 200 });
   await bad({ quality: "full", size: "large", frames: 73 });
-  await bad({ quality: "full", size: "small", frames: 243 });
+  await bad({ quality: "full", size: "medium", frames: 243 });
   await bad({ quality: "turbo4", size: "large", frames: 243 });
   await bad({ quality: "turbo4", size: "large", frames: 124 });
   await bad({ quality: "full", size: undefined, aspect_ratio: "image", height: 1344, width: 768, frames: 124 });
@@ -190,8 +191,8 @@ await check("a video: queued -> running with progress -> completed, image sent t
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.status, "queued");
   assert.equal(r.data.queue_position, 1);
-  // 544x416 is priced as Medium; Fast / Medium / 5 s is $4.49.
-  assert.deepEqual(r.data.payment, { amount: 4.49, cents: 449, method: "credit" });
+  // 544x416 is priced as Medium; Fast / Medium / 5 s is $2.29.
+  assert.deepEqual(r.data.payment, { amount: 2.29, cents: 229, method: "credit" });
   assert.equal(r.data.references[0].thumb, THUMB);
   assert.equal(r.data.image_use, "reference");
   doneId = r.data.id;
@@ -229,7 +230,7 @@ await check("an upload can't be used twice", async () => {
 await check("failure: the endpoint's error is shown", async () => {
   const before = await credit(a);
   const r = await newRequest(a, { prompt: "please fail", quality: "turbo8", size: "medium" });
-  assert.equal(await credit(a), before - 199);
+  assert.equal(await credit(a), before - 139);
   const { r: f } = await until(a, r.data.id, (x) => x.status === "failed");
   assert.match(f.error, /more elongated than 3:1/);
   assert.equal(await credit(a), before, "a failed video gives its price back");
@@ -358,12 +359,14 @@ await check("stripe webhook: unpaid or expired sessions add nothing", async () =
 
 await check("finished requests expire 24 h after finishing: video, image and request removed", async () => {
   setCredit("o" + email, 1000_00);
-  const r = await newRequest(b, {});
+  const r = await newRequest(b, { prompt: "my secret prompt", audio_prompt: "Secret drums." });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const { r: done } = await until(b, r.data.id, (x) => x.status === "completed");
   assert.equal(done.expires_at, done.finished_at + 24 * 3600e3);
-  const [row] = sql(`SELECT upload_key FROM requests WHERE id = '${done.id}'`);
-  assert.ok(row.upload_key);
+  // The image went as soon as the video was done.
+  assert.equal(sql(`SELECT upload_key FROM requests WHERE id = '${done.id}'`)[0].upload_key, null);
+  const { input: sent } = (await (await fetch(FAKE + "/_jobs")).json()).find((x) => x.input.prompt === "my secret prompt. Secret drums.");
+  assert.equal((await fetch(sent.images[0])).status, 404);
   // Still there just before the 24 hours, gone just after.
   sql(`UPDATE requests SET finished_at = finished_at - ${23 * 3600e3} WHERE id = '${done.id}'`);
   assert.equal((await fetch(`${BASE}/__scheduled?cron=*/5+*+*+*+*`)).status, 200);
@@ -372,9 +375,9 @@ await check("finished requests expire 24 h after finishing: video, image and req
   assert.equal((await fetch(`${BASE}/__scheduled?cron=*/5+*+*+*+*`)).status, 200);
   assert.ok(!(await b("GET", "/api/requests")).data.some((x) => x.id === done.id));
   assert.equal((await b("GET", `/api/requests/${done.id}/video`)).status, 404);
-  assert.deepEqual(sql(`SELECT id FROM uploads WHERE key = '${row.upload_key}'`), []);
-  const [gone] = sql(`SELECT deleted_at, video_key, upload_key FROM requests WHERE id = '${done.id}'`);
-  assert.ok(gone.deleted_at && !gone.video_key && !gone.upload_key);
+  const [gone] = sql(`SELECT deleted_at, video_key, input, reference FROM requests WHERE id = '${done.id}'`);
+  assert.ok(gone.deleted_at && !gone.video_key && gone.reference === "[]");
+  assert.ok(!/secret/i.test(gone.input), gone.input);
 });
 
 // ---------------------------------------------------------------------------- 0 to 2 images, two endpoints
@@ -430,6 +433,73 @@ await check("two references: Ref2VA", async () => {
   assert.equal(job.endpoint, "ref2va");
   assert.equal(job.images.length, 2);
   assert.equal(job.input.match_composition, false);
+});
+
+const MP4 = new Uint8Array(2000).fill(7);
+const REF_VIDEO = { name: "dance.mov", width: 320, height: 568, seconds: 4.2, thumb: THUMB };
+/** A request with n images and a reference video. */
+async function withVideo(api, n, over = {}, extra = {}) {
+  const upload_ids = [];
+  for (let i = 0; i < n; i++) upload_ids.push(await uploadOne(api));
+  const video_upload_id = (await api("PUT", "/api/uploads", MP4, { "content-type": "video/mp4" })).data.id;
+  const input = { prompt: "x", quality: "turbo4", size: "small", aspect_ratio: n ? "image" : "portrait", frames: 22, ...over };
+  return api("POST", "/api/requests", { input, image_use: "reference", upload_ids, references: upload_ids.map(() => REF),
+                                        video_upload_id, reference_video: REF_VIDEO, ...extra });
+}
+const v = client();
+assert.equal((await v("POST", "/api/auth/signup", { name: "Video", email: "v" + email, password: "12345678" })).status, 200);
+setCredit("v" + email, 1000_00);
+
+await check("two images and a reference video: Ref2VA, at 320p; the files deleted once it's done", async () => {
+  const r = await withVideo(v, 2, { prompt: "two images and video", frames: 243 });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.reference_video, REF_VIDEO);
+  assert.equal(r.data.references.length, 2);
+  const job = await jobFor("two images and video");
+  assert.equal(job.endpoint, "ref2va");
+  assert.equal(job.input.images.length, 2);
+  assert.match(job.input.video, /\.mp4\?/);
+  assert.equal(job.input.ref_video_short_edge, 320);
+  assert.deepEqual(job.images[2], { status: 200, bytes: MP4.length, type: "video/mp4" });
+  await until(v, r.data.id, (x) => x.status === "completed");
+  for (const url of [...job.input.images, job.input.video]) assert.equal((await fetch(url)).status, 404);
+  assert.deepEqual(sql(`SELECT id FROM uploads WHERE key LIKE 'uploads/%' AND used = 1 AND user_id = (SELECT user_id FROM requests WHERE id = '${r.data.id}')`), []);
+  assert.equal((await v("GET", `/api/requests/${r.data.id}/video`)).status, 200); // the result stays
+});
+
+await check("a reference video alone: Ref2VA, without images", async () => {
+  const r = await withVideo(v, 0, { prompt: "video alone" });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.image_use, "reference");
+  const job = await jobFor("video alone");
+  assert.equal(job.endpoint, "ref2va");
+  assert.ok(!("images" in job.input) && !("match_composition" in job.input));
+});
+
+await check("audio prompt: kept apart, sent to the endpoint after the prompt", async () => {
+  const r = await withImages(a, 0, null, { prompt: "A boat at dawn.", audio_prompt: " Soft piano. " });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.input.prompt, "A boat at dawn.");
+  assert.equal(r.data.input.audio_prompt, "Soft piano.");
+  const job = await jobFor("A boat at dawn. Soft piano.");
+  assert.ok(job && !("audio_prompt" in job.input));
+  await until(a, r.data.id, (y) => y.status === "completed"); // not left for the queue tests
+});
+
+await check("reference video validation: nothing is charged", async () => {
+  const before = await credit(v);
+  const refused = async (p, re) => { const r = await p; assert.equal(r.status, 400, JSON.stringify(r.data)); if (re) assert.match(r.data.error, re); };
+  await refused(withVideo(v, 1, {}, { image_use: "frames" }), /first or last frame/);
+  await refused(withVideo(v, 0, { aspect_ratio: "image" }));
+  await refused(withVideo(v, 0, {}, { reference_video: { ...REF_VIDEO, seconds: 0.5 } }), /1 second/);
+  await refused(withVideo(v, 0, { size: "medium", frames: 243 }), /with a reference video/);
+  await refused(withVideo(v, 0, { size: "medium", quality: "full", frames: 124 }));
+  await refused(withVideo(v, 0, { size: "small", quality: "full", frames: 243 }));
+  await refused(withVideo(v, 0, {}, { video_upload_id: await uploadOne(v) }), /wrong kind/); // an image as the video
+  const mp4 = (await v("PUT", "/api/uploads", MP4, { "content-type": "video/mp4" })).data.id;
+  await refused(Promise.resolve(v("POST", "/api/requests", { input: { prompt: "x", quality: "turbo4", size: "small", aspect_ratio: "image", frames: 22 }, image_use: "reference", upload_ids: [mp4], references: [REF] })), /wrong kind/);
+  assert.equal((await v("PUT", "/api/uploads", new Uint8Array(11 * 1024 * 1024), { "content-type": "video/mp4" })).status, 413);
+  assert.equal(await credit(v), before);
 });
 
 await check("queue positions: counted per endpoint", async () => {

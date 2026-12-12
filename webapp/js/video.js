@@ -1,0 +1,91 @@
+// Reference videos, made small in the browser before uploading: 320p on the short edge (as the
+// Small size), 24 fps, silent, the first 10 s. The model uses at most as many frames as the new video has
+// and the endpoint resizes them to 320p anyway, so nothing useful is lost and the upload is ~1-2 MB.
+// The work is done by Mediabunny (js/vendor, MPL-2.0: https://mediabunny.dev) with the browser's own
+// codecs (WebCodecs), loaded only when a video is chosen.
+const RefVideo = (() => {
+  const SHORT_EDGE = 320;
+  const FPS = 24;
+  // 243 frames are 10.1 s; a little more, so rounding never leaves the model short of frames.
+  const MAX_SECONDS = 10.4;
+  const MIN_SECONDS = 1; // the model needs 22 frames
+  const BITRATE = 1_200_000;
+  const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+
+  class RefVideoError extends Error {}
+  const CANT_READ = "This browser can't read that video. Try an MP4 (H.264) file, or another browser such as Chrome.";
+
+  const dataUrl = (blob) => new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(blob);
+  });
+
+  /** {name, width, height, seconds, dataUrl, thumb, url}: a small mp4 made from the file.
+   * onProgress(0..1). Throws an Error with a message for the user. */
+  async function prepare(file, onProgress) {
+    try {
+      return await convert(file, onProgress);
+    } catch (e) {
+      console.warn("Reference video:", e);
+      throw e instanceof RefVideoError ? e : new Error(CANT_READ);
+    }
+  }
+
+  async function convert(file, onProgress) {
+    if (!("VideoEncoder" in window)) throw new RefVideoError("This browser can't prepare videos. Please use a recent Chrome, Edge, Safari or Firefox.");
+    const M = await import(new URL("js/vendor/mediabunny.min.mjs", document.baseURI));
+    const input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
+    try {
+      const track = await input.getPrimaryVideoTrack();
+      if (!track || !(await track.canDecode())) throw new RefVideoError(CANT_READ);
+      const start = Math.max(0, await track.getFirstTimestamp());
+      const seconds = (await track.computeDuration()) - start;
+      if (seconds < MIN_SECONDS) throw new RefVideoError("That video is too short: it must last at least 1 second.");
+
+      const [w, h] = [await track.getDisplayWidth(), await track.getDisplayHeight()]; // as seen: rotation applied
+      const k = Math.min(1, SHORT_EDGE / Math.min(w, h));
+      const size = { width: even(w * k), height: even(h * k) };
+      const codec = await M.getFirstEncodableVideoCodec(["avc", "vp9", "av1"], { ...size, bitrate: BITRATE });
+      if (!codec) throw new RefVideoError("This browser can't prepare videos. Please try another one, such as Chrome.");
+      const output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: "in-memory" }), target: new M.BufferTarget() });
+      const conversion = await M.Conversion.init({
+        input, output,
+        trim: { start, end: start + Math.min(seconds, MAX_SECONDS) },
+        video: { ...size, fit: "fill", frameRate: FPS, codec, bitrate: BITRATE, forceTranscode: true, allowRotationMetadata: false },
+        audio: { discard: true },
+        tags: {}, // no location or device names from the original
+      });
+      if (!conversion.isValid) throw new RefVideoError(CANT_READ);
+      if (onProgress) conversion.onProgress = onProgress;
+      await conversion.execute();
+
+      const blob = new Blob([output.target.buffer], { type: "video/mp4" });
+      return {
+        name: file.name, ...size, seconds: Math.round(Math.min(seconds, 10) * 10) / 10,
+        dataUrl: await dataUrl(blob), thumb: await thumbnail(M, blob), url: URL.createObjectURL(blob),
+      };
+    } finally {
+      input.dispose?.();
+    }
+  }
+
+  /** The converted video's first frame, as a small JPEG data URI. */
+  async function thumbnail(M, blob) {
+    const input = new M.Input({ source: new M.BlobSource(blob), formats: M.ALL_FORMATS });
+    const track = await input.getPrimaryVideoTrack();
+    const [w, h] = [await track.getDisplayWidth(), await track.getDisplayHeight()];
+    const k = Math.min(1, 240 / Math.max(w, h));
+    const sink = new M.CanvasSink(track, { width: even(w * k), height: even(h * k), fit: "fill" });
+    const { canvas } = await sink.getCanvas(await track.getFirstTimestamp());
+    const c = document.createElement("canvas"); // the sink's can be an OffscreenCanvas, without toDataURL
+    c.width = canvas.width;
+    c.height = canvas.height;
+    c.getContext("2d").drawImage(canvas, 0, 0);
+    input.dispose?.();
+    return c.toDataURL("image/jpeg", 0.8);
+  }
+
+  return { prepare };
+})();

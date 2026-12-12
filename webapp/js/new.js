@@ -3,31 +3,44 @@
   const $ = (id) => document.getElementById(id);
   const form = $("form");
   const prompt = $("prompt");
+  const audioPrompt = $("audio-prompt"); // music and sounds: the backend adds it after the prompt
+
+  // A reference video, besides the images: { name, width, height, seconds, dataUrl, thumb, url }, made
+  // small in the browser (js/video.js). Not used with a first or last frame.
+  let video = null;
+  let preparing = null; // the file being made small
+  const videoSlot = $("video-slot");
 
   // Up to two images, in two slots, used as references or as the video's first and last frame. The
-  // backend picks the model: references -> Ref2VA; frames, or no images at all -> FL2VA.
+  // backend picks the model: references -> Ref2VA; frames, or nothing at all -> FL2VA.
   const images = [null, null]; // each { name, width, height, dataUrl, thumb, url }
-  const slots = [...form.querySelectorAll(".slot")];
+  const slots = [...form.querySelectorAll(".slot[data-slot]")];
 
   const TEXT = {
     reference: {
       use: "The people, objects or places the video should feature. The model places them freely in a new scene.",
       slots: ["Image 1", "Image 2 (optional)"],
-      prompt: "Describe the subject as it looks in the image, then what happens. Refer to the images as “image 1” and “image 2”.",
-      placeholder: 'The woman in image 1 walks along a beach at sunset, smiles at the camera and says "What a beautiful evening." Waves crash softly in the background.',
-      example: 'The person in image 1 walks slowly toward the camera along a city street at dusk, keeping their look and clothes from image 1, then stops, smiles and says "Good evening." Soft traffic noise in the background.',
+      prompt: "Describe the subject as it looks in the image, then what happens. Refer to your files as “image 1”, “image 2” and “video 1”.",
+      placeholder: 'The woman in image 1 walks along a beach at sunset, smiles at the camera and says "What a beautiful evening."',
+      example: 'The person in image 1 walks slowly toward the camera along a city street at dusk, keeping their look and clothes from image 1, then stops, smiles and says "Good evening."',
+    },
+    // References, but only a video.
+    video: {
+      prompt: "Describe the new video, and what to take from the reference one: the movement, the subject, the camera or the style. Call it “video 1”.",
+      placeholder: 'A silver robot dances on a neon-lit stage with the same movements as the person in video 1. The camera stays still.',
+      example: 'A clay puppet makes the same movements as the subject in video 1, in a miniature town made of cardboard. The camera follows as in video 1.',
     },
     frames: {
       use: "The video starts from the first image exactly as it is and, if you add a second one, ends at it.",
       slots: ["First frame", "Last frame (optional)"],
-      prompt: "Describe what happens from the first frame on: movement, camera, speech and sounds.",
-      placeholder: 'She turns toward the sea, then looks back at the camera and smiles. The camera moves slowly closer. Waves and distant seagulls.',
-      example: 'The scene comes to life: a light breeze moves the hair and the clothes, the camera slowly moves closer, and the light gets warmer. Soft wind in the background.',
+      prompt: "Describe what happens from the first frame on: movement, camera and speech.",
+      placeholder: 'She turns toward the sea, then looks back at the camera and smiles. The camera moves slowly closer.',
+      example: 'The scene comes to life: a light breeze moves the hair and the clothes, the camera slowly moves closer, and the light gets warmer.',
     },
     none: {
-      prompt: "Describe the whole scene: who or what is in it, the place, what happens, the camera and the sounds.",
-      placeholder: 'A red fox walks through a snowy forest at dawn, stops and looks at the camera. The camera follows it at ground level. Snow crunches under its paws.',
-      example: 'A small wooden boat drifts on a misty lake at sunrise, seen from the shore. The camera slowly moves toward it as the fog clears. Gentle water sounds and birds in the distance.',
+      prompt: "Describe the whole scene: who or what is in it, the place, what happens and the camera.",
+      placeholder: 'A red fox walks through a snowy forest at dawn, stops and looks at the camera. The camera follows it at ground level.',
+      example: 'A small wooden boat drifts on a misty lake at sunrise, seen from the shore. The camera slowly moves toward it as the fog clears.',
     },
   };
 
@@ -40,10 +53,12 @@
     // "image 1" is always the first slot: a lone reference in the second one moves there.
     if (use === "reference" && !images[0] && images[1]) images.reverse();
     const given = images.filter(Boolean);
-    const imageUse = given.length ? use : null;
+    const withVideo = use === "reference" && !!video;
+    const imageUse = given.length ? use : withVideo ? "reference" : null;
     // The shape is the first image's when starting from it, and can't be without images.
-    $("match-choice").hidden = imageUse !== "reference";
-    const match = imageUse === "frames" || (imageUse === "reference" && val("match") === "yes");
+    const refImages = imageUse === "reference" && given.length > 0;
+    $("match-choice").hidden = !refImages;
+    const match = imageUse === "frames" || (refImages && val("match") === "yes");
     // "Image's own size" keeps the image's shape too, so it needs "Match the image".
     const refOpt = form.querySelector('input[name="size"][value="reference"]');
     refOpt.disabled = !match || !images[0];
@@ -53,20 +68,23 @@
     const sameShape = !match && fits(aspect);
     const s = {
       prompt: prompt.value.trim(),
+      audio_prompt: audioPrompt.value.trim(),
       quality: val("quality"),
       size: val("size"),
       aspect_ratio: aspect,
-      // References only. When they have the video's shape padding changes nothing: send the default.
+      // Reference images only. When they have the video's shape padding changes nothing: send the default.
       // With image 1's shape and an image 2 of another one, no padding: image 2 would get borders.
-      match_composition: imageUse !== "reference" ? undefined
+      match_composition: !refImages ? undefined
         : match ? given.every((i) => sameRatio(i, given[0])) : sameShape || val("compo") === "keep",
       frames: Number(val("length")),
       sameShape,
       imageUse,
+      refImages,
+      withVideo,
     };
     // Long videos at Full quality or the Large size would run past the endpoint's time or memory:
     // those lengths are disabled, and a disabled choice falls back to the longest allowed.
-    s.maxFrames = UI.maxFrames(s.quality, Pricing.tier(toInput(s)));
+    s.maxFrames = UI.maxFrames(s.quality, Pricing.tier(toInput(s)), withVideo);
     for (const l of UI.LENGTHS) {
       form.querySelector(`input[name="length"][value="${l.frames}"]`).disabled = l.frames > s.maxFrames;
     }
@@ -74,14 +92,14 @@
       form.querySelector(`input[name="length"][value="${s.maxFrames}"]`).checked = true;
       s.frames = s.maxFrames;
       // The length is above the choices that limit it, maybe out of sight: say that it changed.
-      UI.toast(`Length changed to ${UI.LENGTHS.find((l) => l.frames === s.frames).seconds} s, the longest for this quality and size.`);
+      UI.toast(`Length changed to ${UI.LENGTHS.find((l) => l.frames === s.frames).seconds} s, the longest for this quality and size${withVideo ? " with a reference video" : ""}.`);
     }
     return s;
   }
 
   // The endpoint's "input". "Image's own size" is sent as explicit height/width.
   function toInput(s) {
-    const { sameShape, maxFrames, imageUse, ...input } = s;
+    const { sameShape, maxFrames, imageUse, refImages, withVideo, ...input } = s;
     if (input.size === "reference") {
       const d = images[0] && Shapes.fromImageNative(images[0].width, images[0].height);
       delete input.size;
@@ -146,17 +164,60 @@
     dz.addEventListener("drop", (e) => loadFile(n, e.dataTransfer.files[0]));
   });
 
+  // ---------------------------------------------------------------- video
+  async function loadVideo(file) {
+    if (!file) return;
+    if (!file.type.startsWith("video/") && !/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name)) return UI.toast("Please use a video file.", "error");
+    preparing = file;
+    showProgress(0);
+    render();
+    let made = null, error = null;
+    try {
+      made = await RefVideo.prepare(file, (p) => preparing === file && showProgress(p));
+    } catch (e) {
+      error = e;
+    }
+    if (preparing !== file) return; // removed, or another one chosen meanwhile
+    preparing = null;
+    if (error) UI.toast(error.message, "error");
+    else {
+      video = made;
+      // Without images, the new video's shape starts as the reference's.
+      if (!images.some(Boolean)) form.querySelector(`input[name="aspect"][value="${Shapes.closest(video.width, video.height)}"]`).checked = true;
+    }
+    render();
+  }
+
+  function showProgress(p) {
+    videoSlot.querySelector("[data-percent]").textContent = `${Math.round(p * 100)}%`;
+    videoSlot.querySelector(".progress span").style.width = `${p * 100}%`;
+  }
+
+  {
+    const input = videoSlot.querySelector("input[type=file]");
+    const dz = videoSlot.querySelector(".dropzone");
+    input.addEventListener("change", () => { const f = input.files[0]; input.value = ""; loadVideo(f); });
+    videoSlot.querySelector('[data-act="change"]').addEventListener("click", (e) => { e.preventDefault(); input.click(); });
+    videoSlot.querySelector('[data-act="remove"]').addEventListener("click", (e) => { e.preventDefault(); video = null; render(); });
+    ["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("drag"); }));
+    ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("drag"); }));
+    dz.addEventListener("drop", (e) => loadVideo(e.dataTransfer.files[0]));
+  }
+
   // ---------------------------------------------------------------- prompt
   function insertAtCursor(text) {
     const { selectionStart: a, selectionEnd: b, value } = prompt;
+    if (a > 0 && !/\s/.test(value[a - 1])) text = " " + text;
     prompt.value = value.slice(0, a) + text + value.slice(b);
     prompt.focus();
     prompt.selectionStart = prompt.selectionEnd = a + text.length;
     render();
   }
   form.querySelectorAll("[data-insert]").forEach((el) =>
-    el.querySelector("button").addEventListener("click", () => insertAtCursor(`image ${Number(el.dataset.insert) + 1}`)));
-  $("example").addEventListener("click", () => { prompt.value = TEXT[state().imageUse || "none"].example; render(); });
+    el.querySelector("button").addEventListener("click", () => insertAtCursor(el.dataset.insert === "video" ? "video 1" : `image ${Number(el.dataset.insert) + 1}`)));
+  const textFor = (s) => TEXT[s.imageUse === "reference" && !s.refImages ? "video" : s.imageUse || "none"];
+  $("example").addEventListener("click", () => { prompt.value = textFor(state()).example; render(); });
+  audioPrompt.addEventListener("input", () => render());
   prompt.addEventListener("input", () => { $("err-prompt").hidden = true; render(); });
 
   $("switch-fast").addEventListener("click", () => {
@@ -171,13 +232,16 @@
   function promptHint(s) {
     if (!s.prompt) return null;
     const names = (n) => new RegExp(`image\\s*${n}`, "i").test(s.prompt);
+    const namesVideo = /video\s*1/i.test(s.prompt);
     if (s.imageUse === "reference") {
       const missing = [1, 2].filter((n) => images[n - 1] && !names(n)).map((n) => `“image ${n}”`);
-      return missing.length ? `Tip: the prompt doesn't mention ${missing.join(" or ")}. Naming it helps the model keep the subject.` : null;
+      if (s.withVideo && !namesVideo) missing.push("“video 1”");
+      if (namesVideo && !s.withVideo) return "The prompt mentions “video 1”, but no reference video is added.";
+      return missing.length ? `Tip: the prompt doesn't mention ${missing.join(" or ")}. Naming it tells the model what to take from it.` : null;
     }
-    if (names(1) || names(2))
-      return s.imageUse ? "“Image 1” and “image 2” are for reference images. Here, just describe what happens from the first frame on."
-        : "The prompt mentions an image, but none is added. Add it above, or describe the subject in words.";
+    if (names(1) || names(2) || namesVideo)
+      return s.imageUse ? "“Image 1”, “image 2” and “video 1” are for references. Here, just describe what happens from the first frame on."
+        : "The prompt mentions an image or a video, but none is added. Add it above, or describe the subject in words.";
     return null;
   }
 
@@ -185,7 +249,7 @@
     const s = state();
 
     const image = images[0]; // the one that gives the video's shape
-    const text = TEXT[s.imageUse || "none"];
+    const text = textFor(s);
 
     // images
     const use = val("use");
@@ -201,6 +265,18 @@
       slot.querySelector(".dz-name").textContent = i.name;
       slot.querySelector(".dz-meta").textContent = `${i.width}×${i.height} · ${Shapes.describe(i.width, i.height)} · ${Shapes.ratioLabel(i.width, i.height)}`;
     });
+    videoSlot.hidden = use !== "reference";
+    const [empty, busy] = videoSlot.querySelectorAll(".dz-empty");
+    empty.hidden = !!(video || preparing);
+    busy.hidden = !preparing;
+    videoSlot.querySelector(".dz-filled").hidden = !video || !!preparing;
+    if (video) {
+      const el = videoSlot.querySelector("video");
+      if (el.src !== video.url) el.src = video.url;
+      videoSlot.querySelector(".dz-name").textContent = video.name;
+      const cut = s.aspect_ratio === "image" ? !!images[0] && !sameRatio(images[0], video) : !Shapes.matches(video.width, video.height, s.aspect_ratio);
+      videoSlot.querySelector(".dz-meta").textContent = `“video 1” · ${video.seconds} s · ${Shapes.describe(video.width, video.height)}${cut ? " · its edges are cropped to the new video's shape" : ""}`;
+    }
     $("frames-shape-hint").hidden = !(use === "frames" && images[0] && images[1] && !sameRatio(images[0], images[1]));
     $("match-desc").textContent = image
       ? `The video will be ${Shapes.describe(image.width, image.height)}, like ${images[1] ? "image 1" : "the image"} (${Shapes.ratioLabel(image.width, image.height)}), so its composition is kept as it is.`
@@ -212,7 +288,7 @@
     $("prompt-desc").textContent = text.prompt;
     prompt.placeholder = text.placeholder;
     form.querySelectorAll("[data-insert]").forEach((el) =>
-      (el.hidden = s.imageUse !== "reference" || !images[Number(el.dataset.insert)]));
+      (el.hidden = el.dataset.insert === "video" ? !s.withVideo : s.imageUse !== "reference" || !images[Number(el.dataset.insert)]));
     const hint = promptHint(s);
     $("prompt-hint").hidden = !hint;
     $("prompt-hint").textContent = hint || "";
@@ -220,8 +296,8 @@
     // shape
     $("frames-shape").hidden = s.imageUse !== "frames";
     $("custom-shape").hidden = s.aspect_ratio === "image";
-    $("composition-block").hidden = !s.imageUse || s.sameShape;
-    $("composition-same").hidden = !s.imageUse || !s.sameShape;
+    $("composition-block").hidden = !s.refImages || s.sameShape;
+    $("composition-same").hidden = !s.refImages || !s.sameShape;
     $("compo-title").textContent = images[1]
       ? "Not all the images have the video's shape. What should happen to their composition?"
       : "The image's shape differs from the video's. What should happen to its composition?";
@@ -258,33 +334,35 @@
         : "Above the Medium size this is much slower, and needs a GPU with enough memory, like Large.";
 
     // length
+    const balanced = !form.querySelector('input[name="quality"][value="turbo8"]').closest(".option").hidden;
+    const fast = `Fast${balanced ? " or Balanced" : ""}`;
     const limited = s.maxFrames < UI.LENGTHS[UI.LENGTHS.length - 1].frames;
     const maxSeconds = UI.LENGTHS.find((l) => l.frames === s.maxFrames).seconds;
     $("length-desc").textContent = limited
-      ? `${UI.QUALITY[s.quality].label} quality${Pricing.tier(toInput(s)) === "large" ? " at the Large size" : ""} can be at most ${maxSeconds} s long. ` +
-        "10 s needs Fast or Balanced quality and the Small or Medium size."
+      ? `${UI.QUALITY[s.quality].label} quality at the ${UI.SIZE[Pricing.tier(toInput(s))]} size${s.withVideo ? ", with a reference video," : ""} can be at most ${maxSeconds} s long. ` +
+        (s.withVideo ? `10 s needs ${fast} quality and the Small size.` : `10 s needs the Small size, or Medium with ${fast} quality.`)
       : "Longer videos take longer to generate.";
 
 
-    // quality alert
-    $("quality-alert").hidden = s.quality !== "full";
+    // quality
+    $("quality-note").hidden = s.quality !== "full";
 
     // summary
     const given = images.filter(Boolean);
-    $("sum-thumb").innerHTML = given.map((i) => `<img src="${i.thumb}" alt="">`).join("") || '<span class="muted small">From the prompt alone</span>';
-    $("sum-thumb").classList.toggle("two", given.length === 2);
-    $("sum-images").textContent = UI.imagesLabel(s.imageUse, given.length);
+    const shown = s.withVideo ? [...given, video] : given;
+    $("sum-thumb").innerHTML = shown.map((i) => `<img src="${i.thumb}" alt="">`).join("") || '<span class="muted small">From the prompt alone</span>';
+    $("sum-thumb").dataset.n = shown.length;
+    $("sum-images").textContent = UI.imagesLabel(s.imageUse, given.length, s.withVideo);
     let shape = UI.SHAPE[s.aspect_ratio];
     if (s.aspect_ratio === "image" && image) shape = `As the image (${Shapes.describe(image.width, image.height)})`;
-    else if (s.imageUse && s.aspect_ratio !== "image" && !s.sameShape) shape += s.match_composition ? " · borders" : " · reframed";
+    else if (s.refImages && s.aspect_ratio !== "image" && !s.sameShape) shape += s.match_composition ? " · borders" : " · reframed";
     $("sum-shape").textContent = shape;
-    $("advanced-now").textContent = [shape, UI.SIZE[s.size], UI.QUALITY[s.quality].label].join(" · ");
+    $("advanced-now").textContent = [shape, UI.SIZE[s.size]].join(" · ");
     const d = Shapes.outputDims(s, image);
     $("sum-dims").textContent = `${UI.SIZE[s.size]}${d ? ` · ${d.width}×${d.height}` : ""}`;
     $("sum-length").textContent = UI.lengthLabel(s.frames);
     $("sum-quality").textContent = UI.QUALITY[s.quality].label;
     $("sum-time").textContent = UI.QUALITY[s.quality].wait;
-    $("sum-time").classList.toggle("warn-text", s.quality === "full");
 
     const input = toInput(s);
     const user = API.currentUser();
@@ -296,7 +374,7 @@
     $("sum-price").innerHTML = `<b>${price}</b> <span class="${short ? "warn-text" : "muted"} small">${
       short ? '· not enough credit · <button type="button" class="link-btn" id="price-add">Add credit</button>' : "from your credit"}</span>`;
     $("sum-pay-note").hidden = !!user;
-    $("payload").textContent = JSON.stringify({ input: { ...input, ...(given.length ? { images: given.map((i) => `<${i.name}>`) } : {}) } }, null, 2);
+    $("payload").textContent = JSON.stringify({ input: { ...input, ...(given.length ? { images: given.map((i) => `<${i.name}>`) } : {}), ...(s.withVideo ? { video: `<${video.name}, 320p>` } : {}) } }, null, 2);
   }
 
   const priceCents = (input) => Math.round(Pricing.price(input) * 100);
@@ -363,6 +441,7 @@
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const s = state();
+    if (preparing && s.imageUse !== "frames") return UI.toast("Your video is still being prepared. Please wait a moment.");
     const imagesOk = !!images[0] || !images[1]; // a last frame needs a first one
     $("err-image").hidden = imagesOk;
     $("err-prompt").hidden = !!s.prompt;
@@ -374,6 +453,7 @@
       ...toInput(s),
       image_use: s.imageUse,
       images: images.filter(Boolean).map(({ url, ...i }) => i),
+      video: s.withVideo ? video : null,
     };
 
     // Signed out: a free account first (where the video's progress and download will be), then
@@ -395,7 +475,7 @@
     btn.textContent = "Sending…";
     try {
       const r = await API.createRequest(request);
-      Pending.clear();
+      keepForm(); // the next video starts from this one: users try variations
       location.href = `requests.html?new=${encodeURIComponent(r.id)}`;
     } catch (err) {
       UI.toast(err.message || "Couldn't add the request.", "error");
@@ -409,28 +489,44 @@
   function snapshot() {
     const radios = {};
     form.querySelectorAll("input[type=radio]:checked").forEach((r) => (radios[r.name] = r.value));
-    return { prompt: prompt.value, radios, images: images.map((i) => i && { ...i, url: undefined }) };
+    return { prompt: prompt.value, audio: audioPrompt.value, radios, images: images.map((i) => i && { ...i, url: undefined }), video: video && { ...video, url: undefined } };
   }
 
   function keepForm() {
-    try { Pending.save({ ui: snapshot() }); } catch { /* too big to keep: the form starts empty */ }
+    const ui = snapshot();
+    // The browser keeps ~5 MB: if it's too much, all but the video, then nothing (the form starts empty).
+    const user = API.currentUser()?.email || null;
+    try { Pending.save({ ui, user }); } catch {
+      try { Pending.save({ ui: { ...ui, video: null }, user, videoLost: true }); } catch { Pending.clear(); }
+    }
   }
 
   function restore(ui) {
     prompt.value = ui.prompt;
+    if (ui.audio != null) audioPrompt.value = ui.audio;
     for (const [name, value] of Object.entries(ui.radios)) {
       const r = form.querySelector(`input[name="${name}"][value="${value}"]`);
       if (r) r.checked = true;
     }
     (ui.images || []).forEach((i, n) => (images[n] = i && { ...i, url: i.dataUrl }));
+    video = ui.video ? { ...ui.video, url: ui.video.dataUrl } : null;
   }
 
   const pending = Pending.load();
   const editing = new URLSearchParams(location.search).has("edit");
-  if ((editing || creditParam) && pending) {
+  // Someone else's form (another account was signed in here): never shown.
+  if (pending?.user && pending.user !== API.currentUser()?.email) Pending.clear();
+  else if (pending) {
     restore(pending.ui);
+    $("last-form").hidden = editing || !!creditParam;
+    if (pending.videoLost) UI.toast("Your reference video was too big to keep here. Please add it again.");
     if (editing && API.currentUser()) UI.toast("You're signed in. Press Generate to send your video.", "ok");
   }
+
+  $("start-over").addEventListener("click", () => {
+    Pending.clear();
+    location.href = "new.html";
+  });
 
   render();
 })();

@@ -23,7 +23,7 @@
   // What the worker is doing, from the endpoint's progress updates (runpod/README.md#progress).
   function stageLabel(r) {
     switch (r.stage) {
-      case "loading": return "Starting a GPU (a few minutes)";
+      case "loading": return "Starting in a few minutes";
       case "preparing": return "Preparing";
       case "sampling": return r.steps ? `Step ${r.step} of ${r.steps}` : null; // the status already says "Generating"
       case "decoding": return "Finishing the video";
@@ -35,7 +35,7 @@
   function detail(r) {
     switch (r.status) {
       case "queued":
-        if (r.server_starting) return `Starting a GPU server · waiting for ${UI.duration(Date.now() - r.created_at)}`;
+        if (r.server_starting) return "Starting in a few minutes";
         return r.queue_position === 1 ? "Next in the queue" : `Position ${r.queue_position} in the queue`;
       case "running":
         return [stageLabel(r), `${Math.round(r.progress * 100)}%`, `started ${UI.ago(r.started_at)}`]
@@ -49,11 +49,12 @@
     }
   }
 
-  /** Queued while a GPU server starts (none was running): measured, 4 to 9 minutes. */
+  /** Queued while a GPU server starts: measured, 4 to 9 minutes. The text doesn't say that servers
+   * are started on demand (the owner's choice). */
   function startingNote(r) {
     return Date.now() - r.created_at < 10 * 60e3
-      ? "No GPU server was running, so one is being started for your video. It usually takes 5 to 10 minutes; the next videos will start sooner. You can close this page."
-      : "The server is taking longer than usual to start. Your video keeps its place, and you can cancel it for a full refund.";
+      ? "Our servers are busy right now. Your video will start processing in a few minutes. You can close this page."
+      : "Our servers are still busy, and this is taking longer than usual. Your video keeps its place, and you can cancel it for a full refund.";
   }
 
   /** Finished requests: when they will be deleted (UI.KEEP_HOURS). */
@@ -68,7 +69,7 @@
     if (i.aspect_ratio !== "image" && r.references.some((x) => !Shapes.matches(x.width, x.height, i.aspect_ratio)))
       shape += i.match_composition ? " · borders" : " · reframed";
     return [
-      `<span class="chip">${UI.imagesLabel(r.image_use, r.references.length)}</span>`,
+      `<span class="chip">${UI.imagesLabel(r.image_use, r.references.length, !!r.reference_video)}</span>`,
       `<span class="chip ${i.quality === "full" ? "chip-strong" : ""}">${UI.QUALITY[i.quality].label}</span>`,
       `<span class="chip">${UI.SIZE[i.size || "reference"]}${d ? ` · ${d.width}×${d.height}` : ""}</span>`,
       `<span class="chip">${shape}</span>`,
@@ -91,7 +92,7 @@
     return `
       <article class="req ${r.id === newId ? "req-new" : ""} ${isOpen ? "open" : ""}" data-id="${r.id}">
         <div class="req-thumb ${r.status === "completed" ? "playable" : ""}">
-          ${r.references.map((x) => `<img src="${UI.esc(x.thumb)}" alt="">`).join("") || (r.status === "completed" ? "" : '<span class="no-image">Aa</span>')}
+          ${[...r.references, ...(r.reference_video ? [r.reference_video] : [])].map((x) => `<img src="${UI.esc(x.thumb)}" alt="">`).join("") || (r.status === "completed" ? "" : '<span class="no-image">Aa</span>')}
           ${r.status === "completed" ? '<span class="play">▶</span>' : ""}
         </div>
         <div class="req-body">
@@ -109,7 +110,9 @@
               <dt>Requested</dt><dd>${created}</dd>
               ${r.payment ? `<dt>Paid</dt><dd>${Pricing.fmt(r.payment.amount)}${r.payment.method === "credit" ? " from your credit" : ""}${r.payment.refunded ? " · refunded" : ""}</dd>` : ""}
               ${r.references.map((x, n) => `<dt>${r.image_use === "frames" ? ["First frame", "Last frame"][n] : `Image ${n + 1}`}</dt><dd>${UI.esc(x.name)} · ${x.width}×${x.height}</dd>`).join("")}
-              ${r.output ? `<dt>Video</dt><dd>${r.output.width}×${r.output.height} · ${r.output.frames} frames · ${r.output.seconds} s</dd>` : ""}
+              ${r.input.audio_prompt ? `<dt>Audio</dt><dd>${UI.esc(r.input.audio_prompt)}</dd>` : ""}
+              ${r.reference_video ? `<dt>Video 1</dt><dd>${UI.esc(r.reference_video.name)} · ${r.reference_video.seconds} s</dd>` : ""}
+              ${r.output ? `<dt>Result</dt><dd>${r.output.width}×${r.output.height} · ${r.output.frames} frames · ${r.output.seconds} s</dd>` : ""}
               <dt>ID</dt><dd><code>${r.id}</code></dd>
             </dl>
           </div>

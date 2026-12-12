@@ -49,11 +49,11 @@ const server = http.createServer(async (req, res) => {
     const job = { id: `job-${++n}`, endpoint: m[1], input, webhook, created: Date.now(), cancelled: false };
     if (!["ref2va", "fl2va"].includes(job.endpoint)) return send(404, { error: "endpoint not found" });
     const images = input.images || [];
-    if (job.endpoint === "ref2va" && !images.length) return send(400, { error: "give at least one reference" });
-    if (job.endpoint === "fl2va" && (images.length > 2 || input.match_composition === false)) return send(400, { error: "bad FL2VA input" });
+    if (job.endpoint === "ref2va" && !images.length && !input.video) return send(400, { error: "give at least one reference" });
+    if (job.endpoint === "fl2va" && (images.length > 2 || input.video || input.match_composition === false)) return send(400, { error: "bad FL2VA input" });
     // Download the images, as the worker does.
     job.images = [];
-    for (const url of images) {
+    for (const url of [...images, ...(input.video ? [input.video] : [])]) {
       const r = await fetch(url);
       job.images.push({ status: r.status, bytes: (await r.arrayBuffer()).byteLength, type: r.headers.get("content-type") });
     }

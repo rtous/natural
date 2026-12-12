@@ -1,9 +1,9 @@
 // Shared helpers for both pages.
 const UI = {
   QUALITY: {
-    full: { label: "Full", wait: "Long: can take 30+ min" },
-    turbo8: { label: "Balanced", wait: "Medium: about 2× Fast" },
-    turbo4: { label: "Fast", wait: "Shortest" },
+    full: { label: "Full", wait: "About 3 to 10 min" },
+    turbo8: { label: "Balanced", wait: "About 1 to 5 min" },
+    turbo4: { label: "Fast", wait: "About 1 to 3 min" },
   },
   // Video lengths offered, as frame counts the model takes (17k+5 at 24 fps); the backend accepts
   // only these (backend/src/requests.js, FRAMES).
@@ -16,8 +16,11 @@ const UI = {
   ],
   /** The longest length (frames) a quality and priced size allow: longer would likely pass the
    * endpoint's 900 s timeout or its GPU memory. The backend checks the same (requests.js, maxFrames). */
-  maxFrames(quality, tier) {
-    if (quality === "full") return tier === "large" ? 56 : 124;
+  maxFrames(quality, tier, withVideo) {
+    // A reference video takes memory and time too (estimated, not measured).
+    if (withVideo && tier === "medium") return quality === "full" ? 73 : 124;
+    // Full / small at 243 is being tried: same memory as Fast, ~6-10 min expected (900 s timeout).
+    if (quality === "full") return tier === "large" ? 56 : tier === "small" && !withVideo ? 243 : 124;
     return tier === "large" ? 73 : 243; // large at 124 ran out of memory on 48 GB (2026-12-11)
   },
   lengthLabel(frames) {
@@ -31,10 +34,11 @@ const UI = {
   SHAPE: { landscape: "Landscape", portrait: "Portrait", square: "Square", image: "As the image" },
 
   /** What a request's images are for (image_use: "reference", "frames" or null). */
-  imagesLabel(use, n) {
+  imagesLabel(use, n, withVideo) {
+    if (withVideo) return n ? `${n} image${n > 1 ? "s" : ""} + video` : "1 video";
     if (!use || !n) return "Prompt only";
     if (use === "frames") return n === 2 ? "First and last frame" : "First frame";
-    return n === 2 ? "2 references" : "1 reference";
+    return n === 2 ? "2 images" : "1 image";
   },
 
   toast(msg, kind = "") {
@@ -123,6 +127,7 @@ UI.here = () => {
   document.getElementById("user-name").textContent = user.name;
   document.getElementById("user-name").title = user.email;
   document.getElementById("sign-out").addEventListener("click", async () => {
+    Pending.clear();
     await API.signOut();
     location.href = "index.html";
   });
@@ -133,7 +138,8 @@ UI.here = () => {
   }
 })();
 
-// The filled-in form, kept while the user signs up or buys credit (this tab only).
+// The filled-in form, kept in this browser tab only: while the user signs up or buys credit, and after
+// sending a video, to make variations of it. `user` is who filled it in (null: signed out).
 const Pending = {
   KEY: "naturalai.pending",
   save(p) { sessionStorage.setItem(this.KEY, JSON.stringify(p)); },

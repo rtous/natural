@@ -42,11 +42,14 @@
     <form id="form" class="layout" novalidate>
       <div class="col-main">
 
+        <div class="hint small" id="last-form" hidden>This is your last video, ready to try a variation: change what you like and press Generate.
+          <button type="button" class="link-btn" id="start-over">Start over</button></div>
+
         <!-- Content rules -->
         <div class="alert alert-danger" id="rules" role="note">
           <div class="alert-icon">⚠</div>
           <div>
-            <b>Prohibited content:</b> content involving minors, depictions of violence, and images of real individuals, whether in their original or altered form.
+            <b>Prohibited content:</b> content involving minors, depictions of violence, and images or videos of real individuals, whether in their original or altered form.
             Requests that violate these terms will be refused and <b>may be reported to the competent authorities</b>.
             For full details, please consult our <a href="acceptable-use.html">Acceptable Use Policy</a>.
           </div>
@@ -54,10 +57,10 @@
 
         <!-- 1. Images -->
         <section class="card" id="images">
-          <h2><span class="step">1</span> Images <span class="tag">Optional</span></h2>
-          <p class="muted small">Add one or two images, or none to make the video from your prompt alone. How should they be used?</p>
+          <h2><span class="step">1</span> Images and video <span class="tag">Optional</span></h2>
+          <p class="muted small">Add images or a video to guide the result, or nothing to make it from your prompt alone. How should they be used?</p>
           <div class="segmented" id="use">
-            <label><input type="radio" name="use" value="reference" checked><span>Reference images</span></label>
+            <label><input type="radio" name="use" value="reference" checked><span>References</span></label>
             <label><input type="radio" name="use" value="frames"><span>First and last frame</span></label>
           </div>
           <p class="muted small" id="use-desc"></p>
@@ -103,6 +106,30 @@
               </label>
             </div>
           </div>
+          <div class="slot slot-video" id="video-slot">
+            <div class="slot-title">Reference video (optional)</div>
+            <label class="dropzone">
+              <input type="file" accept="video/*" hidden>
+              <div class="dz-empty">
+                <div class="dz-icon">⬆</div>
+                <div><b>Drop a video</b> or <span class="link">browse</span></div>
+                <div class="muted small">Any size: it's made small here, before uploading. Only its first seconds are used (as many as the new video lasts, up to 10 s), without sound.</div>
+              </div>
+              <div class="dz-empty" data-busy hidden>
+                <div><b>Preparing the video…</b> <span data-percent></span></div>
+                <div class="progress"><span></span></div>
+              </div>
+              <div class="dz-filled" hidden>
+                <video muted loop autoplay playsinline></video>
+                <div class="dz-info">
+                  <div class="dz-name"></div>
+                  <div class="muted small dz-meta"></div>
+                  <button type="button" class="btn btn-ghost btn-sm" data-act="change">Change</button>
+                  <button type="button" class="btn btn-ghost btn-sm" data-act="remove">Remove</button>
+                </div>
+              </div>
+            </label>
+          </div>
           <div class="hint warn small" id="frames-shape-hint" hidden>The two images have different shapes. The video takes the first frame's, so the edges of the last frame will be cropped to fit.</div>
           <div class="field-error" id="err-image" hidden>Please add the first frame too, or remove the last one.</div>
         </section>
@@ -116,12 +143,17 @@
             <div>
               <span data-insert="0" hidden><button type="button" class="link-btn">Insert “image 1”</button> <span class="sep">·</span></span>
               <span data-insert="1" hidden><button type="button" class="link-btn">Insert “image 2”</button> <span class="sep">·</span></span>
+              <span data-insert="video" hidden><button type="button" class="link-btn">Insert “video 1”</button> <span class="sep">·</span></span>
               <button type="button" class="link-btn" id="example">Use an example</button>
             </div>
             <span class="muted" id="prompt-count">0 characters</span>
           </div>
           <div class="hint warn small" id="prompt-hint" hidden></div>
           <div class="field-error" id="err-prompt" hidden>Please write a prompt.</div>
+
+          <label class="field-label" for="audio-prompt">Audio <span class="muted small">Optional</span></label>
+          <p class="muted small">The music and sounds. It's added at the end of your prompt. What people say goes in the prompt above.</p>
+          <textarea id="audio-prompt" rows="2" maxlength="500" placeholder="For example: waves and distant seagulls, no music.">Atmospheric background music.</textarea>
         </section>
 
         <!-- 3. Length -->
@@ -131,10 +163,44 @@
             <label><input type="radio" name="length" value="22"><span>1 s</span></label>
             <label><input type="radio" name="length" value="56"><span>2 s</span></label>
             <label><input type="radio" name="length" value="73"><span>3 s</span></label>
-            <label><input type="radio" name="length" value="124"><span>5 s</span></label>
-            <label><input type="radio" name="length" value="243" checked><span>10 s</span></label>
+            <label><input type="radio" name="length" value="124" checked><span>5 s</span></label>
+            <label><input type="radio" name="length" value="243"><span>10 s</span></label>
           </div>
           <p class="muted small" id="length-desc">Longer videos take longer to generate.</p>
+        </section>
+
+        <!-- 4. Quality -->
+        <section class="card">
+          <h2><span class="step">4</span> Quality</h2>
+          <div class="option-grid" id="quality">
+            <label class="option">
+              <input type="radio" name="quality" value="full" checked>
+              <div class="option-body">
+                <div class="option-title">Full <span class="tag">Default</span></div>
+                <div class="speed-row">Time <div class="speed"><span class="bar" style="--w:100%"></span></div></div>
+                <div class="muted small">The best result. Takes about 5× as long as Fast.</div>
+              </div>
+            </label>
+            <!-- Balanced is hidden, not removed: delete "hidden" to offer it again (the rest adapts) -->
+            <label class="option" hidden>
+              <input type="radio" name="quality" value="turbo8">
+              <div class="option-body">
+                <div class="option-title">Balanced</div>
+                <div class="speed-row">Time <div class="speed"><span class="bar" style="--w:35%"></span></div></div>
+                <div class="muted small">8 steps. About 2× the time of Fast.</div>
+              </div>
+            </label>
+            <label class="option">
+              <input type="radio" name="quality" value="turbo4">
+              <div class="option-body">
+                <div class="option-title">Fast</div>
+                <div class="speed-row">Time <div class="speed"><span class="bar" style="--w:19%"></span></div></div>
+                <div class="muted small">4 steps. Good for trying out prompts.</div>
+              </div>
+            </label>
+          </div>
+          <p class="muted small" id="quality-note">A Full video usually takes 3 to 10 minutes once it starts. You don't need to keep this page open: you'll find it in <a href="requests.html">My requests</a>.
+            To try out a prompt first, use <button type="button" class="link-btn" id="switch-fast">Fast</button>.</p>
         </section>
 
         <!-- Advanced settings: closed at first; its title line shows the current choices -->
@@ -237,44 +303,6 @@
           <div class="hint warn small" id="size-ref-note" hidden></div>
         </section>
 
-        <!-- Quality -->
-        <section class="card">
-          <h2>Quality</h2>
-          <div class="option-grid" id="quality">
-            <label class="option">
-              <input type="radio" name="quality" value="full">
-              <div class="option-body">
-                <div class="option-title">Full</div>
-                <div class="speed-row">Time <div class="speed"><span class="bar" style="--w:100%"></span></div></div>
-                <div class="muted small">The best result. About 7× the time of Fast.</div>
-              </div>
-            </label>
-            <label class="option">
-              <input type="radio" name="quality" value="turbo8">
-              <div class="option-body">
-                <div class="option-title">Balanced</div>
-                <div class="speed-row">Time <div class="speed"><span class="bar" style="--w:28%"></span></div></div>
-                <div class="muted small">8 steps. About 2× the time of Fast.</div>
-              </div>
-            </label>
-            <label class="option">
-              <input type="radio" name="quality" value="turbo4" checked>
-              <div class="option-body">
-                <div class="option-title">Fast <span class="tag">Default</span></div>
-                <div class="speed-row">Time <div class="speed"><span class="bar" style="--w:14%"></span></div></div>
-                <div class="muted small">4 steps. Good for trying out prompts.</div>
-              </div>
-            </label>
-          </div>
-          <div class="alert alert-warn" id="quality-alert" role="status">
-            <div class="alert-icon">⏱</div>
-            <div>
-              <b>Full quality takes much longer.</b> A video can take well over half an hour to generate, plus its wait in the queue.
-              You don't need to keep this page open: you'll find the video in <a href="requests.html">My requests</a> when it's ready.
-              To try out a prompt first, use <button type="button" class="link-btn" id="switch-fast">Fast</button>.
-            </div>
-          </div>
-        </section>
           </div>
         </details>
       </div>
@@ -285,7 +313,7 @@
           <h2>Summary</h2>
           <div class="summary-thumb" id="sum-thumb"><span class="muted small">No image yet</span></div>
           <dl class="kv">
-            <dt>Images</dt><dd id="sum-images">—</dd>
+            <dt>Uses</dt><dd id="sum-images">—</dd>
             <dt>Shape</dt><dd id="sum-shape">—</dd>
             <dt>Video</dt><dd id="sum-dims">—</dd>
             <dt>Length</dt><dd id="sum-length">—</dd>
@@ -296,7 +324,7 @@
           <button type="submit" class="btn btn-primary btn-block" id="submit">Generate</button>
           <p class="muted small center" id="sum-pay-note" hidden>Signing up is <b>free</b>: your account is where you follow your video's progress and download it.</p>
           <p class="muted small center">Requests are processed in order. You can cancel yours until it finishes.</p>
-          <p class="muted small center">Your video is kept for <b>24 hours</b> after it's ready, then deleted with your images and prompt. Download it to keep it.</p>
+          <p class="muted small center">Your video is kept for <b>24 hours</b> after it's ready, then deleted with your prompt. The files you upload are deleted as soon as it's done.</p>
           <details class="payload">
             <summary class="small">Request sent to the endpoint</summary>
             <pre id="payload"></pre>
@@ -329,6 +357,7 @@
   <script src="js/pricing.js"></script>
   <script src="js/api.js"></script>
   <script src="js/common.js"></script>
+  <script src="js/video.js"></script>
   <script src="js/new.js"></script>
 </body>
 </html>

@@ -1,18 +1,17 @@
 /*
- * Prices, per quality, size and length. The 1 s price goes from $0.99 (Fast, Small) to $4.99
- * (Full, Large), roughly following GPU time: quality multiplies the steps (4 / 8 / 30), size the
- * pixels. Longer videos cost x1.5 (2 s), x2 (3 s), x3 (5 s) and x5 (10 s), rounded to .49 / .99: part of each
- * job's time is fixed, so 5 s takes ~2.4x the GPU time of 1 s, not 5x.
+ * Prices, per quality, size and length. Lowered for Full and long videos on 2026-12-12 (the owner's
+ * decision): 10 s costs ~2.5-3x the 1 s price, and Full ~1.3-1.7x Fast. They still rise with GPU
+ * time, but less than it does: the GPU is a small part of the price.
  * The backend charges from its own copy (backend/src/credit.js, PRICES): keep both the same.
  */
 const Pricing = (() => {
   const CURRENCY = "USD";
   // Cents, by frames: 22 (1 s), 56 (2 s), 73 (3 s), 124 (5 s), 243 (10 s). Not every
-  // combination can be chosen (UI.maxFrames); the unused ones are priced anyway, x5 for 10 s.
+  // combination can be chosen (UI.maxFrames); the unused ones are priced anyway.
   const PRICES = {
-    turbo4: { small: [99, 149, 199, 299, 499],  medium: [149, 199, 299, 449, 749], large: [199, 299, 399, 599, 999] },
-    turbo8: { small: [149, 199, 299, 449, 749], medium: [199, 299, 399, 599, 999], large: [299, 449, 599, 899, 1499] },
-    full:   { small: [249, 349, 499, 749, 1249], medium: [349, 499, 699, 1049, 1749], large: [499, 749, 999, 1499, 2499] },
+    turbo4: { small: [99, 119, 139, 169, 249], medium: [119, 149, 179, 229, 349], large: [149, 199, 249, 329, 549] },
+    turbo8: { small: [119, 139, 169, 199, 299], medium: [139, 179, 219, 279, 449], large: [179, 249, 299, 399, 649] },
+    full:   { small: [129, 169, 199, 249, 399], medium: [159, 219, 259, 349, 599], large: [199, 299, 369, 549, 899] },
   };
   const FRAMES = [22, 56, 73, 124, 243];
 
