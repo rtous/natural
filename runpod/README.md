@@ -27,7 +27,7 @@ In Python, saving the video:
 import base64, os, time, requests
 url = f"https://api.runpod.ai/v2/{os.environ['ENDPOINT_ID']}"
 h = {"Authorization": f"Bearer {os.environ['RUNPOD_API_KEY']}"}
-job = {"input": {"prompt": "The robot in image 1 waves.", "images": ["https://example.com/robot.jpg"]}}
+job = {"input": {"prompt": "The robot in <Picture 1> waves.", "images": ["https://example.com/robot.jpg"]}}
 jid = requests.post(f"{url}/run", json=job, headers=h).json()["id"]
 while (r := requests.get(f"{url}/status/{jid}", headers=h).json())["status"] in ("IN_QUEUE", "IN_PROGRESS"):
     time.sleep(10)
@@ -46,7 +46,7 @@ A job takes minutes, so use `/run` and poll as above. If no worker is running, t
 
 ```json
 {"input": {
-  "prompt": "The robot in image 1 raises its right arm and waves at the camera.",
+  "prompt": "The robot in <Picture 1> raises its right arm and waves at the camera.",
   "images": ["https://example.com/robot.jpg"],
   "aspect_ratio": "portrait",
   "frames": 56
@@ -57,7 +57,7 @@ These keys are the [generation options](../README.md#generation-options) of the 
 
 | key | default | notes |
 |---|---|---|
-| `prompt` | required | refer to the images as "image 1", "image 2", … (Ref2VA); see [Writing prompts](../README.md#writing-prompts) |
+| `prompt` | required | refer to the files as `<Picture 1>`, `<Picture 2>`, `<Video 1>`, the labels the model sees; see [Writing prompts](../README.md#writing-prompts) |
 | `images` | none | a list (or one string) of URLs, `data:image/…;base64,…` URIs or plain base64. Ref2VA: references, at least one image, video or audio. FL2VA: the first frame, and a second image is the last frame; none gives text → video |
 | `video`, `audio` | none | a reference video or audio clip, in the same forms; Ref2VA only |
 | `size` | `"medium"` | `"large"` (768p), `"medium"` (480p), `"small"` (320p); see [Size and shape](../README.md#size-and-shape) |

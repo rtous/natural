@@ -90,6 +90,35 @@ const limit = (env, name, dflt) => Number(env[name]) || dflt;
  * finishes, then the cron removes it as if its owner had (remove, below). VIDEO_KEEP_HOURS overrides. */
 const keepMs = (env) => limit(env, "VIDEO_KEEP_HOURS", 24) * 3600e3;
 
+const LANDSCAPE = { small: [320, 544], medium: [480, 832], large: [768, 1344] }; // infer.py, SIZES
+
+/** {height, width} with a file's shape at a size, as dims_from_image in infer.py and fromImage in
+ * webapp/js/shapes.js. The endpoint takes the shape of an image, not of a video: it gets these. */
+function dimsLike(size, { width: w, height: h }) {
+  const [bh, bw] = LANDSCAPE[size];
+  const r = Math.min(Math.max(w / h, 1 / 3), 3);
+  const height = Math.max(32, Math.round(Math.sqrt((bh * bw) / r) / 32) * 32);
+  return { height, width: Math.max(32, Math.round((height * r) / 32) * 32) };
+}
+
+/** The prompt with the files' names as the model knows them. Users write "image 1" and "video 1", as
+ * the form says; the model sees the files labelled <Picture 1> and <Video 1> (DiffSynth,
+ * minimax_h3_text_encoder.py), and ignored an image called "image 1" next to a video. Only names of
+ * files the request has are changed, and the tags themselves are left as they are. */
+export function tagFiles(prompt, images, withVideo) {
+  const tag = (text, words, label, count) => {
+    const num = (n) => (n >= 1 && n <= count ? `<${label} ${n}>` : null);
+    return text
+      // "images 1 and 2"
+      .replace(new RegExp(`\\b(?:${words})s\\s+(\\d+)(\\s*(?:,|and|&|or)\\s*)(\\d+)(?![\\d.]*\\d)`, "gi"),
+        (all, a, sep, b) => (num(a) && num(b) ? num(a) + sep + num(b) : all))
+      // "image 1", "image1", "<Image 1>"; not "image 10" nor "video 1.5x"
+      .replace(new RegExp(`<\\s*(?:${words})\\s*(\\d+)\\s*>|\\b(?:${words})\\s*#?(\\d+)(?![\\d.]*\\d)`, "gi"),
+        (all, a, b) => num(a ?? b) ?? all);
+  };
+  return tag(tag(prompt, "image|picture", "Picture", images), "video", "Video", withVideo ? 1 : 0);
+}
+
 /** What the model gets: the audio prompt goes after the main one, as another sentence. */
 function fullPrompt(prompt, audio) {
   if (!audio) return prompt;
@@ -107,8 +136,9 @@ function checkInput(i, imageUse, withImages, withVideo) {
   const audio = String(i.audio_prompt || "").trim();
   if (audio.length > 500) fail(400, "The audio prompt is too long (500 characters at most).");
   if (!["turbo4", "turbo8", "full"].includes(i.quality)) fail(400, "Unknown quality.");
-  if (!["landscape", "portrait", "square", "image"].includes(i.aspect_ratio)) fail(400, "Unknown shape.");
+  if (!["landscape", "portrait", "square", "image", "video"].includes(i.aspect_ratio)) fail(400, "Unknown shape.");
   if (!withImages && i.aspect_ratio === "image") fail(400, "Without an image, please choose the video's shape.");
+  if (!withVideo && i.aspect_ratio === "video") fail(400, "Without a reference video, please choose the video's shape.");
   // Another shape would leave black bars in every frame (docs/TESTS.md, round 3).
   if (imageUse === "frames" && i.aspect_ratio !== "image") fail(400, "With a first frame, the video takes that image's shape.");
   const input = { prompt, quality: i.quality, aspect_ratio: i.aspect_ratio };
@@ -224,7 +254,11 @@ export async function create(request, env) {
   try {
     const webhook = `${origin(env, request)}/api/runpod/webhook/${row.id}?sig=${await sign(env, `webhook:${row.id}`)}`;
     const { audio_prompt, ...job } = input; // the endpoint takes one prompt
-    job.prompt = fullPrompt(input.prompt, audio_prompt);
+    job.prompt = tagFiles(fullPrompt(input.prompt, audio_prompt), imageUps.length, !!videoUp);
+    if (job.aspect_ratio === "video") {
+      Object.assign(job, dimsLike(job.size, refVideo.video));
+      delete job.aspect_ratio;
+    }
     if (imageUps.length) job.images = await Promise.all(imageUps.map((up) => fileLink(env, request, up.key)));
     if (videoUp) Object.assign(job, { video: await fileLink(env, request, videoUp.key), ref_video_short_edge: REF_VIDEO_SHORT_EDGE });
     const jobId = await runJob(env, endpoint, job, webhook);

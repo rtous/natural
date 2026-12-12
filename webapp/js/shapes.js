@@ -41,7 +41,8 @@ const Shapes = (() => {
   function outputDims(input, reference) {
     if (input.height && input.width) return { width: input.width, height: input.height };
     if (input.size === "reference") return reference ? fromImageNative(reference.width, reference.height) : null;
-    if (input.aspect_ratio === "image") {
+    // "image": the first image's shape; "video": the reference video's. `reference` is that file.
+    if (["image", "video"].includes(input.aspect_ratio)) {
       if (!reference) return null;
       return fromImage(input.size, reference.width, reference.height);
     }

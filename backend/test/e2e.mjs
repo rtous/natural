@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
+import { tagFiles } from "../src/requests.js";
 
 const BASE = process.argv[2] || "http://localhost:8787";
 const FAKE = process.argv[3] || "http://127.0.0.1:8790";
@@ -202,7 +203,7 @@ await check("a video: queued -> running with progress -> completed, image sent t
   assert.ok(running.some((x) => x.stage === "sampling" && x.steps === 4 && x.progress > 0), JSON.stringify(running));
   assert.deepEqual(done.output, { width: 320, height: 544, frames: 22, seconds: 0.9 });
   assert.ok(done.started_at && done.finished_at);
-  const job = (await (await fetch(FAKE + "/_jobs")).json()).find((j) => j.input.prompt === "The cat in image 1 yawns." && j.input.height === 544);
+  const job = (await (await fetch(FAKE + "/_jobs")).json()).find((j) => j.input.prompt === "The cat in <Picture 1> yawns." && j.input.height === 544);
   assert.deepEqual(job.images, [{ status: 200, bytes: JPEG.length, type: "image/jpeg" }]);
   assert.equal(job.endpoint, "ref2va");
   assert.equal(job.input.frames, 124);
@@ -488,6 +489,46 @@ await check("audio prompt: kept apart, sent to the endpoint after the prompt", a
   const job = await jobFor("A boat at dawn. Soft piano.");
   assert.ok(job && !("audio_prompt" in job.input));
   await until(a, r.data.id, (y) => y.status === "completed"); // not left for the queue tests
+});
+
+await check("file names in the prompt: \"image 1\" becomes the model's tag, only for files given", async () => {
+  const cases = [ // prompt, images, video, expected
+    ["The character in image 1 replaces the one in video 1.", 1, true, "The character in <Picture 1> replaces the one in <Video 1>."],
+    ["Image 2's hat on image1, as in “image 1”", 2, false, "<Picture 2>'s hat on <Picture 1>, as in “<Picture 1>”"],
+    ["The people in images 1 and 2 dance", 2, false, "The people in <Picture 1> and <Picture 2> dance"],
+    ["<Picture 1>, <Image 1>, <Video 1>, picture 1", 1, true, "<Picture 1>, <Picture 1>, <Video 1>, <Picture 1>"],
+    ["image 2, image 10, image 0, images 1 and 2", 1, false, "image 2, image 10, image 0, images 1 and 2"],
+    ["video 1.5x faster than video 1", 0, true, "video 1.5x faster than <Video 1>"],
+    ["an image of a fox, image 1, video 1", 0, false, "an image of a fox, image 1, video 1"],
+  ];
+  for (const [prompt, images, withVideo, expected] of cases) assert.equal(tagFiles(prompt, images, withVideo), expected);
+
+  const swap = "tags: the character in image 1 replaces the character in video 1";
+  const r = await withVideo(v, 1, { prompt: swap });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.input.prompt, swap); // the user keeps seeing their own words
+  assert.ok(await jobFor("tags: the character in <Picture 1> replaces the character in <Video 1>"));
+
+  // First and last frame (FL2VA): the same labels.
+  assert.equal((await withImages(c, 2, "frames", { prompt: "tags: from image 1 to image 2" })).status, 200);
+  assert.equal((await jobFor("tags: from <Picture 1> to <Picture 2>")).endpoint, "fl2va");
+});
+
+await check("the reference video's shape: sent as height and width, with or without images", async () => {
+  for (const [n, size, width, height, dims] of [
+    [1, "small", 320, 568, [544, 320]], [0, "medium", 568, 320, [480, 864]], [2, "large", 426, 320, [896, 1184]], [0, "small", 1600, 320, [256, 768]]]) {
+    const prompt = `as the video ${size} ${n} ${width}`;
+    const r = await withVideo(v, n, { prompt, size, aspect_ratio: "video", match_composition: false },
+      { reference_video: { ...REF_VIDEO, width, height } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.input.aspect_ratio, "video");
+    const { input } = await jobFor(prompt);
+    assert.deepEqual([input.height, input.width], dims, prompt);
+    assert.ok(!("aspect_ratio" in input));
+    assert.equal(input.match_composition, n ? false : undefined);
+  }
+  assert.equal((await withImages(c, 1, "reference", { aspect_ratio: "video" })).status, 400);
+  assert.equal((await withImages(c, 1, "frames", { aspect_ratio: "video" })).status, 400);
 });
 
 await check("reference video trimmed for a 1 s video (0.9 s) is accepted", async () => {

@@ -40,6 +40,8 @@ See [`backend/README.md`](../backend/README.md) (`npm test`, or `wrangler dev` w
 
 **Audio prompt:** a second, optional text ("Atmospheric background music." by default) for music and sounds. It's stored apart (`input.audio_prompt`); the backend adds it after the prompt, as the endpoint takes one (`fullPrompt` in `backend/src/requests.js`).
 
+**File names in the prompt:** users write "image 1", "image 2" and "video 1", as the form says. The model knows the files as `<Picture 1>`, `<Picture 2>` and `<Video 1>`, so the backend changes the names in what it sends (`tagFiles` in `backend/src/requests.js`), for both models. Requests keep the user's own words.
+
 **Variations:** after Generate, the form is kept in the tab (`Pending` in `js/common.js`, `sessionStorage`) with its files, and New video opens filled in with it, with a *Start over* link. It is cleared on signing out and never shown to another account.
 
 ## Images
@@ -49,11 +51,12 @@ One form for every kind of video. The user says how the images are used (`image_
 | images | used as | endpoint | shape |
 |---|---|---|---|
 | none | – | FL2VA | landscape, portrait or square |
-| 1 or 2, and/or a video | references ("image 1", "image 2", "video 1" in the prompt) | Ref2VA | image 1's, or landscape, portrait or square (only these with just a video) |
+| 1 or 2, and/or a video | references ("image 1", "image 2", "video 1" in the prompt) | Ref2VA | the video's if there is one, else image 1's; or landscape, portrait or square |
 | 1 or 2 | first and last frame | FL2VA | always the first frame's (another shape would leave black bars in every frame) |
 
 - A last frame needs a first one. If their shapes differ, the last one is cropped, and the form says so.
-- Two references with image 1's shape chosen: if image 2 has another shape, `match_composition: false` is sent, so it isn't padded with borders.
+- **With a reference video, "Match the video" replaces "Match the image"**, whatever the images' shapes: users mostly put an image's look on a video. It's sent as `aspect_ratio: "video"`, and the backend turns it into `height`/`width` (`dimsLike`), as the endpoint only knows `"image"`. "Image's own size" isn't offered then.
+- When matching a file's shape, if an image has another one, `match_composition: false` is sent, so it isn't padded with borders.
 
 **Reference video** (one, with or without images): `js/video.js` makes it small in the browser before uploading: 320p on the short edge, 24 fps, silent, its first 10 s, as an mp4 of ~1-2 MB. On Generate it's trimmed to the new video's length (the form says so and previews only that part). It uses [Mediabunny](https://mediabunny.dev) (`js/vendor/`, MPL-2.0, v1.66.7, its file unchanged, loaded only when a video is chosen) and the browser's codecs, so a format the browser can't decode is refused with a message. The backend also asks the endpoint for 320p (`ref_video_short_edge`). The endpoint crops it to the new video's shape. It costs memory and time, so lengths are shorter at Medium (`UI.maxFrames`: 5 s, or 3 s at Full). Full / Small / 5 s worked on the GPU (282 s); the Medium limits are still estimates.
 

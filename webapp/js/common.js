@@ -31,7 +31,7 @@ const UI = {
     return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((cents || 0) / 100);
   },
   SIZE: { small: "Small", medium: "Medium", large: "Large", reference: "Image's own size" },
-  SHAPE: { landscape: "Landscape", portrait: "Portrait", square: "Square", image: "As the image" },
+  SHAPE: { landscape: "Landscape", portrait: "Portrait", square: "Square", image: "As the image", video: "As the video" },
 
   /** What a request's images are for (image_use: "reference", "frames" or null). */
   imagesLabel(use, n, withVideo) {

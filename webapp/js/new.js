@@ -33,13 +33,13 @@
     // A video and an image: typically, the video's movement with the image's subject.
     swap: {
       prompt: "Say what to take from the video and what from the image. Call them “video 1” and “image 1”.",
-      placeholder: "Make the character in video 1 look like the character in image 1.",
-      example: "Make the character in video 1 look like the character in image 1.",
+      placeholder: "The character in image 1 replaces the character in video 1, keeping the face, hair and clothes from image 1. The movement, camera and background are those of video 1.",
+      example: "The character in image 1 replaces the character in video 1, keeping the face, hair and clothes from image 1. The movement, camera and background are those of video 1.",
     },
     swap2: {
       prompt: "Say what to take from the video and what from each image. Call them “video 1”, “image 1” and “image 2”.",
-      placeholder: "Make the character in video 1 look like the character in image 1, in the place shown in image 2.",
-      example: "Make the character in video 1 look like the character in image 1, in the place shown in image 2.",
+      placeholder: "The character in image 1 replaces the character in video 1, keeping the face, hair and clothes from image 1. The movement and camera are those of video 1, and the place is the one in image 2.",
+      example: "The character in image 1 replaces the character in video 1, keeping the face, hair and clothes from image 1. The movement and camera are those of video 1, and the place is the one in image 2.",
     },
     frames: {
       use: "The video starts from the first image exactly as it is and, if you add a second one, ends at it.",
@@ -66,15 +66,17 @@
     const given = images.filter(Boolean);
     const withVideo = use === "reference" && !!video;
     const imageUse = given.length ? use : withVideo ? "reference" : null;
-    // The shape is the first image's when starting from it, and can't be without images.
+    // The shape is the first image's when starting from it. With references it can be matched too: to
+    // the video if there is one (users put an image's look on a video, not the reverse), or to image 1.
     const refImages = imageUse === "reference" && given.length > 0;
-    $("match-choice").hidden = !refImages;
-    const match = imageUse === "frames" || (refImages && val("match") === "yes");
+    $("match-choice").hidden = imageUse !== "reference";
+    const match = imageUse === "frames" || (imageUse === "reference" && val("match") === "yes");
+    const shapeFile = withVideo ? video : given[0];
     // "Image's own size" keeps the image's shape too, so it needs "Match the image".
     const refOpt = form.querySelector('input[name="size"][value="reference"]');
-    refOpt.disabled = !match || !images[0];
+    refOpt.disabled = !match || !images[0] || withVideo;
     if (refOpt.disabled && refOpt.checked) form.querySelector('input[name="size"][value="small"]').checked = true;
-    const aspect = match ? "image" : val("aspect");
+    const aspect = match ? (withVideo ? "video" : "image") : val("aspect");
     const fits = (shape) => given.every((i) => Shapes.matches(i.width, i.height, shape));
     const sameShape = !match && fits(aspect);
     const s = {
@@ -84,9 +86,9 @@
       size: val("size"),
       aspect_ratio: aspect,
       // Reference images only. When they have the video's shape padding changes nothing: send the default.
-      // With image 1's shape and an image 2 of another one, no padding: image 2 would get borders.
+      // With a file's shape and images of another one, no padding: they would get borders.
       match_composition: !refImages ? undefined
-        : match ? given.every((i) => sameRatio(i, given[0])) : sameShape || val("compo") === "keep",
+        : match ? given.every((i) => sameRatio(i, shapeFile)) : sameShape || val("compo") === "keep",
       frames: Number(val("length")),
       sameShape,
       imageUse,
@@ -140,7 +142,7 @@
       };
       $("err-image").hidden = true;
       // Preselect the closest standard shape for "Choose a shape".
-      if (first) {
+      if (first && !video) {
         const c = Shapes.closest(images[n].width, images[n].height);
         form.querySelector(`input[name="aspect"][value="${c}"]`).checked = true;
       }
@@ -193,8 +195,8 @@
     if (error) UI.toast(error.message, "error");
     else {
       video = made;
-      // Without images, the new video's shape starts as the reference's.
-      if (!images.some(Boolean)) form.querySelector(`input[name="aspect"][value="${Shapes.closest(video.width, video.height)}"]`).checked = true;
+      // Preselect its closest standard shape for "Choose a shape".
+      form.querySelector(`input[name="aspect"][value="${Shapes.closest(video.width, video.height)}"]`).checked = true;
     }
     render();
   }
@@ -245,7 +247,9 @@
   /** A tip when the prompt and the images don't go together, or null. */
   function promptHint(s) {
     if (!s.prompt) return null;
-    const names = (n) => new RegExp(`image\\s*${n}`, "i").test(s.prompt);
+    // Also as the model's own tags, <Picture 1> (the backend turns "image 1" into them).
+    const both = /(image|picture)s\s+1\s*(,|and|&|or)\s*2/i.test(s.prompt);
+    const names = (n) => both || new RegExp(`(image|picture)\\s*${n}`, "i").test(s.prompt);
     const namesVideo = /video\s*1/i.test(s.prompt);
     if (s.imageUse === "reference") {
       const missing = [1, 2].filter((n) => images[n - 1] && !names(n)).map((n) => `“image ${n}”`);
@@ -262,7 +266,9 @@
   function render() {
     const s = state();
 
-    const image = images[0]; // the one that gives the video's shape
+    const image = images[0];
+    const shaper = s.withVideo ? video : image; // the file that gives the video's shape, when matched
+    const matched = ["image", "video"].includes(s.aspect_ratio);
     const text = textFor(s);
 
     // images
@@ -291,14 +297,18 @@
       if (el.src !== video.url) el.src = video.url;
       videoSlot.querySelector(".dz-name").textContent = video.name;
       const length = video.original ?? video.seconds;
-      const cut = s.aspect_ratio === "image" ? !!images[0] && !sameRatio(images[0], video) : !Shapes.matches(video.width, video.height, s.aspect_ratio);
+      const cut = !matched && !Shapes.matches(video.width, video.height, s.aspect_ratio);
       videoSlot.querySelector(".dz-meta").textContent = `“video 1” · ${length} s · ${Shapes.describe(video.width, video.height)}${cut ? " · its edges are cropped to the new video's shape" : ""}`;
       const note = videoSlot.querySelector(".dz-trim");
       note.hidden = length <= s.frames / 24;
       note.textContent = `Trimmed to its first ${newSeconds} s, the length of the new video.`;
     }
     $("frames-shape-hint").hidden = !(use === "frames" && images[0] && images[1] && !sameRatio(images[0], images[1]));
-    $("match-desc").textContent = image
+    $("match-title").textContent = s.withVideo ? "Match the video" : "Match the image";
+    $("choose-desc").textContent = `Landscape, portrait or square, whatever the ${s.withVideo ? "reference video" : "image"}'s shape.`;
+    $("match-desc").textContent = s.withVideo
+      ? `The new video will be ${Shapes.describe(video.width, video.height)}, like the reference video, so its framing is kept.${s.refImages ? ` The shape of the image${images[1] ? "s" : ""} doesn't matter.` : ""}`
+      : image
       ? `The video will be ${Shapes.describe(image.width, image.height)}, like ${images[1] ? "image 1" : "the image"} (${Shapes.ratioLabel(image.width, image.height)}), so its composition is kept as it is.`
       : "The video takes the image's shape, so its composition is kept as it is.";
 
@@ -315,7 +325,7 @@
 
     // shape
     $("frames-shape").hidden = s.imageUse !== "frames";
-    $("custom-shape").hidden = s.aspect_ratio === "image";
+    $("custom-shape").hidden = matched;
     $("composition-block").hidden = !s.refImages || s.sameShape;
     $("composition-same").hidden = !s.refImages || !s.sameShape;
     $("compo-title").textContent = images[1]
@@ -324,7 +334,7 @@
     $("composition-same").textContent = images[1]
       ? "The images already have this shape, so their composition is kept with no borders."
       : "The image already has this shape, so its composition is kept with no borders.";
-    if (s.aspect_ratio !== "image") {
+    if (!matched) {
       const [h, w] = Shapes.SIZES.medium[s.aspect_ratio];
       form.querySelectorAll(".compo-frame").forEach((f) => {
         f.style.aspectRatio = `${w} / ${h}`;
@@ -337,9 +347,10 @@
 
     // size dims
     form.querySelectorAll(".option-dims").forEach((el) => {
-      const d = Shapes.outputDims({ size: el.dataset.size, aspect_ratio: s.aspect_ratio }, image);
+      const d = Shapes.outputDims({ size: el.dataset.size, aspect_ratio: s.aspect_ratio }, shaper);
       el.textContent = d ? `${d.width}×${d.height}` : "depends on the image";
     });
+    $("size-ref-option").hidden = s.withVideo; // the video's shape leads, and it's 320p
     const native = image && Shapes.fromImageNative(image.width, image.height);
     $("size-ref-desc").textContent = s.aspect_ratio !== "image"
       ? image ? "Only with “Match the image” (Shape, above)." : "Needs an image."
@@ -375,10 +386,11 @@
     $("sum-images").textContent = UI.imagesLabel(s.imageUse, given.length, s.withVideo);
     let shape = UI.SHAPE[s.aspect_ratio];
     if (s.aspect_ratio === "image" && image) shape = `As the image (${Shapes.describe(image.width, image.height)})`;
-    else if (s.refImages && s.aspect_ratio !== "image" && !s.sameShape) shape += s.match_composition ? " · borders" : " · reframed";
+    else if (s.aspect_ratio === "video") shape = `As the video (${Shapes.describe(video.width, video.height)})`;
+    else if (s.refImages && !matched && !s.sameShape) shape += s.match_composition ? " · borders" : " · reframed";
     $("sum-shape").textContent = shape;
     $("advanced-now").textContent = [shape, UI.SIZE[s.size]].join(" · ");
-    const d = Shapes.outputDims(s, image);
+    const d = Shapes.outputDims(s, shaper);
     $("sum-dims").textContent = `${UI.SIZE[s.size]}${d ? ` · ${d.width}×${d.height}` : ""}`;
     $("sum-length").textContent = UI.lengthLabel(s.frames);
     $("sum-quality").textContent = UI.QUALITY[s.quality].label;

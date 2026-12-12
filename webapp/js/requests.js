@@ -64,9 +64,9 @@
 
   function chips(r) {
     const i = r.input;
-    const d = r.output || Shapes.outputDims(i, r.references[0]);
+    const d = r.output || Shapes.outputDims(i, i.aspect_ratio === "video" ? r.reference_video : r.references[0]);
     let shape = UI.SHAPE[i.aspect_ratio];
-    if (i.aspect_ratio !== "image" && r.references.some((x) => !Shapes.matches(x.width, x.height, i.aspect_ratio)))
+    if (!["image", "video"].includes(i.aspect_ratio) && r.references.some((x) => !Shapes.matches(x.width, x.height, i.aspect_ratio)))
       shape += i.match_composition ? " · borders" : " · reframed";
     return [
       `<span class="chip">${UI.imagesLabel(r.image_use, r.references.length, !!r.reference_video)}</span>`,
@@ -148,12 +148,15 @@
     UI.setNavBadge(items.filter((r) => ["queued", "running"].includes(r.status)).length);
   }
 
+  /** Says whether the price comes back, by the backend's rule (backend/src/runpod.js, save): only
+   * if it hasn't started. */
   function confirmCancel(r) {
+    const price = r.payment ? Pricing.fmt(r.payment.amount) : null;
     const dlg = $("confirm");
     $("confirm-text").textContent =
       r.status === "running"
-        ? "It is being generated right now; the work done so far will be lost."
-        : "It will be removed from the queue.";
+        ? `It is already being generated, so ${price ? `the ${price} you paid won't be refunded` : "it won't be refunded"} and you won't get the video.`
+        : `It hasn't started yet, so ${price ? `its full price (${price})` : "its full price"} goes back to your credit.`;
     dlg.returnValue = "";
     dlg.showModal();
     return new Promise((res) => dlg.addEventListener("close", () => res(dlg.returnValue === "yes"), { once: true }));
@@ -180,8 +183,12 @@
     if (act === "cancel") {
       if (!(await confirmCancel(r))) return;
       try {
-        await API.cancelRequest(r.id);
-        UI.toast("Request cancelled.");
+        // It may have started while the dialog was open: then it's no longer refunded, so ask again.
+        await refresh();
+        const current = items.find((x) => x.id === r.id);
+        if (r.status === "queued" && current?.status === "running" && !(await confirmCancel(current))) return;
+        const done = await API.cancelRequest(r.id);
+        UI.toast(done.payment?.refunded ? `Request cancelled. ${Pricing.fmt(done.payment.amount)} is back in your credit.` : "Request cancelled.");
       } catch (err) {
         UI.toast(err.message, "error");
       }

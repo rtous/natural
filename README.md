@@ -40,7 +40,7 @@ from google.colab import drive; drive.mount('/content/drive')
 ```python
 %cd /content/natural
 IMAGE  = "/content/drive/MyDrive/natural_work/my_image.jpg"   # your image in Drive
-PROMPT = "The subject in image 1 ..."                          # refer to the image as "image 1"
+PROMPT = "The subject in <Picture 1> ..."                      # the model's name for the image
 OUT    = "/content/drive/MyDrive/natural_work/outputs/my_test.mp4"
 
 !python infer.py --image "{IMAGE}" --prompt "{PROMPT}" --output "{OUT}"
@@ -66,7 +66,7 @@ MiniMax H3 has two image-to-video models. The `MODE` environment variable picks 
 
 | `MODE` | what an image is | inputs | use it for |
 |---|---|---|---|
-| `ref2va` (default) | a **reference**: content the model re-stages freely ("the woman in image 1 walks on a beach") | 1+ images, a video, an audio clip, in any combination; at least one | a video *featuring* the subject, in a new scene or framing; several subjects combined |
+| `ref2va` (default) | a **reference**: content the model re-stages freely ("the woman in `<Picture 1>` walks on a beach") | 1+ images, a video, an audio clip, in any combination; at least one | a video *featuring* the subject, in a new scene or framing; several subjects combined |
 | `fl2va` | the video's **first frame**, and with a second image its **last frame** | 0–2 images; none gives text → video. No video/audio | animating *this exact image*: frame 0 is the image |
 
 ```python
@@ -79,29 +79,29 @@ MiniMax H3 has two image-to-video models. The `MODE` environment variable picks 
 What changes with FL2VA:
 - **The video takes the first frame's shape** by default (`--aspect-ratio image`), at the size's pixel count. The frame is then only center-cropped by the rounding to multiples of 32 (a few %; the log says how much). With `landscape`/`portrait`/`square`, the frame is padded instead, and the borders show as bars in every frame of the video.
 - **A last frame** is fitted to the same shape as the first. Give both the same shape: frames of different shapes can lose the first frame (tests round 3).
-- **Prompts:** describe the scene and what happens. The model sees the frames as "Picture 1" (first) and "Picture 2" (last).
+- **Prompts:** describe the scene and what happens. The model sees the frames as `<Picture 1>` (first) and `<Picture 2>` (last). MiniMax's guide starts these prompts with a fixed line that says so ([base guide](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/docs/VIDEO_PROMPT_WRITING_GUIDE_base_en.md), 2.1); nothing here adds it, and its effect is untested.
 - `--video`, `--audio` and `--no-match-composition` don't apply and are refused.
 
 ## Writing prompts
 
-References are numbered in the order they are passed: `--image a.jpg --image b.jpg` gives image 1 and image 2. Both styles below come from MiniMax/DiffSynth's official Ref2VA examples.
+References are numbered in the order they are passed: `--image a.jpg --image b.jpg` gives `<Picture 1>` and `<Picture 2>`; `--video` is `<Video 1>` and `--audio` is `<Audio 1>`. These are the labels the model sees before each file, so use them as written. With "image 1" instead, a video made from an image and a reference video ignored the image (2026-12-12; the cause wasn't proved). The webapp's users write "image 1" and "video 1": its backend turns them into these labels (`tagFiles` in `backend/src/requests.js`); `infer.py` and the endpoints don't. MiniMax's own guide: [Ref2VA prompts](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/docs/VIDEO_PROMPT_WRITING_GUIDE_ref_en.md).
 
-**Simple:** free text that mentions "image 1":
+**Simple:** free text that names the files:
 ```
-The woman in image 1 walks along a beach at sunset, smiles at the camera and says "What a beautiful evening." Waves crash softly in the background.
+The woman in <Picture 1> walks along a beach at sunset, smiles at the camera and says "What a beautiful evening." Waves crash softly in the background.
 ```
 
-**Structured:** the official format, which gives stronger control. References are tags (`<Image 1>`, `<Video 1>`, `<Audio 1>`), people and objects are `<Subject N>`, and spoken lines go in `<d>[English] … </d>`:
+**Structured:** the official format, which gives stronger control. References are tags (`<Picture 1>`, `<Video 1>`, `<Audio 1>`), people and objects are `<Subject N>`, and spoken lines go in `<d>[English] … </d>`:
 ```
 subject_definitions:
-<Subject 1> is the woman with long dark hair wearing a red coat in <Image 1>.
+<Subject 1> is the woman with long dark hair wearing a red coat in <Picture 1>.
 
 summary:
 <Subject 1> walks along a beach at sunset and speaks to the camera.
 
 detailed_description:
 The target video is in realistic photographic style.
-[Shot 1] <Subject 1>, keeping her identity, hair and red coat from <Image 1>, walks slowly along the wet sand at sunset as the camera tracks beside her. She turns to the camera and (S1) says, <d>[English] What a beautiful evening.</d> As she finishes, she smiles and looks out at the sea.
+[Shot 1] <Subject 1>, keeping her identity, hair and red coat from <Picture 1>, walks slowly along the wet sand at sunset as the camera tracks beside her. She turns to the camera and (S1) says, <d>[English] What a beautiful evening.</d> As she finishes, she smiles and looks out at the sea.
 
 overall_soundscape:
 Soft waves crashing, light wind, and her calm voice.
@@ -202,7 +202,7 @@ The video's shape doesn't have to match the reference image's: a portrait photo 
 ### `infer.py`: one video
 
 ```python
-!python infer.py --image ref.png --prompt "The rocket in image 1 lifts off with a roar." --output outputs/test.mp4
+!python infer.py --image ref.png --prompt "The rocket in <Picture 1> lifts off with a roar." --output outputs/test.mp4
 !python infer.py --help      # every option
 ```
 
@@ -226,8 +226,8 @@ defaults:                     # applied to every job: any generation option, wit
   size: small
 jobs:
   - name: dog
-    image: /content/drive/MyDrive/natural_work/inputs/dog.jpg   # a string or a list (image 1, 2, …)
-    prompt: "The dog in image 1 runs toward the camera."
+    image: /content/drive/MyDrive/natural_work/inputs/dog.jpg   # a string or a list (<Picture 1>, <Picture 2>, …)
+    prompt: "The dog in <Picture 1> runs toward the camera."
   - name: dog_sweep
     image: /content/drive/MyDrive/natural_work/inputs/dog.jpg
     prompt: "..."
