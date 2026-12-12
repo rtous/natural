@@ -100,7 +100,7 @@ await check("sign-up validation", async () => {
 await check("sign up, me, duplicate", async () => {
   const r = await a("POST", "/api/auth/signup", { name: "Test User", email: email.toUpperCase(), password: "correct horse" });
   assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.deepEqual(r.data, { name: "Test User", email, plan: null, credit_cents: 0 });
+  assert.deepEqual(r.data, { name: "Test User", email, plan: null, credit_cents: 1000 });
   assert.match(r.headers.get("set-cookie"), /HttpOnly; Secure; SameSite=Lax/);
   assert.deepEqual((await a("GET", "/api/auth/me")).data, r.data);
   assert.equal((await b("POST", "/api/auth/signup", { name: "X", email, password: "whatever1" })).status, 409);
@@ -123,7 +123,16 @@ await check("uploads: type and size checks", async () => {
   assert.equal((await a("PUT", "/api/uploads", new Uint8Array(21 * 1024 * 1024), { "content-type": "image/jpeg" })).status, 413);
 });
 
-await check("credit: none at sign-up, so a video is refused (402) and nothing is taken", async () => {
+await check("credit: $10 free at sign-up, once; without enough, a video is refused (402) and nothing is taken", async () => {
+  const n = client();
+  const signup = await n("POST", "/api/auth/signup", { name: "New", email: "n" + email, password: "12345678" });
+  assert.equal(signup.data.credit_cents, 1000);
+  assert.equal((await n("POST", "/api/auth/signin", { email: "n" + email, password: "12345678" })).data.credit_cents, 1000);
+  const w = await newRequest(n, { prompt: "welcome" }); // spent like any other credit
+  assert.equal(w.status, 200);
+  assert.equal((await n("GET", "/api/auth/me")).data.credit_cents, 901);
+  await until(n, w.data.id, (x) => x.status === "completed"); // not left in the queue: later checks count it
+  setCredit(email, 50);
   const r = await newRequest(a);
   assert.equal(r.status, 402, JSON.stringify(r.data));
   assert.match(r.data.error, /enough credit/);

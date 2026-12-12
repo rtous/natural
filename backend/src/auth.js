@@ -4,6 +4,7 @@
 // used to sign in. HttpOnly (no JavaScript access), Secure, SameSite=Lax (not sent on cross-site
 // POSTs, which with the JSON-only API keeps other sites from acting for the user).
 
+import { WELCOME_CENTS } from "./credit.js";
 import { fail, fromBase64, json, newId, now, readJson, sha256Hex, timingSafeEqual, toBase64, toBase64Url } from "./util.js";
 
 const COOKIE = "sid";
@@ -72,14 +73,14 @@ export async function signUp(request, env) {
 
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const user = {
-    id: newId("u_"), email, name, plan: null, created_at: now(),
+    id: newId("u_"), email, name, plan: null, created_at: now(), credit_cents: WELCOME_CENTS,
     pw_salt: toBase64(salt), pw_iter: PBKDF2_ITERATIONS,
     pw_hash: toBase64(await hashPassword(password, salt, PBKDF2_ITERATIONS)),
   };
   try {
     await env.DB.prepare(
-      "INSERT INTO users (id, email, name, pw_hash, pw_salt, pw_iter, plan, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    ).bind(user.id, email, name, user.pw_hash, user.pw_salt, user.pw_iter, null, user.created_at).run();
+      "INSERT INTO users (id, email, name, pw_hash, pw_salt, pw_iter, plan, created_at, credit_cents) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).bind(user.id, email, name, user.pw_hash, user.pw_salt, user.pw_iter, null, user.created_at, user.credit_cents).run();
   } catch (e) {
     if (/UNIQUE/i.test(String(e))) fail(409, "There is already an account with this email. Sign in instead.");
     throw e;

@@ -390,6 +390,7 @@ fieldset { border: 0; padding: 0; margin: 0; }
 .landing-bg .hero h1 { text-shadow: 0 2px 24px rgba(0, 0, 0, .35); }
 .landing-bg .hero-sub { color: rgba(255, 255, 255, .85); margin-bottom: 24px; }
 .landing-bg .hero-cta { justify-content: flex-start; }
+.hero-offer { flex-basis: 100%; margin: 4px 0 0; color: rgba(255, 255, 255, .85); }
 .landing-bg .landing-foot { border-top: 0; color: rgba(255, 255, 255, .7); }
 @media (max-width: 820px) {
   .landing-bg .hero { padding: 24px 24px 40px; }

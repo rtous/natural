@@ -40,6 +40,8 @@ The product decision behind the defaults: the webapp's default is the **cheapest
 
 - **2026-12-12, first live results of the day's changes (A40):** one image and a reference video, Full / Small / 5 s: 282 s (198 s with one image and no video). Full / Small / 10 s: 281 s on `natural2` (first frame); not tried on `natural`. Fast / Small / 10 s: 79 s. Fast / Large / 3 s: 91 s. Balanced fails on `natural2` (`Unsupported LoRA target: norm_out.linear`). Not tried: a reference video at Medium or 10 s, alone, or with two images. **That video ignored the image**: its prompt said "image 1", while the model's label is `<Picture 1>`. The backend now sends the model's labels (`tagFiles`) and the suggested prompt says what each file provides. It also took the image's shape, which cropped the video: with a reference video the new one now takes the video's shape by default (`aspect_ratio: "video"`). **Neither is checked on the GPU yet**.
 
+- **2026-12-12, free credit:** new accounts start with $10 (`WELCOME_CENTS` in `backend/src/credit.js`); accounts from before don't get it. Emails aren't verified, so one person can open several accounts.
+
 ## Next steps
 
 1. **Endpoint hardening** (ENDPOINT.md, To do): `handler.py` should fail clearly when the volume is missing and fall back to base64 when the upload fails; before launch, container disk 10–20 GB and max workers 2–3 with a queue-delay scaler.

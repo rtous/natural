@@ -12,6 +12,10 @@ const PRICES = {
 };
 const FRAMES = [22, 56, 73, 124, 243];
 
+/** Free credit every new account starts with (auth.js). The pages say "$10": webapp/index.html,
+ * signup.html, new.html, refunds.html and terms.html. */
+export const WELCOME_CENTS = 1000;
+
 /** The size a request is priced as: an explicit height x width counts as the size whose pixel
  * count it doesn't exceed (as webapp/js/pricing.js's tier()). */
 export function tier(input) {
