@@ -31,7 +31,10 @@
   "triggers": { "crons": ["*/5 * * * *"] },
 
   "vars": {
-    "RUNPOD_ENDPOINT_ID": "0di12rar1vbhkb",                   // the Ref2VA endpoint's ID (not secret)
+    // The endpoints' IDs (not secret; runpod/ENDPOINT.md). Requests with reference images go to
+    // Ref2VA; with a first/last frame, or without images, to FL2VA (empty: those are refused).
+    "RUNPOD_ENDPOINT_ID": "0di12rar1vbhkb",       // natural (Ref2VA)
+    "RUNPOD_FL2VA_ENDPOINT_ID": "2ghsvz0htk7qyj", // natural2 (FL2VA)
     "RUNPOD_API_BASE": "https://api.runpod.ai/v2",
     "DAILY_LIMIT": "10",                          // videos per user per 24 h (failed ones don't count)
     "MAX_QUEUE": "30"                             // queued + running videos, all users together

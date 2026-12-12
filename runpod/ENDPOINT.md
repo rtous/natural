@@ -1,4 +1,13 @@
-# Our endpoint: the settings chosen, and why
+# Our endpoints: the settings chosen, and why
+
+We have two endpoints, one per mode:
+
+| endpoint | ID (not secret) | `MODE` | makes | created |
+|---|---|---|---|---|
+| `natural` | `0di12rar1vbhkb` | `ref2va` (the default, not set) | reference image + prompt → video | 2026-12-11 |
+| `natural2` | `2ghsvz0htk7qyj` | `fl2va` | prompt only → video (it can also take a first and last frame) | 2026-12-12 |
+
+**The only difference is the `MODE=fl2va` environment variable on `natural2`.** Same image (GitHub repo and Dockerfile), network volume, R2 bucket and settings. Everything below was written for `natural` and applies to both; how `natural2` was made is in [section 8](#8-the-second-endpoint-natural2-fl2va).
 
 The configuration of the production Ref2VA endpoint, created on 2026-12-11. [`DEPLOY.md`](DEPLOY.md) is the general guide (any GPU, mode or precision); this file records the choices made for this service, a **low-cost video generation service** whose default is the cheapest acceptable quality (Fast + Small). The timings behind them are in [`docs/TESTS.md`](../docs/TESTS.md#round-4-timing-on-a-runpod-a40-for-pricing-2026-12-11) round 4 (RunPod A40 pod).
 
@@ -6,7 +15,7 @@ The configuration of the production Ref2VA endpoint, created on 2026-12-11. [`DE
 
 ## 1. Network volume
 
-Already set up (DEPLOY.md step 1): Ref2VA NF4 weights (~35 GB) in `models/`, both turbo LoRAs (4 and 8 steps), and `loras/lora1.safetensors`. Workers can only use a volume in its own datacenter, so the endpoint runs in the volume's datacenter (the test pod ran in CA-MTL-1).
+Already set up (DEPLOY.md step 1): the NF4 weights of both modes (54 GB) in `models/`, each mode's two turbo LoRAs (4 and 8 steps), and `loras/lora1.safetensors`. Both endpoints use this one volume. Workers can only use a volume in its own datacenter, so the endpoint runs in the volume's datacenter (the test pod ran in CA-MTL-1).
 
 ## 2. Image
 
@@ -81,7 +90,19 @@ Paste [`test_input.json`](test_input.json) in the endpoint's Requests tab (turbo
 - `Generated in N s`, and no S3 errors;
 - the video link opens.
 
+## 8. The second endpoint: `natural2` (FL2VA)
+
+For prompt-only videos, which Ref2VA can't make (it needs at least one reference).
+
+1. **Files:** FL2VA's were added to the same volume on 2026-12-12 (~20 GB): its DiT, its two turbo LoRAs and its `processor/` folder. All have their own names, so Ref2VA's files weren't touched; the text encoder, VAEs and `lora1` are shared.
+2. **Create it with New Endpoint, not by cloning `natural`:** RunPod's clone form didn't let us change the environment variables, so `MODE` couldn't be set. Nothing carries over: enter the settings of section 3 and the variables of section 4 again, and attach the volume.
+3. **Add `MODE` = `fl2va`.** The worker log must then say `MODE=fl2va`; if it says `MODE=ref2va`, the variable is missing, and prompt-only jobs fail with "give at least one reference".
+
+Each endpoint has its own workers, so cold starts and idle time are paid separately.
+
 ## Status
+
+- **2026-12-12:** `natural2` created; prompt-only generation not tested yet, nor whether `lora1` (a Ref2VA LoRA) helps or hurts there. The backend sends prompt-only and first/last-frame requests there (`RUNPOD_FL2VA_ENDPOINT_ID`); deployed, not tried with real jobs yet.
 
 - **2026-12-11:** endpoint created with the settings above.
   - **Image build:** first failed at `pip install` (the base image's Ubuntu Python refuses system-wide installs, PEP 668); fixed by installing into a venv (`Dockerfile`, commit `c96aab3`).

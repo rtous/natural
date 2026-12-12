@@ -191,7 +191,8 @@ await check("a video: queued -> running with progress -> completed, image sent t
   assert.equal(r.data.queue_position, 1);
   // 544x416 is priced as Medium; Fast / Medium / 5 s is $4.49.
   assert.deepEqual(r.data.payment, { amount: 4.49, cents: 449, method: "credit" });
-  assert.equal(r.data.reference.thumb, THUMB);
+  assert.equal(r.data.references[0].thumb, THUMB);
+  assert.equal(r.data.image_use, "reference");
   doneId = r.data.id;
   const { r: done, seen } = await until(a, doneId, (x) => x.status === "completed");
   const running = seen.filter((x) => x.status === "running");
@@ -200,7 +201,8 @@ await check("a video: queued -> running with progress -> completed, image sent t
   assert.deepEqual(done.output, { width: 320, height: 544, frames: 22, seconds: 0.9 });
   assert.ok(done.started_at && done.finished_at);
   const job = (await (await fetch(FAKE + "/_jobs")).json()).find((j) => j.input.prompt === "The cat in image 1 yawns." && j.input.height === 544);
-  assert.deepEqual(job.image, { status: 200, bytes: JPEG.length, type: "image/jpeg" });
+  assert.deepEqual(job.images, [{ status: 200, bytes: JPEG.length, type: "image/jpeg" }]);
+  assert.equal(job.endpoint, "ref2va");
   assert.equal(job.input.frames, 124);
   assert.equal(job.input.width, 416);
   assert.ok(!("size" in job.input));
@@ -381,6 +383,93 @@ await check("finished requests expire 24 h after finishing: video, image and req
   assert.deepEqual(sql(`SELECT id FROM uploads WHERE key = '${row.upload_key}'`), []);
   const [gone] = sql(`SELECT deleted_at, video_key, upload_key FROM requests WHERE id = '${done.id}'`);
   assert.ok(gone.deleted_at && !gone.video_key && !gone.upload_key);
+});
+
+// ---------------------------------------------------------------------------- 0 to 2 images, two endpoints
+
+const c = client();
+const REF = { name: "cat.jpg", width: 900, height: 1200, thumb: THUMB };
+const uploadOne = async (api) => (await api("PUT", "/api/uploads", JPEG, { "content-type": "image/jpeg" })).data.id;
+const jobFor = async (prompt) => (await (await fetch(FAKE + "/_jobs")).json()).find((j) => j.input.prompt === prompt);
+/** A request as the current form sends it: n images used as `image_use`. */
+async function withImages(api, n, image_use, over = {}) {
+  const upload_ids = [];
+  for (let i = 0; i < n; i++) upload_ids.push(await uploadOne(api));
+  const input = { prompt: "x", quality: "turbo4", size: "small", aspect_ratio: n ? "image" : "landscape", frames: 22, ...over };
+  return api("POST", "/api/requests", { input, image_use, upload_ids, references: upload_ids.map(() => REF) });
+}
+assert.equal((await c("POST", "/api/auth/signup", { name: "Third", email: "c" + email, password: "12345678" })).status, 200);
+setCredit("c" + email, 1000_00);
+
+await check("prompt only: goes to FL2VA without images, and completes", async () => {
+  const r = await withImages(c, 0, "reference", { prompt: "text only" });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.references, []);
+  assert.equal(r.data.image_use, null);
+  const job = await jobFor("text only");
+  assert.equal(job.endpoint, "fl2va");
+  assert.ok(!("images" in job.input) && !("match_composition" in job.input), JSON.stringify(job.input));
+  await until(c, r.data.id, (x) => x.status === "completed"); // its status is read from FL2VA
+  assert.equal((await c("GET", `/api/requests/${r.data.id}/video`)).status, 200);
+});
+
+await check("first and last frame: FL2VA, both images in order; cancelled there too", async () => {
+  const r = await withImages(c, 2, "frames", { prompt: "slow frames" });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.image_use, "frames");
+  assert.equal(r.data.references.length, 2);
+  const job = await jobFor("slow frames");
+  assert.equal(job.endpoint, "fl2va");
+  assert.deepEqual(job.images.map((i) => i.status), [200, 200]);
+  const [row] = sql(`SELECT upload_key, upload_key_2 FROM requests WHERE id = '${r.data.id}'`);
+  assert.ok(job.input.images[0].includes(row.upload_key) && job.input.images[1].includes(row.upload_key_2));
+  await until(c, r.data.id, (x) => x.status === "running");
+  assert.equal((await c("POST", `/api/requests/${r.data.id}/cancel`)).data.status, "cancelled");
+  assert.equal((await jobFor("slow frames")).cancelled, true);
+  // Removing it deletes both images.
+  assert.equal((await c("DELETE", `/api/requests/${r.data.id}`)).status, 200);
+  assert.deepEqual(sql(`SELECT id FROM uploads WHERE key IN ('${row.upload_key}', '${row.upload_key_2}')`), []);
+});
+
+await check("two references: Ref2VA", async () => {
+  const r = await withImages(c, 2, "reference", { prompt: "two refs", match_composition: false });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const job = await jobFor("two refs");
+  assert.equal(job.endpoint, "ref2va");
+  assert.equal(job.images.length, 2);
+  assert.equal(job.input.match_composition, false);
+});
+
+await check("queue positions: counted per endpoint", async () => {
+  const t = await withImages(c, 0, null, { prompt: "hookq text" });
+  const i = await withImages(c, 1, "reference", { prompt: "hookq ref" });
+  const pos = Object.fromEntries((await c("GET", "/api/requests")).data.map((x) => [x.id, x.queue_position]));
+  const queued = (e) => sql(`SELECT COUNT(*) AS n FROM requests WHERE status = 'queued' AND runpod_endpoint = '${e}'`)[0].n;
+  assert.equal(pos[t.data.id], 1); // the only one on FL2VA, whatever waits on Ref2VA
+  assert.equal(pos[i.data.id], queued("ref2va"));
+  for (const x of [t, i]) await c("POST", `/api/requests/${x.data.id}/cancel`);
+});
+
+await check("image validation: nothing is charged", async () => {
+  const before = await credit(c);
+  const refused = async (r) => assert.equal((await r).status, 400, JSON.stringify((await r).data));
+  await refused(withImages(c, 0, null, { aspect_ratio: "image" }));
+  await refused(withImages(c, 1, "frames", { aspect_ratio: "landscape" }));
+  await refused(withImages(c, 1, "other"));
+  await refused(withImages(c, 3, "reference"));
+  const id = await uploadOne(c);
+  const input = { prompt: "x", quality: "turbo4", size: "small", aspect_ratio: "image", frames: 22 };
+  await refused(c("POST", "/api/requests", { input, image_use: "frames", upload_ids: [id, id], references: [REF, REF] }));
+  await refused(c("POST", "/api/requests", { input, image_use: "frames", upload_ids: [id], references: [] }));
+  assert.equal(await credit(c), before);
+});
+
+await check("rows from before migration 0004: one image, on the Ref2VA endpoint", async () => {
+  const id = (await c("GET", "/api/requests")).data.find((x) => x.input.prompt === "two refs").id;
+  sql(`UPDATE requests SET reference = '${JSON.stringify(REF)}', image_use = NULL, runpod_endpoint = NULL WHERE id = '${id}'`);
+  const { r } = await until(c, id, (x) => x.status === "completed");
+  assert.deepEqual(r.references, [REF]);
+  assert.equal(r.image_use, "reference");
 });
 
 await check("cron runs", async () => {

@@ -1,4 +1,4 @@
-// The RunPod Ref2VA endpoint: sending jobs, reading their status, and turning a job's state into
+// The RunPod endpoints (Ref2VA and FL2VA; endpointFor): sending jobs, reading their status, and turning a job's state into
 // the request's. Job states: IN_QUEUE, IN_PROGRESS (with the handler's progress as `output`),
 // COMPLETED (`output`: {video, preview, encoding, meta}), FAILED (`error`), CANCELLED, TIMED_OUT.
 // See runpod/README.md.
@@ -8,9 +8,17 @@ import { fromBase64, now } from "./util.js";
 
 export const ACTIVE = new Set(["queued", "running"]);
 
-async function call(env, method, path, body) {
-  if (!env.RUNPOD_API_KEY || !env.RUNPOD_ENDPOINT_ID) throw new Error("RunPod isn't configured (RUNPOD_API_KEY, RUNPOD_ENDPOINT_ID)");
-  const res = await fetch(`${env.RUNPOD_API_BASE}/${env.RUNPOD_ENDPOINT_ID}/${path}`, {
+/** The endpoint a request runs on: reference images need Ref2VA; a first (and last) frame, or no
+ * image at all, FL2VA. Undefined when that endpoint isn't configured. */
+export const endpointFor = (env, imageUse) =>
+  imageUse === "reference" ? env.RUNPOD_ENDPOINT_ID : env.RUNPOD_FL2VA_ENDPOINT_ID;
+
+/** The endpoint a request's job was sent to (rows from before there were two: Ref2VA's). */
+export const endpointOf = (env, row) => row.runpod_endpoint || env.RUNPOD_ENDPOINT_ID;
+
+async function call(env, endpoint, method, path, body) {
+  if (!env.RUNPOD_API_KEY || !endpoint) throw new Error("RunPod isn't configured (RUNPOD_API_KEY, RUNPOD_ENDPOINT_ID, RUNPOD_FL2VA_ENDPOINT_ID)");
+  const res = await fetch(`${env.RUNPOD_API_BASE}/${endpoint}/${path}`, {
     method,
     headers: { authorization: `Bearer ${env.RUNPOD_API_KEY}`, "content-type": "application/json" },
     body: body && JSON.stringify(body),
@@ -21,21 +29,21 @@ async function call(env, method, path, body) {
   return { ok: res.ok, status: res.status, data, text };
 }
 
-/** Queues a job; returns RunPod's job id. */
-export async function runJob(env, input, webhook) {
-  const r = await call(env, "POST", "run", { input, webhook });
+/** Queues a job on an endpoint; returns RunPod's job id. */
+export async function runJob(env, endpoint, input, webhook) {
+  const r = await call(env, endpoint, "POST", "run", { input, webhook });
   if (!r.ok || !r.data?.id) throw new Error(`RunPod /run answered ${r.status}: ${r.text.slice(0, 300)}`);
   return r.data.id;
 }
 
-export async function cancelJob(env, jobId) {
-  const r = await call(env, "POST", `cancel/${jobId}`);
-  if (!r.ok) console.error(`RunPod /cancel ${jobId} answered ${r.status}: ${r.text.slice(0, 300)}`);
+export async function cancelJob(env, row) {
+  const r = await call(env, endpointOf(env, row), "POST", `cancel/${row.runpod_job_id}`);
+  if (!r.ok) console.error(`RunPod /cancel ${row.runpod_job_id} answered ${r.status}: ${r.text.slice(0, 300)}`);
 }
 
 /** Reads a request's job from RunPod and saves what changed. Returns the updated row. */
 export async function refreshFromRunpod(env, row) {
-  const r = await call(env, "GET", `status/${row.runpod_job_id}`);
+  const r = await call(env, endpointOf(env, row), "GET", `status/${row.runpod_job_id}`);
   if (r.ok && r.data) return applyJob(env, row, r.data);
   // RunPod forgets finished jobs after a while; if it doesn't know one we think is active, and
   // the webhook never came, give up on it after an hour.

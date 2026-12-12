@@ -1,6 +1,7 @@
 // A fake RunPod serverless API for local tests (node test/fake-runpod.mjs [port]), and a fake
 // Stripe API (POST /v1/checkout/sessions only) at the same address.
-// /run downloads the first image (as the real worker does), then the job goes IN_QUEUE (1 s),
+// Two endpoints, as the real ones: "ref2va" refuses jobs without an image, "fl2va" takes 0 to 2.
+// /run downloads the images (as the real worker does), then the job goes IN_QUEUE (1 s),
 // IN_PROGRESS with the handler's progress updates (~3 s), and COMPLETED with a base64 "video".
 // Prompts containing: "fail" -> FAILED; "slow" -> stays IN_PROGRESS; "hook" -> /status never
 // finishes, only the webhook reports COMPLETED; "hookq": the same, and /status never leaves IN_QUEUE.
@@ -46,9 +47,16 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "POST" && (m = req.url.match(/^\/v2\/(\w+)\/run$/))) {
     const { input, webhook } = JSON.parse(body);
     const job = { id: `job-${++n}`, endpoint: m[1], input, webhook, created: Date.now(), cancelled: false };
-    // Download the reference, as the worker does.
-    const r = await fetch(input.images[0]);
-    job.image = { status: r.status, bytes: (await r.arrayBuffer()).byteLength, type: r.headers.get("content-type") };
+    if (!["ref2va", "fl2va"].includes(job.endpoint)) return send(404, { error: "endpoint not found" });
+    const images = input.images || [];
+    if (job.endpoint === "ref2va" && !images.length) return send(400, { error: "give at least one reference" });
+    if (job.endpoint === "fl2va" && (images.length > 2 || input.match_composition === false)) return send(400, { error: "bad FL2VA input" });
+    // Download the images, as the worker does.
+    job.images = [];
+    for (const url of images) {
+      const r = await fetch(url);
+      job.images.push({ status: r.status, bytes: (await r.arrayBuffer()).byteLength, type: r.headers.get("content-type") });
+    }
     jobs.set(job.id, job);
     if (/hook/.test(input.prompt)) {
       setTimeout(async () => {
@@ -61,13 +69,13 @@ const server = http.createServer(async (req, res) => {
     }
     return send(200, { id: job.id, status: "IN_QUEUE" });
   }
-  if (req.method === "GET" && (m = req.url.match(/^\/v2\/\w+\/status\/([\w-]+)$/))) {
-    const job = jobs.get(m[1]);
-    return job ? send(200, { id: job.id, ...state(job) }) : send(404, { error: "job not found" });
+  if (req.method === "GET" && (m = req.url.match(/^\/v2\/(\w+)\/status\/([\w-]+)$/))) {
+    const job = jobs.get(m[2]);
+    return job && job.endpoint === m[1] ? send(200, { id: job.id, ...state(job) }) : send(404, { error: "job not found" });
   }
-  if (req.method === "POST" && (m = req.url.match(/^\/v2\/\w+\/cancel\/([\w-]+)$/))) {
-    const job = jobs.get(m[1]);
-    if (!job) return send(404, { error: "job not found" });
+  if (req.method === "POST" && (m = req.url.match(/^\/v2\/(\w+)\/cancel\/([\w-]+)$/))) {
+    const job = jobs.get(m[2]);
+    if (!job || job.endpoint !== m[1]) return send(404, { error: "job not found" });
     job.cancelled = true;
     return send(200, { id: job.id, status: "CANCELLED" });
   }

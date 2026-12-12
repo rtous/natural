@@ -15,7 +15,7 @@ your app ──HTTP──▶ RunPod endpoint ──▶ worker (this image, GPU)
                                          └─ /runpod-volume/loras/    your LoRAs
 ```
 
-**One mode per endpoint.** A worker runs Ref2VA by default, or FL2VA with `MODE=fl2va`. For both, create two endpoints from the same image, one per `MODE`, sharing one network volume with both modes' files. Each worker loads only its own mode, and an idle endpoint costs nothing.
+**One mode per endpoint.** A worker runs Ref2VA by default, or FL2VA with `MODE=fl2va`. For both, create two endpoints from the same image, one per `MODE`, sharing one network volume with both modes' files. Each worker loads only its own mode, and an idle endpoint costs nothing. Create the second one from scratch, not as a clone: RunPod's clone form didn't let us change the environment variables. Ours are `natural` and `natural2` ([`ENDPOINT.md`](ENDPOINT.md#8-the-second-endpoint-natural2-fl2va)).
 
 ## 1. Put the models on a network volume (once)
 

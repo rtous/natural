@@ -55,11 +55,12 @@
 
   function chips(r) {
     const i = r.input;
-    const d = r.output || Shapes.outputDims(i, r.reference);
+    const d = r.output || Shapes.outputDims(i, r.references[0]);
     let shape = UI.SHAPE[i.aspect_ratio];
-    if (i.aspect_ratio !== "image" && !Shapes.matches(r.reference.width, r.reference.height, i.aspect_ratio))
+    if (i.aspect_ratio !== "image" && r.references.some((x) => !Shapes.matches(x.width, x.height, i.aspect_ratio)))
       shape += i.match_composition ? " · borders" : " · reframed";
     return [
+      `<span class="chip">${UI.imagesLabel(r.image_use, r.references.length)}</span>`,
       `<span class="chip ${i.quality === "full" ? "chip-strong" : ""}">${UI.QUALITY[i.quality].label}</span>`,
       `<span class="chip">${UI.SIZE[i.size || "reference"]}${d ? ` · ${d.width}×${d.height}` : ""}</span>`,
       `<span class="chip">${shape}</span>`,
@@ -82,7 +83,7 @@
     return `
       <article class="req ${r.id === newId ? "req-new" : ""} ${isOpen ? "open" : ""}" data-id="${r.id}">
         <div class="req-thumb ${r.status === "completed" ? "playable" : ""}">
-          <img src="${r.reference.thumb}" alt="">
+          ${r.references.map((x) => `<img src="${UI.esc(x.thumb)}" alt="">`).join("") || (r.status === "completed" ? "" : '<span class="no-image">Aa</span>')}
           ${r.status === "completed" ? '<span class="play">▶</span>' : ""}
         </div>
         <div class="req-body">
@@ -98,7 +99,7 @@
             <dl class="kv small">
               <dt>Requested</dt><dd>${created}</dd>
               ${r.payment ? `<dt>Paid</dt><dd>${Pricing.fmt(r.payment.amount)}${r.payment.method === "credit" ? " from your credit" : ""}${r.payment.refunded ? " · refunded" : ""}</dd>` : ""}
-              <dt>Reference</dt><dd>${UI.esc(r.reference.name)} · ${r.reference.width}×${r.reference.height}</dd>
+              ${r.references.map((x, n) => `<dt>${r.image_use === "frames" ? ["First frame", "Last frame"][n] : `Image ${n + 1}`}</dt><dd>${UI.esc(x.name)} · ${x.width}×${x.height}</dd>`).join("")}
               ${r.output ? `<dt>Video</dt><dd>${r.output.width}×${r.output.height} · ${r.output.frames} frames · ${r.output.seconds} s</dd>` : ""}
               <dt>ID</dt><dd><code>${r.id}</code></dd>
             </dl>

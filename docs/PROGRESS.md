@@ -1,6 +1,6 @@
 # Progress
 
-Where development stands, to pick it up from anywhere. Update it at the end of each working session. Last update: **2026-12-11**.
+Where development stands, to pick it up from anywhere. Update it at the end of each working session. Last update: **2026-12-12**.
 
 ## The project
 
@@ -29,6 +29,8 @@ The product decision behind the defaults: the webapp's default is the **cheapest
 - **2026-12-11, progress updates:** the handler sends the stage, sampling step and a 0–1 progress while a job runs (`/status` → `output`; [`runpod/README.md`](../runpod/README.md#progress)), through a per-step hook in `infer.py`. *My requests* shows them (the mock imitates them). Tested with a fake pipeline, not yet on the endpoint: needs an image rebuild.
 
 - **2026-12-11, backend** ([`backend/`](../backend/)): a Cloudflare Worker serving the webapp and its API: accounts (PBKDF2, session cookie), image upload to R2, requests sent to the RunPod endpoint with a signed image link and a webhook, status and progress from RunPod, cancel, remove, download from R2 to the owner only, a 5-minute cron as fallback. Beta without payments: 10 videos per user per day, 30 in the queue for everyone. `npm test`: 21 end-to-end checks against a fake RunPod, plus the sign-up → generate → progress → download flow clicked through in Chrome. Not deployed: needs `wrangler login`, the D1 database, the RunPod endpoint ID and two secrets (backend/README.md, Deploying).
+
+- **2026-12-12, second endpoint `natural2` (FL2VA)**, for prompt-only videos: same image, volume and settings as `natural`, plus `MODE=fl2va`. FL2VA's files were added to the volume ([`ENDPOINT.md`](../runpod/ENDPOINT.md#8-the-second-endpoint-natural2-fl2va)). The form now takes 0 to 2 images, as references (Ref2VA) or as first and last frame (FL2VA; also with no images): [`webapp/README.md`](../webapp/README.md#images). Tested locally against the fake RunPod and deployed the same day. Still to do: test `natural2` with real jobs, with and without `lora1`.
 
 ## Next steps
 

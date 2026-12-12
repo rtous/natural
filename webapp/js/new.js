@@ -2,32 +2,67 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const form = $("form");
-  const fileInput = $("image");
   const prompt = $("prompt");
 
-  const EXAMPLE = 'The person in image 1 walks slowly toward the camera along a city street at dusk, keeping their look and clothes from image 1, then stops, smiles and says "Good evening." Soft traffic noise in the background.';
+  // Up to two images, in two slots, used as references or as the video's first and last frame. The
+  // backend picks the model: references -> Ref2VA; frames, or no images at all -> FL2VA.
+  const images = [null, null]; // each { name, width, height, dataUrl, thumb, url }
+  const slots = [...form.querySelectorAll(".slot")];
 
-  let image = null; // { name, width, height, dataUrl, thumb }
+  const TEXT = {
+    reference: {
+      use: "The people, objects or places the video should feature. The model places them freely in a new scene.",
+      slots: ["Image 1", "Image 2 (optional)"],
+      prompt: "Describe the subject as it looks in the image, then what happens. Refer to the images as “image 1” and “image 2”.",
+      placeholder: 'The woman in image 1 walks along a beach at sunset, smiles at the camera and says "What a beautiful evening." Waves crash softly in the background.',
+      example: 'The person in image 1 walks slowly toward the camera along a city street at dusk, keeping their look and clothes from image 1, then stops, smiles and says "Good evening." Soft traffic noise in the background.',
+    },
+    frames: {
+      use: "The video starts from the first image exactly as it is and, if you add a second one, ends at it.",
+      slots: ["First frame", "Last frame (optional)"],
+      prompt: "Describe what happens from the first frame on: movement, camera, speech and sounds.",
+      placeholder: 'She turns toward the sea, then looks back at the camera and smiles. The camera moves slowly closer. Waves and distant seagulls.',
+      example: 'The scene comes to life: a light breeze moves the hair and the clothes, the camera slowly moves closer, and the light gets warmer. Soft wind in the background.',
+    },
+    none: {
+      prompt: "Describe the whole scene: who or what is in it, the place, what happens, the camera and the sounds.",
+      placeholder: 'A red fox walks through a snowy forest at dawn, stops and looks at the camera. The camera follows it at ground level. Snow crunches under its paws.',
+      example: 'A small wooden boat drifts on a misty lake at sunrise, seen from the shore. The camera slowly moves toward it as the fog clears. Gentle water sounds and birds in the distance.',
+    },
+  };
 
   const val = (name) => form.querySelector(`input[name="${name}"]:checked`).value;
 
+  const sameRatio = (a, b) => Math.abs(Math.log(a.width / a.height) - Math.log(b.width / b.height)) < 0.06;
+
   function state() {
-    const match = val("match") === "yes";
-    // "Reference image's size" keeps the image's shape too, so it needs "Match the reference image".
+    const use = val("use");
+    // "image 1" is always the first slot: a lone reference in the second one moves there.
+    if (use === "reference" && !images[0] && images[1]) images.reverse();
+    const given = images.filter(Boolean);
+    const imageUse = given.length ? use : null;
+    // The shape is the first image's when starting from it, and can't be without images.
+    $("match-choice").hidden = imageUse !== "reference";
+    const match = imageUse === "frames" || (imageUse === "reference" && val("match") === "yes");
+    // "Image's own size" keeps the image's shape too, so it needs "Match the image".
     const refOpt = form.querySelector('input[name="size"][value="reference"]');
-    refOpt.disabled = !match;
-    if (!match && refOpt.checked) form.querySelector('input[name="size"][value="small"]').checked = true;
+    refOpt.disabled = !match || !images[0];
+    if (refOpt.disabled && refOpt.checked) form.querySelector('input[name="size"][value="small"]').checked = true;
     const aspect = match ? "image" : val("aspect");
-    const sameShape = !match && image && Shapes.matches(image.width, image.height, aspect);
+    const fits = (shape) => given.every((i) => Shapes.matches(i.width, i.height, shape));
+    const sameShape = !match && fits(aspect);
     const s = {
       prompt: prompt.value.trim(),
       quality: val("quality"),
       size: val("size"),
       aspect_ratio: aspect,
-      // With the image's own shape, padding changes nothing: send the default.
-      match_composition: match || sameShape ? true : val("compo") === "keep",
+      // References only. When they have the video's shape padding changes nothing: send the default.
+      // With image 1's shape and an image 2 of another one, no padding: image 2 would get borders.
+      match_composition: imageUse !== "reference" ? undefined
+        : match ? given.every((i) => sameRatio(i, given[0])) : sameShape || val("compo") === "keep",
       frames: Number(val("length")),
       sameShape,
+      imageUse,
     };
     // Long videos at Full quality or the Large size would run past the endpoint's time or memory:
     // those lengths are disabled, and a disabled choice falls back to the longest allowed.
@@ -42,26 +77,27 @@
     return s;
   }
 
-  // The endpoint's "input". "Reference image's size" is sent as explicit height/width.
+  // The endpoint's "input". "Image's own size" is sent as explicit height/width.
   function toInput(s) {
-    const { sameShape, maxFrames, ...input } = s;
+    const { sameShape, maxFrames, imageUse, ...input } = s;
     if (input.size === "reference") {
-      const d = image && Shapes.fromImageNative(image.width, image.height);
+      const d = images[0] && Shapes.fromImageNative(images[0].width, images[0].height);
       delete input.size;
       if (d) Object.assign(input, { height: d.height, width: d.width });
     }
     return input;
   }
 
-  // ---------------------------------------------------------------- image
-  function loadFile(file) {
+  // ---------------------------------------------------------------- images
+  function loadFile(n, file) {
     if (!file) return;
     if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return UI.toast("Please use a JPG, PNG or WebP image.", "error");
     if (file.size > 20 * 1024 * 1024) return UI.toast("That image is over 20 MB.", "error");
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
-      image = {
+      const first = !images.some(Boolean);
+      images[n] = {
         name: file.name,
         width: img.naturalWidth,
         height: img.naturalHeight,
@@ -73,8 +109,10 @@
       };
       $("err-image").hidden = true;
       // Preselect the closest standard shape for "Choose a shape".
-      const c = Shapes.closest(image.width, image.height);
-      form.querySelector(`input[name="aspect"][value="${c}"]`).checked = true;
+      if (first) {
+        const c = Shapes.closest(images[n].width, images[n].height);
+        form.querySelector(`input[name="aspect"][value="${c}"]`).checked = true;
+      }
       render();
     };
     img.onerror = () => UI.toast("Couldn't read that image.", "error");
@@ -92,12 +130,19 @@
     return c.toDataURL("image/jpeg", q);
   }
 
-  fileInput.addEventListener("change", () => loadFile(fileInput.files[0]));
-  $("img-change").addEventListener("click", (e) => { e.preventDefault(); fileInput.click(); });
-  const dz = $("dropzone");
-  ["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("drag"); }));
-  ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("drag"); }));
-  dz.addEventListener("drop", (e) => loadFile(e.dataTransfer.files[0]));
+  slots.forEach((slot, n) => {
+    const input = slot.querySelector("input[type=file]");
+    const dz = slot.querySelector(".dropzone");
+    input.addEventListener("change", () => {
+      loadFile(n, input.files[0]);
+      input.value = ""; // so the same file can be chosen again after removing it
+    });
+    slot.querySelector('[data-act="change"]').addEventListener("click", (e) => { e.preventDefault(); input.click(); });
+    slot.querySelector('[data-act="remove"]').addEventListener("click", (e) => { e.preventDefault(); images[n] = null; $("err-image").hidden = true; render(); });
+    ["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("drag"); }));
+    ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("drag"); }));
+    dz.addEventListener("drop", (e) => loadFile(n, e.dataTransfer.files[0]));
+  });
 
   // ---------------------------------------------------------------- prompt
   function insertAtCursor(text) {
@@ -107,8 +152,9 @@
     prompt.selectionStart = prompt.selectionEnd = a + text.length;
     render();
   }
-  $("insert-ref").addEventListener("click", () => insertAtCursor("image 1"));
-  $("example").addEventListener("click", () => { prompt.value = EXAMPLE; render(); });
+  form.querySelectorAll("[data-insert]").forEach((el) =>
+    el.querySelector("button").addEventListener("click", () => insertAtCursor(`image ${Number(el.dataset.insert) + 1}`)));
+  $("example").addEventListener("click", () => { prompt.value = TEXT[state().imageUse || "none"].example; render(); });
   prompt.addEventListener("input", () => { $("err-prompt").hidden = true; render(); });
 
   $("switch-fast").addEventListener("click", () => {
@@ -119,30 +165,67 @@
   form.addEventListener("change", render);
 
   // ---------------------------------------------------------------- render
+  /** A tip when the prompt and the images don't go together, or null. */
+  function promptHint(s) {
+    if (!s.prompt) return null;
+    const names = (n) => new RegExp(`image\\s*${n}`, "i").test(s.prompt);
+    if (s.imageUse === "reference") {
+      const missing = [1, 2].filter((n) => images[n - 1] && !names(n)).map((n) => `“image ${n}”`);
+      return missing.length ? `Tip: the prompt doesn't mention ${missing.join(" or ")}. Naming it helps the model keep the subject.` : null;
+    }
+    if (names(1) || names(2))
+      return s.imageUse ? "“Image 1” and “image 2” are for reference images. Here, just describe what happens from the first frame on."
+        : "The prompt mentions an image, but none is added. Add it above, or describe the subject in words.";
+    return null;
+  }
+
   function render() {
     const s = state();
 
-    // image
-    $("dz-empty").hidden = !!image;
-    $("dz-filled").hidden = !image;
-    if (image) {
-      $("preview").src = image.url;
-      $("img-name").textContent = image.name;
-      $("img-meta").textContent = `${image.width}×${image.height} · ${Shapes.describe(image.width, image.height)} · ${Shapes.ratioLabel(image.width, image.height)}`;
-    }
+    const image = images[0]; // the one that gives the video's shape
+    const text = TEXT[s.imageUse || "none"];
+
+    // images
+    const use = val("use");
+    $("use-desc").textContent = TEXT[use].use;
+    slots.forEach((slot, n) => {
+      const i = images[n];
+      slot.querySelector(".slot-title").textContent = TEXT[use].slots[n];
+      slot.querySelector(".dz-empty").hidden = !!i;
+      slot.querySelector(".dz-filled").hidden = !i;
+      if (!i) return;
+      const img = slot.querySelector("img");
+      if (img.src !== i.url) img.src = i.url;
+      slot.querySelector(".dz-name").textContent = i.name;
+      slot.querySelector(".dz-meta").textContent = `${i.width}×${i.height} · ${Shapes.describe(i.width, i.height)} · ${Shapes.ratioLabel(i.width, i.height)}`;
+    });
+    $("frames-shape-hint").hidden = !(use === "frames" && images[0] && images[1] && !sameRatio(images[0], images[1]));
     $("match-desc").textContent = image
-      ? `The video will be ${Shapes.describe(image.width, image.height)}, like the image (${Shapes.ratioLabel(image.width, image.height)}), so its composition is kept as it is.`
+      ? `The video will be ${Shapes.describe(image.width, image.height)}, like ${images[1] ? "image 1" : "the image"} (${Shapes.ratioLabel(image.width, image.height)}), so its composition is kept as it is.`
       : "The video takes the image's shape, so its composition is kept as it is.";
 
     // prompt
     const n = prompt.value.length;
     $("prompt-count").textContent = `${n} character${n === 1 ? "" : "s"}`;
-    $("prompt-hint").hidden = !s.prompt || /image\s*1/i.test(s.prompt);
+    $("prompt-desc").textContent = text.prompt;
+    prompt.placeholder = text.placeholder;
+    form.querySelectorAll("[data-insert]").forEach((el) =>
+      (el.hidden = s.imageUse !== "reference" || !images[Number(el.dataset.insert)]));
+    const hint = promptHint(s);
+    $("prompt-hint").hidden = !hint;
+    $("prompt-hint").textContent = hint || "";
 
     // shape
+    $("frames-shape").hidden = s.imageUse !== "frames";
     $("custom-shape").hidden = s.aspect_ratio === "image";
-    $("composition-block").hidden = !!s.sameShape;
-    $("composition-same").hidden = !s.sameShape;
+    $("composition-block").hidden = !s.imageUse || s.sameShape;
+    $("composition-same").hidden = !s.imageUse || !s.sameShape;
+    $("compo-title").textContent = images[1]
+      ? "Not all the images have the video's shape. What should happen to their composition?"
+      : "The image's shape differs from the video's. What should happen to its composition?";
+    $("composition-same").textContent = images[1]
+      ? "The images already have this shape, so their composition is kept with no borders."
+      : "The image already has this shape, so its composition is kept with no borders.";
     if (s.aspect_ratio !== "image") {
       const [h, w] = Shapes.SIZES.medium[s.aspect_ratio];
       form.querySelectorAll(".compo-frame").forEach((f) => {
@@ -161,7 +244,7 @@
     });
     const native = image && Shapes.fromImageNative(image.width, image.height);
     $("size-ref-desc").textContent = s.aspect_ratio !== "image"
-      ? "Only with “Match the reference image” (step 3)."
+      ? image ? "Only with “Match the image” (step 3)." : "Needs an image."
       : native && native.capped
         ? `Your image (${image.width}×${image.height}) is above 768p, so it is scaled down to that, keeping its shape.`
         : "The image's own resolution, rounded to multiples of 32 and limited to 768p.";
@@ -185,10 +268,13 @@
     $("quality-alert").hidden = s.quality !== "full";
 
     // summary
-    $("sum-thumb").innerHTML = image ? `<img src="${image.thumb}" alt="">` : '<span class="muted small">No image yet</span>';
+    const given = images.filter(Boolean);
+    $("sum-thumb").innerHTML = given.map((i) => `<img src="${i.thumb}" alt="">`).join("") || '<span class="muted small">From the prompt alone</span>';
+    $("sum-thumb").classList.toggle("two", given.length === 2);
+    $("sum-images").textContent = UI.imagesLabel(s.imageUse, given.length);
     let shape = UI.SHAPE[s.aspect_ratio];
     if (s.aspect_ratio === "image" && image) shape = `As the image (${Shapes.describe(image.width, image.height)})`;
-    else if (s.aspect_ratio !== "image" && !s.sameShape) shape += s.match_composition ? " · borders" : " · reframed";
+    else if (s.imageUse && s.aspect_ratio !== "image" && !s.sameShape) shape += s.match_composition ? " · borders" : " · reframed";
     $("sum-shape").textContent = shape;
     const d = Shapes.outputDims(s, image);
     $("sum-dims").textContent = `${UI.SIZE[s.size]}${d ? ` · ${d.width}×${d.height}` : ""}`;
@@ -207,7 +293,7 @@
     $("sum-price").innerHTML = `<b>${price}</b> <span class="${short ? "warn-text" : "muted"} small">${
       short ? '· not enough credit · <button type="button" class="link-btn" id="price-add">Add credit</button>' : "from your credit"}</span>`;
     $("sum-pay-note").hidden = !!user;
-    $("payload").textContent = JSON.stringify({ input: { ...input, images: [image ? `<${image.name}>` : "<image>"] } }, null, 2);
+    $("payload").textContent = JSON.stringify({ input: { ...input, ...(given.length ? { images: given.map((i) => `<${i.name}>`) } : {}) } }, null, 2);
   }
 
   const priceCents = (input) => Math.round(Pricing.price(input) * 100);
@@ -242,7 +328,7 @@
     $("credit-packs").querySelectorAll("button").forEach((b) => (b.disabled = true));
     btn.querySelector(".muted").textContent = "Opening Stripe…";
     // Keep the form as it is, to find it again when back from Stripe.
-    if (image) try { Pending.save({ request: null, ui: snapshot() }); } catch { /* too big to keep: the form starts empty */ }
+    keepForm();
     try {
       await API.buyCredit(btn.dataset.pack); // leaves the page
     } catch (err) {
@@ -274,23 +360,24 @@
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const s = state();
-    $("err-image").hidden = !!image;
+    const imagesOk = !!images[0] || !images[1]; // a last frame needs a first one
+    $("err-image").hidden = imagesOk;
     $("err-prompt").hidden = !!s.prompt;
-    if (!image || !s.prompt) {
-      (image ? prompt : $("dropzone")).scrollIntoView({ behavior: "smooth", block: "center" });
+    if (!imagesOk || !s.prompt) {
+      (imagesOk ? prompt : $("images")).scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
     const request = {
       ...toInput(s),
-      imageDataUrl: image.dataUrl,
-      reference: { name: image.name, width: image.width, height: image.height, thumb: image.thumb },
+      image_use: s.imageUse,
+      images: images.filter(Boolean).map(({ url, ...i }) => i),
     };
 
     // Signed out: a free account first (where the video's progress and download will be), then
     // back here with the form filled in, to press Generate.
     const user = API.currentUser();
     if (!user) {
-      Pending.save({ request, ui: snapshot() });
+      keepForm();
       location.href = `signup.html?next=${encodeURIComponent("new.html?edit")}`;
       return;
     }
@@ -319,8 +406,11 @@
   function snapshot() {
     const radios = {};
     form.querySelectorAll("input[type=radio]:checked").forEach((r) => (radios[r.name] = r.value));
-    const { url, ...img } = image;
-    return { prompt: prompt.value, radios, image: img };
+    return { prompt: prompt.value, radios, images: images.map((i) => i && { ...i, url: undefined }) };
+  }
+
+  function keepForm() {
+    try { Pending.save({ ui: snapshot() }); } catch { /* too big to keep: the form starts empty */ }
   }
 
   function restore(ui) {
@@ -329,7 +419,7 @@
       const r = form.querySelector(`input[name="${name}"][value="${value}"]`);
       if (r) r.checked = true;
     }
-    image = { ...ui.image, url: ui.image.dataUrl };
+    (ui.images || []).forEach((i, n) => (images[n] = i && { ...i, url: i.dataUrl }));
   }
 
   const pending = Pending.load();

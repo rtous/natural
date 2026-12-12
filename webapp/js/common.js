@@ -27,8 +27,15 @@ const UI = {
   money(cents) {
     return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((cents || 0) / 100);
   },
-  SIZE: { small: "Small", medium: "Medium", large: "Large", reference: "Reference image's size" },
+  SIZE: { small: "Small", medium: "Medium", large: "Large", reference: "Image's own size" },
   SHAPE: { landscape: "Landscape", portrait: "Portrait", square: "Square", image: "As the image" },
+
+  /** What a request's images are for (image_use: "reference", "frames" or null). */
+  imagesLabel(use, n) {
+    if (!use || !n) return "Prompt only";
+    if (use === "frames") return n === 2 ? "First and last frame" : "First frame";
+    return n === 2 ? "2 references" : "1 reference";
+  },
 
   toast(msg, kind = "") {
     const el = document.getElementById("toast");
@@ -47,7 +54,7 @@ const UI = {
     return new Date(ts).toLocaleDateString(undefined, { day: "numeric", month: "short" });
   },
 
-  // Finished requests (video, reference image, prompt) are deleted this long after they finish
+  // Finished requests (video, images, prompt) are deleted this long after they finish
   // (backend/src/requests.js, keepMs).
   KEEP_HOURS: 24,
 

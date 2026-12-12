@@ -5,7 +5,7 @@ The webapp's backend: one **Cloudflare Worker** serving the pages ([`../webapp`]
 | what | where |
 |---|---|
 | accounts (email + password), sessions | `src/auth.js` · D1 `users`, `sessions` |
-| reference images | uploaded by the browser to R2 (`uploads/`), given to RunPod as a signed link valid 24 h |
+| images (0 to 2 per video) | uploaded by the browser to R2 (`uploads/`), given to RunPod as a signed link valid 24 h |
 | video requests | `src/requests.js` · D1 `requests` |
 | RunPod: jobs, status, progress, cancel | `src/runpod.js` |
 | videos | written to R2 by the endpoint (`<job id>/video.mp4`), streamed to their owner only |
@@ -13,7 +13,7 @@ The webapp's backend: one **Cloudflare Worker** serving the pages ([`../webapp`]
 
 ## How a video goes through it
 
-1. The form uploads the image (`PUT /api/uploads`, scaled in the browser to a 1024-px short edge, what the endpoint uses), then creates the request (`POST /api/requests`). The Worker checks the settings and limits, then sends the job to RunPod's `/run` with the image's signed link and a signed **webhook**.
+1. The form uploads the images, if any (`PUT /api/uploads`, one each, scaled in the browser to a 1024-px short edge, what the endpoint uses), then creates the request (`POST /api/requests`). The Worker checks the settings and limits, then sends the job to RunPod's `/run` with the images' signed links and a signed **webhook**. The **endpoint depends on the images** (`endpointFor` in `src/runpod.js`): reference images → Ref2VA (`RUNPOD_ENDPOINT_ID`); a first (and last) frame, or no images → FL2VA (`RUNPOD_FL2VA_ENDPOINT_ID`; left empty, those requests are refused). Each request stores the endpoint its job went to (`runpod_endpoint`), for its status, cancelling and its place in the queue.
 2. While *My requests* is open it polls `GET /api/requests` (every 3 s while something is active); each poll reads the active jobs' status from RunPod (at most every 3 s per request), including the **progress** the handler reports ([`runpod/README.md`](../runpod/README.md#progress)).
 3. When the job ends RunPod calls the webhook, so the request finishes even with no page open. A **cron every 5 minutes** reads the status of jobs whose webhook never came, and cleans up: **finished requests 24 hours after they finish** (video, reference image and upload record deleted; the request hidden, as if its owner removed it), unused uploads after a day, expired sessions, and hidden requests' rows two days later.
 4. The video is downloaded through `GET /api/requests/:id/video`, which checks the owner. The endpoint's own 7-day presigned links aren't used, so videos last until the user removes them.
@@ -43,7 +43,7 @@ npm install
 npm test          # a fresh local database, a fake RunPod (test/fake-runpod.mjs), wrangler dev, test/e2e.mjs
 ```
 
-The fake RunPod downloads the image from the signed link like the worker, reports progress, and finishes with a small base64 "video". Its prompts: `fail` (FAILED), `slow` (stays running), `hook` (only the webhook finishes it), `hookq` (stays queued until the webhook).
+The fake RunPod has both endpoints, downloads the images from their signed links like the worker, reports progress, and finishes with a small base64 "video". Its prompts: `fail` (FAILED), `slow` (stays running), `hook` (only the webhook finishes it), `hookq` (stays queued until the webhook).
 
 To click through the pages locally, against the fake:
 
@@ -51,7 +51,7 @@ To click through the pages locally, against the fake:
 cp .dev.vars.example .dev.vars
 npx wrangler d1 migrations apply natural --local
 node test/fake-runpod.mjs 8790 &
-npx wrangler dev --var RUNPOD_API_BASE:http://127.0.0.1:8790/v2 --var RUNPOD_ENDPOINT_ID:test --var PUBLIC_URL:http://localhost:8787
+npx wrangler dev --var RUNPOD_API_BASE:http://127.0.0.1:8790/v2 --var RUNPOD_ENDPOINT_ID:ref2va --var RUNPOD_FL2VA_ENDPOINT_ID:fl2va --var PUBLIC_URL:http://localhost:8787
 # http://localhost:8787
 ```
 
@@ -63,10 +63,10 @@ Once per account. **No keys go in this repo** (it is public) or in a chat: secre
 
 1. **Log in:** `npx wrangler login` (opens the browser).
 2. **Database:** `npx wrangler d1 create natural`, put the `database_id` it prints into `wrangler.jsonc`, then create the tables: `npx wrangler d1 migrations apply natural --remote`.
-3. **RunPod endpoint ID** (not secret): into `RUNPOD_ENDPOINT_ID` in `wrangler.jsonc`.
+3. **RunPod endpoint IDs** (not secret): into `RUNPOD_ENDPOINT_ID` (Ref2VA) and `RUNPOD_FL2VA_ENDPOINT_ID` (FL2VA) in `wrangler.jsonc`.
 4. **Deploy:** `npx wrangler deploy`. It prints the address, `https://natural.<your-subdomain>.workers.dev`.
 5. **Secrets** (in your own terminal, from `backend/`):
-   - `npx wrangler secret put RUNPOD_API_KEY`: a RunPod API key. Best a **restricted** key, with access only to this endpoint (RunPod → Settings → API Keys).
+   - `npx wrangler secret put RUNPOD_API_KEY`: a RunPod API key. Best a **restricted** key, with access only to these two endpoints (RunPod → Settings → API Keys).
    - `openssl rand -base64 32 | npx wrangler secret put APP_SECRET`: signs the image links and the webhook. Changing it breaks the links of requests in progress, nothing else.
 6. **Try it:** open the address, sign up, send a Fast / Small video, and watch *My requests*. In RunPod's endpoint → Requests, the job should show the `webhook`; in the worker log, `Progress:` lines (needs the endpoint's image rebuilt with the progress updates).
 

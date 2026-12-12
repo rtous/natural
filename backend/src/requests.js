@@ -1,9 +1,9 @@
-// Video requests: uploading the reference image, creating, listing, cancelling and deleting
+// Video requests: uploading the images, creating, listing, cancelling and deleting
 // requests, the video download, and RunPod's links (the image it downloads, the webhook it calls).
 
 import { requireUser } from "./auth.js";
 import { charge, priceCents, tier } from "./credit.js";
-import { ACTIVE, applyJob, cancelJob, refreshFromRunpod, runJob, save } from "./runpod.js";
+import { ACTIVE, applyJob, cancelJob, endpointFor, endpointOf, refreshFromRunpod, runJob, save } from "./runpod.js";
 import { fail, json, newId, now, origin, readJson, sign, verify } from "./util.js";
 
 const IMAGE_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
@@ -76,23 +76,27 @@ const limit = (env, name, dflt) => Number(env[name]) || dflt;
  * finishes, then the cron removes it as if its owner had (remove, below). VIDEO_KEEP_HOURS overrides. */
 const keepMs = (env) => limit(env, "VIDEO_KEEP_HOURS", 24) * 3600e3;
 
-/** The endpoint's input from the form's, checked and limited to what the webapp offers. */
-function checkInput(i) {
+/** The endpoint's input from the form's, checked and limited to what the webapp offers.
+ * imageUse: "reference", "frames" or null (no images); see checkImages. */
+function checkInput(i, imageUse) {
   if (!i || typeof i !== "object") fail(400, "Missing the video's settings.");
   const prompt = String(i.prompt || "").trim();
   if (!prompt) fail(400, "Please write a prompt.");
   if (prompt.length > 2000) fail(400, "The prompt is too long (2000 characters at most).");
   if (!["turbo4", "turbo8", "full"].includes(i.quality)) fail(400, "Unknown quality.");
   if (!["landscape", "portrait", "square", "image"].includes(i.aspect_ratio)) fail(400, "Unknown shape.");
-  const input = { prompt, quality: i.quality, aspect_ratio: i.aspect_ratio,
-                  match_composition: i.match_composition !== false };
+  if (!imageUse && i.aspect_ratio === "image") fail(400, "Without an image, please choose the video's shape.");
+  // Another shape would leave black bars in every frame (docs/TESTS.md, round 3).
+  if (imageUse === "frames" && i.aspect_ratio !== "image") fail(400, "With a first frame, the video takes that image's shape.");
+  const input = { prompt, quality: i.quality, aspect_ratio: i.aspect_ratio };
+  if (imageUse === "reference") input.match_composition = i.match_composition !== false; // Ref2VA only
   const frames = i.frames == null ? DEFAULT_FRAMES : Number(i.frames);
   if (!FRAMES.includes(frames)) fail(400, "Unknown video length.");
   input.frames = frames;
   if (i.height != null || i.width != null) {
     // "Reference image's size": explicit dimensions, only with the image's own shape.
     const h = Number(i.height), w = Number(i.width);
-    if (i.aspect_ratio !== "image") fail(400, "The reference image's size needs the image's own shape.");
+    if (i.aspect_ratio !== "image") fail(400, "The image's own size needs the image's own shape.");
     if (!Number.isInteger(h) || !Number.isInteger(w) || h < 64 || w < 64 || h % 32 || w % 32)
       fail(400, "Height and width must be multiples of 32, at least 64.");
     if (h * w > MAX_PIXELS) fail(400, "That size is above the Large size.");
@@ -107,8 +111,25 @@ function checkInput(i) {
   return input;
 }
 
+const MAX_IMAGES = 2;
+
+/** The request's images: {imageUse, uploadIds, references}. 0 to 2 images, used as references or as
+ * the first (and last) frame. Also takes one image as {upload_id, reference}, from pages loaded
+ * before there could be two. */
+function checkImages(body) {
+  const uploadIds = body.upload_ids ?? (body.upload_id ? [body.upload_id] : []);
+  const references = body.references ?? (body.reference ? [body.reference] : []);
+  if (!Array.isArray(uploadIds) || !Array.isArray(references) || uploadIds.length !== references.length)
+    fail(400, "The images are incomplete. Please choose them again.");
+  if (uploadIds.length > MAX_IMAGES) fail(400, `${MAX_IMAGES} images at most.`);
+  const imageUse = body.image_use ?? "reference";
+  if (!["reference", "frames"].includes(imageUse)) fail(400, "Unknown use of the images.");
+  return { imageUse: uploadIds.length ? imageUse : null, uploadIds: uploadIds.map(String),
+           references: references.map(checkReference) };
+}
+
 function checkReference(r) {
-  if (!r || typeof r !== "object") fail(400, "Missing the reference image's details.");
+  if (!r || typeof r !== "object") fail(400, "Missing the image's details.");
   const thumb = String(r.thumb || "");
   if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(thumb) || thumb.length > 100_000)
     fail(400, "Invalid thumbnail.");
@@ -117,12 +138,14 @@ function checkReference(r) {
   return { name: String(r.name || "image").slice(0, 200), width, height, thumb };
 }
 
-/** POST /api/requests {upload_id, input, reference}: queues a video. */
+/** POST /api/requests {input, image_use, upload_ids, references}: queues a video (checkImages). */
 export async function create(request, env) {
   const user = await requireUser(request, env);
   const body = await readJson(request);
-  const input = checkInput(body.input);
-  const reference = checkReference(body.reference);
+  const { imageUse, uploadIds, references } = checkImages(body);
+  const input = checkInput(body.input, imageUse);
+  const endpoint = endpointFor(env, imageUse);
+  if (!endpoint) fail(503, "Videos without a reference image aren't available yet.");
 
   const daily = limit(env, "DAILY_LIMIT", 10);
   const today = await env.DB.prepare(
@@ -133,9 +156,13 @@ export async function create(request, env) {
   const busy = await env.DB.prepare("SELECT COUNT(*) AS n FROM requests WHERE status IN ('queued', 'running')").first("n");
   if (busy >= limit(env, "MAX_QUEUE", 30)) fail(503, "We're very busy right now. Please try again in a few minutes.");
 
-  const up = await env.DB.prepare("SELECT * FROM uploads WHERE id = ? AND user_id = ?").bind(String(body.upload_id || ""), user.id).first();
-  if (!up) fail(400, "The image upload was not found. Please choose the image again.");
-  if (up.used) fail(400, "That image upload was already used. Please choose the image again.");
+  const ups = [];
+  for (const id of uploadIds) {
+    const up = await env.DB.prepare("SELECT * FROM uploads WHERE id = ? AND user_id = ?").bind(id, user.id).first();
+    if (!up) fail(400, "The image upload was not found. Please choose the image again.");
+    if (up.used || ups.some((u) => u.id === up.id)) fail(400, "That image upload was already used. Please choose the image again.");
+    ups.push(up);
+  }
 
   // The price comes out of the user's credit now; failed or cancelled-while-queued videos give it back.
   const cents = priceCents(input);
@@ -143,15 +170,16 @@ export async function create(request, env) {
   const row = {
     id: newId("r_"), user_id: user.id, created_at: now(), started_at: null, finished_at: null,
     status: "queued", progress: 0, stage: null, step: null, steps: null, error: null,
-    input: JSON.stringify(input), reference: JSON.stringify(reference), output: null,
+    input: JSON.stringify(input), reference: JSON.stringify(references), image_use: imageUse, output: null,
     payment: JSON.stringify({ amount: cents / 100, cents, method: "credit" }),
-    upload_key: up.key, runpod_job_id: null, video_key: null, checked_at: null, deleted_at: null,
+    upload_key: ups[0]?.key ?? null, upload_key_2: ups[1]?.key ?? null,
+    runpod_endpoint: endpoint, runpod_job_id: null, video_key: null, checked_at: null, deleted_at: null,
   };
   try {
     await env.DB.batch([
       env.DB.prepare(`INSERT INTO requests (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`)
         .bind(...Object.values(row)),
-      env.DB.prepare("UPDATE uploads SET used = 1 WHERE id = ?").bind(up.id),
+      ...ups.map((up) => env.DB.prepare("UPDATE uploads SET used = 1 WHERE id = ?").bind(up.id)),
     ]);
   } catch (e) {
     await env.DB.prepare("UPDATE users SET credit_cents = credit_cents + ? WHERE id = ?").bind(cents, user.id).run();
@@ -160,7 +188,8 @@ export async function create(request, env) {
 
   try {
     const webhook = `${origin(env, request)}/api/runpod/webhook/${row.id}?sig=${await sign(env, `webhook:${row.id}`)}`;
-    const jobId = await runJob(env, { ...input, images: [await fileLink(env, request, up.key)] }, webhook);
+    const images = await Promise.all(ups.map((up) => fileLink(env, request, up.key)));
+    const jobId = await runJob(env, endpoint, images.length ? { ...input, images } : input, webhook);
     await save(env, row, { runpod_job_id: jobId, checked_at: now() });
   } catch (e) {
     console.error(`Request ${row.id}: ${e.stack || e}`);
@@ -175,19 +204,26 @@ export async function create(request, env) {
 async function toApi(env, row, positions) {
   if (row.status === "queued" && !positions) positions = await queuePositions(env);
   const parse = (s) => (s ? JSON.parse(s) : null);
+  const ref = parse(row.reference);
+  const references = Array.isArray(ref) ? ref : ref?.thumb ? [ref] : []; // one object before migration 0004
   return {
     id: row.id, created_at: row.created_at, started_at: row.started_at, finished_at: row.finished_at,
     status: row.status, queue_position: row.status === "queued" ? positions?.get(row.id) ?? null : null,
     progress: row.progress, stage: row.stage, step: row.step, steps: row.steps, error: row.error,
-    input: parse(row.input), reference: parse(row.reference), payment: parse(row.payment), output: parse(row.output),
+    input: parse(row.input), references, image_use: references.length ? row.image_use || "reference" : null,
+    payment: parse(row.payment), output: parse(row.output),
     expires_at: row.finished_at && !ACTIVE.has(row.status) ? row.finished_at + keepMs(env) : null,
   };
 }
 
-/** Each queued request's place in the queue, among all users' (as RunPod runs them, oldest first). */
+/** Each queued request's place in its endpoint's queue, among all users' (as RunPod runs them, oldest first). */
 async function queuePositions(env) {
-  const { results } = await env.DB.prepare("SELECT id FROM requests WHERE status = 'queued' ORDER BY created_at").all();
-  return new Map(results.map((r, i) => [r.id, i + 1]));
+  const { results } = await env.DB.prepare("SELECT id, runpod_endpoint FROM requests WHERE status = 'queued' ORDER BY created_at").all();
+  const counts = {};
+  return new Map(results.map((r) => {
+    const e = endpointOf(env, r);
+    return [r.id, (counts[e] = (counts[e] || 0) + 1)];
+  }));
 }
 
 /** GET /api/requests[?active=1]: the user's requests, newest first; active ones refreshed from RunPod. */
@@ -217,7 +253,7 @@ async function ownRequest(request, env, id) {
 export async function cancel(request, env, id) {
   const row = await ownRequest(request, env, id);
   if (!ACTIVE.has(row.status)) fail(409, "This request can't be cancelled any more.");
-  if (row.runpod_job_id) await cancelJob(env, row.runpod_job_id);
+  if (row.runpod_job_id) await cancelJob(env, row);
   await save(env, row, { status: "cancelled", finished_at: now(), stage: null });
   return json(await toApi(env, row));
 }
@@ -228,22 +264,23 @@ export async function remove(request, env, id) {
   const row = await ownRequest(request, env, id);
   const t = now();
   if (ACTIVE.has(row.status)) {
-    if (row.runpod_job_id) await cancelJob(env, row.runpod_job_id);
+    if (row.runpod_job_id) await cancelJob(env, row);
     await save(env, row, { status: "cancelled", finished_at: t, stage: null });
   }
   await purge(env, [row], t);
   return json({ ok: true });
 }
 
-/** Deletes finished requests' files (video, reference image) and hides them. Their rows, with the
+/** Deletes finished requests' files (video, images) and hides them. Their rows, with the
  * prompt, are erased two days later by the cron (deleted_at), as are the upload records now. */
 async function purge(env, rows, t) {
-  const keys = rows.flatMap((r) => [r.upload_key, r.video_key, ...(r.runpod_job_id ? [`${r.runpod_job_id}/video.mp4`, `${r.runpod_job_id}/preview.png`] : [])]);
+  const keys = rows.flatMap((r) => [r.upload_key, r.upload_key_2, r.video_key, ...(r.runpod_job_id ? [`${r.runpod_job_id}/video.mp4`, `${r.runpod_job_id}/preview.png`] : [])]);
   const unique = [...new Set(keys.filter(Boolean))];
   if (unique.length) await env.BUCKET.delete(unique);
   for (const r of rows) {
-    if (r.upload_key) await env.DB.prepare("DELETE FROM uploads WHERE key = ?").bind(r.upload_key).run();
-    await save(env, r, { deleted_at: t, video_key: null, upload_key: null, reference: JSON.stringify({}) });
+    for (const key of [r.upload_key, r.upload_key_2])
+      if (key) await env.DB.prepare("DELETE FROM uploads WHERE key = ?").bind(key).run();
+    await save(env, r, { deleted_at: t, video_key: null, upload_key: null, upload_key_2: null, reference: "[]" });
   }
 }
 
