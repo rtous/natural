@@ -37,6 +37,11 @@
         <span class="muted small">· each video's price is taken from it when you press Generate</span>
         <button type="button" class="btn btn-ghost btn-sm" id="credit-add">Add credit</button>
       </div>
+      <div class="hint warn small" id="verify" hidden>
+        <b>Confirm your email<span id="verify-credit"></span>.</b> We sent a link to <span id="verify-email"></span>; check your spam folder too.
+        <button type="button" class="link-btn" id="verify-resend">Send it again</button>
+        <div class="small">Wrong address? Sign out and create another account with the right one.</div>
+      </div>
     </div>
 
     <form id="form" class="layout" novalidate>
@@ -323,7 +328,7 @@
             <dt>Price</dt><dd id="sum-price">—</dd>
           </dl>
           <button type="submit" class="btn btn-primary btn-block" id="submit">Generate</button>
-          <p class="muted small center" id="sum-pay-note" hidden>Signing up is <b>free and gives you $10 of credit</b>: your account is where you follow your video's progress and download it.</p>
+          <p class="muted small center" id="sum-pay-note" hidden>Signing up is <b>free, and you get $10 of credit</b> when you confirm your email. Your account is where you follow your video's progress and download it.</p>
           <p class="muted small center">Requests are processed in order. You can cancel yours until it finishes.</p>
           <p class="muted small center">Your video is kept for <b>24 hours</b> after it's ready, then deleted with your prompt. The files you upload are deleted as soon as it's done.</p>
         </div>

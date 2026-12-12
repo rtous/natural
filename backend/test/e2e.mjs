@@ -2,7 +2,9 @@
 // node test/e2e.mjs [worker URL] [fake RunPod URL]
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
+import { isThrowaway, plainAddress } from "../src/email.js";
 import { tagFiles } from "../src/requests.js";
 
 const BASE = process.argv[2] || "http://localhost:8787";
@@ -24,6 +26,19 @@ function client() {
     let data; try { data = JSON.parse(text); } catch { data = text; }
     return { status: res.status, data, headers: res.headers };
   };
+}
+
+/** The emails sent to an address, oldest first: wrangler dev writes them to files and logs where. */
+function emailsTo(to) {
+  const log = readFileSync(`${process.env.PERSIST}/worker.log`, "utf8").replace(/\x1b\[[\d;]*m/g, "");
+  return [...log.matchAll(/To: (\S+)\nSubject: (.+)\n\s*Text: (\S+)/g)].filter((m) => m[1] === to)
+    .map((m) => { const text = readFileSync(m[3], "utf8"); return { subject: m[2].trim(), text, link: text.match(/http\S+/)[0], token: text.match(/#([\w-]+)/)?.[1] }; });
+}
+async function emails(to, n) {
+  for (let i = 0; i < 50 && emailsTo(to).length < n; i++) await sleep(100);
+  const all = emailsTo(to);
+  assert.equal(all.length, n, `emails to ${to}`);
+  return all;
 }
 
 /** Sets a user's credit in the local database (test/run.sh passes its folder as PERSIST). */
@@ -100,7 +115,7 @@ await check("sign-up validation", async () => {
 await check("sign up, me, duplicate", async () => {
   const r = await a("POST", "/api/auth/signup", { name: "Test User", email: email.toUpperCase(), password: "correct horse" });
   assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.deepEqual(r.data, { name: "Test User", email, plan: null, credit_cents: 1000 });
+  assert.deepEqual(r.data, { name: "Test User", email, plan: null, credit_cents: 0, verified: false, welcome_cents: 1000 });
   assert.match(r.headers.get("set-cookie"), /HttpOnly; Secure; SameSite=Lax/);
   assert.deepEqual((await a("GET", "/api/auth/me")).data, r.data);
   assert.equal((await b("POST", "/api/auth/signup", { name: "X", email, password: "whatever1" })).status, 409);
@@ -123,15 +138,92 @@ await check("uploads: type and size checks", async () => {
   assert.equal((await a("PUT", "/api/uploads", new Uint8Array(21 * 1024 * 1024), { "content-type": "image/jpeg" })).status, 413);
 });
 
-await check("credit: $10 free at sign-up, once; without enough, a video is refused (402) and nothing is taken", async () => {
-  const n = client();
-  const signup = await n("POST", "/api/auth/signup", { name: "New", email: "n" + email, password: "12345678" });
-  assert.equal(signup.data.credit_cents, 1000);
-  assert.equal((await n("POST", "/api/auth/signin", { email: "n" + email, password: "12345678" })).data.credit_cents, 1000);
+const tokensBack = (ms) => sql(`UPDATE email_tokens SET created_at = created_at - ${ms}, expires_at = expires_at - ${ms}`);
+
+await check("email confirmation: the $10 free credit comes with it, once", async () => {
+  const n = client(), to = "n" + email;
+  const signup = await n("POST", "/api/auth/signup", { name: "http://spam.test", email: to, password: "12345678" });
+  assert.deepEqual([signup.data.credit_cents, signup.data.verified, signup.data.welcome_cents], [0, false, 1000]);
+  const [mail] = await emails(to, 1);
+  assert.equal(mail.subject, "Confirm your email");
+  assert.match(mail.link, /^http:\/\/localhost:8787\/confirm#[\w-]{43}$/);
+  assert.ok(!mail.text.includes("spam.test")); // what was typed as the name isn't sent to the address
+  assert.equal((await newRequest(n)).status, 402);
+  const other = client(); // the link works in a browser that isn't signed in
+  assert.equal((await other("POST", "/api/auth/confirm", { token: "nope" })).status, 400);
+  assert.equal((await other("POST", "/api/auth/reset", { token: mail.token, password: "12345678" })).status, 400); // another kind
+  const both = await Promise.all([1, 2].map(() => other("POST", "/api/auth/confirm", { token: mail.token })));
+  assert.deepEqual(both.map((r) => r.data.given_cents).sort(), [0, 1000]);
+  assert.deepEqual((await other("POST", "/api/auth/confirm", { token: mail.token })).data, { already: true, given_cents: 0 });
+  const me = (await n("GET", "/api/auth/me")).data;
+  assert.deepEqual([me.credit_cents, me.verified, me.welcome_cents], [1000, true, 0]);
+  assert.equal((await n("POST", "/api/auth/resend", {})).status, 409);
   const w = await newRequest(n, { prompt: "welcome" }); // spent like any other credit
   assert.equal(w.status, 200);
   assert.equal((await n("GET", "/api/auth/me")).data.credit_cents, 901);
   await until(n, w.data.id, (x) => x.status === "completed"); // not left in the queue: later checks count it
+});
+
+await check("email confirmation: one free credit per address, whatever its variations; no throwaway addresses", async () => {
+  assert.equal(plainAddress("Jo.Ann+x@GoogleMail.com"), "joann@gmail.com");
+  assert.equal(plainAddress("jo.ann+x@example.com"), "jo.ann@example.com");
+  assert.ok(isThrowaway("x@mailinator.com") && !isThrowaway("x@gmail.com"));
+  const n = client(), to = email.replace("@", "+again@").replace(/^/, "n");
+  assert.equal((await n("POST", "/api/auth/signup", { name: "x", email: "x@mailinator.com", password: "12345678" })).status, 400);
+  assert.equal((await n("POST", "/api/auth/signup", { name: "Again", email: to, password: "12345678" })).status, 200);
+  const [mail] = await emails(to, 1);
+  assert.deepEqual((await n("POST", "/api/auth/confirm", { token: mail.token })).data, { already: false, given_cents: 0 });
+  const me = (await n("GET", "/api/auth/me")).data;
+  assert.deepEqual([me.credit_cents, me.verified, me.welcome_cents], [0, true, 0]);
+});
+
+await check("email confirmation: sent again at most once a minute and 5 times a day; links expire", async () => {
+  const n = client(), to = "r" + email;
+  assert.equal((await n("POST", "/api/auth/resend", {})).status, 401);
+  await n("POST", "/api/auth/signup", { name: "R", email: to, password: "12345678" });
+  const [first] = await emails(to, 1);
+  assert.equal((await n("POST", "/api/auth/resend", {})).status, 429);
+  for (let i = 2; i <= 5; i++) {
+    tokensBack(61e3);
+    assert.equal((await n("POST", "/api/auth/resend", {})).status, 200);
+  }
+  tokensBack(61e3);
+  assert.match((await n("POST", "/api/auth/resend", {})).data.error, /several emails/);
+  const all = await emails(to, 5);
+  tokensBack(73 * 3600e3);
+  assert.match((await n("POST", "/api/auth/confirm", { token: all[4].token })).data.error, /expired/);
+  assert.equal((await n("POST", "/api/auth/confirm", { token: first.token })).status, 400);
+});
+
+await check("forgotten password: a link that works once, for an hour; other sessions end", async () => {
+  const n = client(), to = "p" + email;
+  await n("POST", "/api/auth/signup", { name: "P", email: to, password: "old password" });
+  await emails(to, 1);
+  const x = client();
+  const unknown = await x("POST", "/api/auth/forgot", { email: "nobody" + email });
+  const known = await x("POST", "/api/auth/forgot", { email: to.toUpperCase() });
+  assert.deepEqual([unknown.status, unknown.data], [known.status, known.data]); // doesn't tell who has an account
+  const mail = (await emails(to, 2))[1];
+  assert.equal(emailsTo("nobody" + email).length, 0);
+  assert.equal(mail.subject, "Reset your password");
+  assert.match(mail.link, /\/reset#/);
+  assert.equal((await x("POST", "/api/auth/reset", { token: mail.token, password: "short" })).status, 400); // doesn't use it up
+  const r = await x("POST", "/api/auth/reset", { token: mail.token, password: "new password" });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual([r.data.verified, r.data.credit_cents], [true, 1000]); // receiving it confirms the address
+  assert.equal((await x("GET", "/api/auth/me")).status, 200);
+  assert.equal((await n("GET", "/api/auth/me")).status, 401);
+  assert.equal((await x("POST", "/api/auth/reset", { token: mail.token, password: "third password" })).status, 400);
+  assert.equal((await n("POST", "/api/auth/signin", { email: to, password: "old password" })).status, 401);
+  assert.equal((await n("POST", "/api/auth/signin", { email: to, password: "new password" })).status, 200);
+  tokensBack(61e3);
+  await x("POST", "/api/auth/forgot", { email: to });
+  const late = (await emails(to, 3))[2];
+  tokensBack(3601e3);
+  assert.equal((await x("POST", "/api/auth/reset", { token: late.token, password: "new password" })).status, 400);
+});
+
+await check("credit: without enough, a video is refused (402) and nothing is taken", async () => {
   setCredit(email, 50);
   const r = await newRequest(a);
   assert.equal(r.status, 402, JSON.stringify(r.data));

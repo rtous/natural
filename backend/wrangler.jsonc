@@ -27,6 +27,10 @@
   // go in it too (uploads/), and videos are served from it.
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "natural" }],
 
+  // Emails with links to confirm an address or reset a password (src/email.js; README.md, Email).
+  // Locally they aren't sent: wrangler dev writes them to files and logs where.
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@mandyvideos.com"] }],
+
   // Fallback for job updates (RunPod's webhook is the main way): every 5 minutes.
   "triggers": { "crons": ["*/5 * * * *"] },
 

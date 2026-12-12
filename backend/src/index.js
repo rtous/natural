@@ -1,6 +1,6 @@
 // The NaturalAI backend (README.md). Static pages come from ../webapp; this answers /api/*.
 
-import { me, signIn, signOut, signUp } from "./auth.js";
+import { confirm, forgot, me, resend, reset, signIn, signOut, signUp } from "./auth.js";
 import { cancel, create, cron, file, list, remove, upload, video, webhook } from "./requests.js";
 import { checkout as creditCheckout, packs as creditPacks, webhook as stripeWebhook } from "./stripe.js";
 import { HttpError, json } from "./util.js";
@@ -11,6 +11,10 @@ const ROUTES = [
   ["POST", "/api/auth/signin", signIn],
   ["POST", "/api/auth/signout", signOut],
   ["GET", "/api/auth/me", me],
+  ["POST", "/api/auth/confirm", confirm],
+  ["POST", "/api/auth/resend", resend],
+  ["POST", "/api/auth/forgot", forgot],
+  ["POST", "/api/auth/reset", reset],
   ["PUT", "/api/uploads", upload],
   ["GET", "/api/requests", list],
   ["POST", "/api/requests", create],
@@ -33,7 +37,7 @@ export default {
         const m = pathname.match(re);
         if (!m) continue;
         pathFound = true;
-        if (method === request.method) return await fn(request, env, ...m.slice(1));
+        if (method === request.method) return await fn(request, env, ...m.slice(1), ctx);
       }
       return json({ error: pathFound ? "Method not allowed." : "Not found." }, pathFound ? 405 : 404);
     } catch (e) {

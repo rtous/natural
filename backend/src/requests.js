@@ -433,5 +433,7 @@ export async function cron(env) {
   if (expired.length) await purge(env, expired, t);
 
   await env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(t).run();
+  // Kept at least a day: they are counted to limit how many emails are sent (email.js).
+  await env.DB.prepare("DELETE FROM email_tokens WHERE expires_at < ? AND created_at < ?").bind(t, t - 86400e3).run();
   await env.DB.prepare("DELETE FROM requests WHERE deleted_at < ?").bind(t - 2 * 86400e3).run();
 }

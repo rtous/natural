@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forgotten password · Mandy Videos</title>
+  <link rel="icon" type="image/png" href="img/favicon.png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/age.js"></script>
+  <meta name="robots" content="noindex">
+</head>
+<body class="auth-page">
+  <a class="brand auth-brand" href="index.html"><img class="brand-mark" src="img/logo_black.png" alt=""> Mandy Videos</a>
+
+  <main class="auth-card">
+    <h1>Forgot your password?</h1>
+    <p class="muted" id="auth-intro">Enter your account's email address and we'll send you a link to choose a new one.</p>
+    <form id="auth-form" data-mode="forgot" novalidate>
+      <label class="field">
+        <span>Email</span>
+        <input type="email" name="email" autocomplete="email" required autofocus>
+      </label>
+      <div class="field-error" id="auth-error" hidden></div>
+      <button class="btn btn-primary btn-block" type="submit">Send me the link</button>
+    </form>
+    <p class="center small"><a href="signin.html">Back to sign in</a></p>
+  </main>
+  <footer class="site-foot auth-foot">
+    <nav class="legal-links small">
+      <a href="about.html">About</a>
+      <a href="terms.html">Terms</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="refunds.html">Credits &amp; refunds</a>
+      <a href="acceptable-use.html">Acceptable use</a>
+    </nav>
+  </footer>
+
+  <div class="toast" id="toast" hidden></div>
+  <script src="js/shapes.js"></script>
+  <script src="js/pricing.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/auth.js"></script>
+</body>
+</html>

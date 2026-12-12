@@ -7,6 +7,7 @@ A web interface for requesting videos from the Ref2VA and FL2VA endpoints. Its b
 | page | what it does |
 |---|---|
 | `index.html` | **Landing page**: the NaturalAI tagline, sign up and sign in. "Get started" goes straight to the form. Signing up is free. |
+| `forgot.html`, `reset.html`, `confirm.html` | asking for a password link, choosing the new password, and confirming the email: the last two open from emails ([`backend/README.md`](../backend/README.md#email)) |
 | `new.html` | **New video**, open to everyone: 0 to 2 images (as references, or as first and last frame), prompt, length (5 s by default), quality (Full by default) and, under *Advanced settings* (closed at first), shape (the image's, or landscape/portrait/square with a composition choice), size (small by default, or the image's own). Shows the price and the user's credit, with *Add credit* (credit packs through Stripe). On submit, a signed-out user signs up (free) or signs in first, since an account is where a video's progress and download are; the form is kept meanwhile. Without enough credit, *Add credit* opens. |
 | `requests.html` | **My requests** (signed in): status (queued, generating, ready, failed, cancelled), progress and queue position; download, cancel, remove. |
 | `signup.html`, `signin.html` | Accounts. They go back to where the user came from (`?next=`). |

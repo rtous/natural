@@ -402,6 +402,12 @@
     // Credit: shown at the top for signed-in users; the price comes out of it.
     $("credit").hidden = !user;
     if (user) $("credit-amount").textContent = UI.money(user.credit_cents);
+    // "=== false": a user cached before this existed doesn't say.
+    $("verify").hidden = user?.verified !== false;
+    if (user?.verified === false) {
+      $("verify-email").textContent = user.email;
+      $("verify-credit").textContent = user.welcome_cents ? ` to get your ${UI.money(user.welcome_cents)} of free credit` : "";
+    }
     const short = !!user && !hasCredit(input, user);
     $("sum-price").innerHTML = `<b>${price}</b> <span class="${short ? "warn-text" : "muted"} small">${
       short ? '· not enough credit · <button type="button" class="link-btn" id="price-add">Add credit</button>' : "from your credit"}</span>`;
@@ -412,7 +418,31 @@
   const hasCredit = (input, user) => (user.credit_cents || 0) >= priceCents(input);
 
   // The credit can change elsewhere (a refund, another tab): api.js tells when it read a new one.
-  window.addEventListener("naturalai:user", render);
+  window.addEventListener("naturalai:user", () => {
+    const u = API.currentUser();
+    if (waiting && u?.verified) UI.toast(`Email confirmed. You have ${UI.money(u.credit_cents)} of credit.`, "ok");
+    waiting = !!u && !u.verified;
+    render();
+  });
+
+  // ---------------------------------------------------------------- confirming the email
+  // The link opens in another tab (or device): look again when the user comes back to this one.
+  let waiting = !!API.currentUser() && !API.currentUser().verified;
+  document.addEventListener("visibilitychange", () => {
+    if (waiting && document.visibilityState === "visible") API.refreshUser();
+  });
+  $("verify-resend").addEventListener("click", async () => {
+    const btn = $("verify-resend");
+    btn.disabled = true;
+    try {
+      await API.resendConfirmation();
+      UI.toast("Sent. It can take a minute to arrive.", "ok");
+    } catch (e) {
+      UI.toast(e.message, "error");
+      API.refreshUser(); // maybe confirmed meanwhile
+    }
+    btn.disabled = false;
+  });
 
   // ---------------------------------------------------------------- buying credit
   const creditDialog = $("credit-dialog");
@@ -496,6 +526,13 @@
       return;
     }
     // Not enough credit: buy some first. The form is kept, so the user comes back from Stripe to it.
+    // With the free credit still to come, that's what to do first.
+    if (!hasCredit(toInput(s), user) && user.welcome_cents >= priceCents(toInput(s))) {
+      UI.toast(`Confirm your email first to get your ${UI.money(user.welcome_cents)} of free credit. We sent you a link.`, "error");
+      $("verify").scrollIntoView({ behavior: "smooth", block: "center" });
+      API.refreshUser(); // maybe confirmed on another device
+      return;
+    }
     if (!hasCredit(toInput(s), user)) {
       UI.toast(`This video costs ${Pricing.fmt(Pricing.price(toInput(s)))} and you have ${UI.money(user.credit_cents)}. Add credit to generate it.`, "error");
       openCredit();
@@ -552,7 +589,8 @@
     restore(pending.ui);
     $("last-form").hidden = editing || !!creditParam;
     if (pending.videoLost) UI.toast("Your reference video was too big to keep here. Please add it again.");
-    if (editing && API.currentUser()) UI.toast("You're signed in. Press Generate to send your video.", "ok");
+    if (editing && API.currentUser()) UI.toast(API.currentUser().verified === false
+      ? "Your video is saved here. Confirm your email, then press Generate." : "You're signed in. Press Generate to send your video.", "ok");
   }
 
   $("start-over").addEventListener("click", () => {

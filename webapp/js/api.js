@@ -10,7 +10,13 @@
  *   signIn({email, password})       -> user     POST /api/auth/signin
  *   signOut()                                   POST /api/auth/signout
  *   currentUser()                   -> user|null   (cached; see above)
- *                                                  user: { name, email, credit_cents }   (prepaid credit; videos are paid from it)
+ *                                                  user: { name, email, credit_cents, verified, welcome_cents }
+ *                                                  (prepaid credit; videos are paid from it. verified: the email is
+ *                                                  confirmed; welcome_cents: the free credit that confirming it gives)
+ *   resendConfirmation()                        POST /api/auth/resend
+ *   confirmEmail(token)  -> { given_cents, already }   POST /api/auth/confirm   (from the email's link)
+ *   forgotPassword(email)                       POST /api/auth/forgot    (the same answer with or without an account)
+ *   resetPassword({token, password}) -> user    POST /api/auth/reset     (from the email's link; signs in)
  *   creditPacks()                   -> { enabled, test_mode, packs }   GET /api/credit/packs
  *   buyCredit(pack)                             POST /api/credit/checkout   (goes to Stripe Checkout)
  *
@@ -97,18 +103,24 @@ const API = (() => {
       if (res.status !== 200 && res.status !== 401) return; // server trouble: keep the cache
       const fresh = res.ok ? await res.json() : null;
       const cached = JSON.parse(localStorage.getItem(USER) || "null");
-      // Only the credit changed (a video paid or refunded): update it in place, no reload.
-      const withoutCredit = (u) => JSON.stringify(u && { ...u, credit_cents: undefined });
-      if (withoutCredit(fresh) !== withoutCredit(cached)) {
+      // Only the credit changed (a video paid or refunded), or the email was confirmed: update it in
+      // place, no reload (it would lose what is in the form).
+      const account = (u) => JSON.stringify(u && { ...u, credit_cents: undefined, verified: undefined, welcome_cents: undefined });
+      if (account(fresh) !== account(cached)) {
         setUser(fresh);
         location.reload();
-      } else if (fresh && fresh.credit_cents !== cached.credit_cents) {
+      } else if (fresh && JSON.stringify(fresh) !== JSON.stringify(cached)) {
         setUser(fresh);
         window.dispatchEvent(new Event("naturalai:user"));
       }
     })
     .catch(() => {});
   refreshUser();
+  // Another tab read a newer one (the email's link opens in its own tab): the pages here show it too.
+  window.addEventListener("storage", (e) => {
+    if (e.key !== USER || !e.newValue || !e.oldValue) return;
+    if (JSON.parse(e.newValue).email === JSON.parse(e.oldValue).email) window.dispatchEvent(new Event("naturalai:user"));
+  });
 
   return {
     currentUser() {
@@ -123,6 +135,23 @@ const API = (() => {
 
     async signIn({ email, password }) {
       const u = await call("POST", "/api/auth/signin", { email, password });
+      setUser(u);
+      return u;
+    },
+
+    async resendConfirmation() {
+      return call("POST", "/api/auth/resend", {});
+    },
+    async confirmEmail(token) {
+      const r = await call("POST", "/api/auth/confirm", { token });
+      refreshUser(); // if signed in here
+      return r;
+    },
+    async forgotPassword(email) {
+      return call("POST", "/api/auth/forgot", { email });
+    },
+    async resetPassword({ token, password }) {
+      const u = await call("POST", "/api/auth/reset", { token, password });
       setUser(u);
       return u;
     },

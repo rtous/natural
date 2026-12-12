@@ -12,8 +12,8 @@ const PRICES = {
 };
 const FRAMES = [22, 56, 73, 124, 243];
 
-/** Free credit every new account starts with (auth.js). The pages say "$10": webapp/index.html,
- * signup.html, new.html, refunds.html and terms.html. */
+/** Free credit a new account gets when its email is confirmed (auth.js). "$10" is also written in
+ * src/email.js and webapp/: index, signup, new, about, refunds and terms.html. */
 export const WELCOME_CENTS = 1000;
 
 /** The size a request is priced as: an explicit height x width counts as the size whose pixel

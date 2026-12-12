@@ -1,10 +1,11 @@
 # backend
 
-The webapp's backend: one **Cloudflare Worker** serving the pages ([`../webapp`](../webapp)) and their API (`/api/*`), with a **D1** database and the **R2** bucket the RunPod endpoint already uploads videos to. It runs on the Workers **Free** plan.
+The webapp's backend: one **Cloudflare Worker** serving the pages ([`../webapp`](../webapp)) and their API (`/api/*`), with a **D1** database and the **R2** bucket the RunPod endpoint already uploads videos to. It runs on the Workers **Paid** plan ($5/month, since 2026-12-12), which sending email needs.
 
 | what | where |
 |---|---|
 | accounts (email + password), sessions | `src/auth.js` · D1 `users`, `sessions` |
+| emails: confirming the address, forgotten password | `src/email.js` · D1 `email_tokens` |
 | images (0 to 2 per video) and a reference video (mp4, up to 10 MB; the browser makes it small) | uploaded by the browser to R2 (`uploads/`), given to RunPod as a signed link valid 24 h |
 | video requests | `src/requests.js` · D1 `requests` |
 | RunPod: jobs, status, progress, cancel | `src/runpod.js` |
@@ -25,13 +26,13 @@ The webapp's backend: one **Cloudflare Worker** serving the pages ([`../webapp`]
 - **`VIDEO_KEEP_HOURS`** (24): how long a finished request and its video are kept. The webapp says 24 hours (`UI.KEEP_HOURS` and the legal pages), so change those too.
 - **`MAX_QUEUE`** (30) queued + running videos for everyone together; above it new requests get "We're very busy".
 - Output size, shape and frames are checked as the endpoint does ([`runpod/README.md`](../runpod/README.md#limits)); `frames` must be one of the form's lengths (22, 56, 73, 124, 243; 22 when absent), up to what the quality and size allow (`maxFrames` in `src/requests.js`: full 243 at small (being tried), 124 at medium, 56 at large; large 73, as 124 ran out of GPU memory; the rest 243; with a reference video, medium 124, or 73 at full, and full / small 124), because of the endpoint's timeout and memory. Images up to 20 MB (JPG, PNG, WebP).
-- **Credit** (`src/credit.js`): each account has a prepaid credit in cents (`users.credit_cents`; new accounts start with $10 free, `WELCOME_CENTS`. Sign-up doesn't verify the email address, so nothing technical stops one person opening several accounts). Generate takes the video's price (the table in `webapp/js/pricing.js`, repeated in `src/credit.js`) from it in one conditional update; without enough credit the request is refused (402). A video that fails, or is cancelled before it starts running, gets its price back, once. Users buy credit with Stripe (Payments, below). SQL can set anyone's.
+- **Credit** (`src/credit.js`): each account has a prepaid credit in cents (`users.credit_cents`; new accounts get $10 free, `WELCOME_CENTS`, when they confirm their email: Email, below). Generate takes the video's price (the table in `webapp/js/pricing.js`, repeated in `src/credit.js`) from it in one conditional update; without enough credit the request is refused (402). A video that fails, or is cancelled before it starts running, gets its price back, once. Users buy credit with Stripe (Payments, below). SQL can set anyone's.
 
 Change `MAX_QUEUE` in `wrangler.jsonc` and deploy.
 
-## Free plan
+## CPU and plan
 
-The Free plan allows 100,000 requests a day and **10 ms of CPU per request**. Everything here is light except **password hashing** (PBKDF2, 100,000 iterations: the most the runtime allows) on sign-up and sign-in. Check its CPU time after deploying (Workers → natural → Observability, `cpuTime` of `POST /api/auth/signin`). If it's over 10 ms and sign-ins fail with error 1102, either take the Paid plan ($5/month) or lower `PBKDF2_ITERATIONS` in `src/auth.js` (each user's count is stored, so old passwords keep working).
+The Paid plan has no daily request limit and allows far more CPU. What follows matters only if going back to the Free plan (which can't send email to users). It allows 100,000 requests a day and **10 ms of CPU per request**. Everything here is light except **password hashing** (PBKDF2, 100,000 iterations: the most the runtime allows) on sign-up and sign-in. Check its CPU time after deploying (Workers → natural → Observability, `cpuTime` of `POST /api/auth/signin`). If it's over 10 ms and sign-ins fail with error 1102, either take the Paid plan ($5/month) or lower `PBKDF2_ITERATIONS` in `src/auth.js` (each user's count is stored, so old passwords keep working).
 
 Requests per day: an open *My requests* page with an active video makes ~1,200 an hour, an idle one ~120.
 
@@ -89,7 +90,18 @@ Users buy **credit packs** ($10, $25, $50: `PACKS` in `src/stripe.js`) from *Add
 
 **Locally:** `npm test` runs against a fake Stripe (in `test/fake-runpod.mjs`) and signs its own webhook events. To try the real sandbox from `wrangler dev`, put `STRIPE_SECRET_KEY` in `.dev.vars` and forward events with the Stripe CLI: `stripe listen --forward-to localhost:8787/api/stripe/webhook` (it prints the `whsec_` to use as `STRIPE_WEBHOOK_SECRET`).
 
+## Email
+
+Two emails, each with a link, sent with **Cloudflare Email Sending** (binding `EMAIL`) from `no-reply@mandyvideos.com`; replies go to `support@`.
+
+- **Confirming the address:** sent on sign-up; the link works for 3 days. Until then the account works but has no free credit; confirming gives it, once per account and once per address (`users.welcome_key`: Gmail's dots and any `+tag` are ignored). Accounts from before 2026-12-12's migration 0006 count as confirmed. The best-known throwaway domains are refused at sign-up. Someone with several real addresses can still get it several times.
+- **Forgotten password:** `forgot.html` sends a link that works once, for an hour; `reset.html` sets the password and ends the account's other sessions. The answer is the same whether or not the address has an account.
+- **Links** are `/confirm#<token>` and `/reset#<token>`: the part after `#` never reaches a server's log, and only the token's SHA-256 is stored.
+- **Limits:** per user and kind, one a minute and 5 a day; **`MAX_EMAILS_PER_DAY`** (1000, not in `wrangler.jsonc`) for everyone together. The plan includes 3,000 a month, then $0.35 per 1,000.
+- **Setting it up** (done 2026-12-12): `wrangler email sending enable mandyvideos.com`, with a current Wrangler (needs Node 22): the pinned 4.86 calls an address Cloudflare has retired (404). Sending from the Worker works with either. It adds DNS records on `cf-bounce.` (bounces, SPF, DKIM) and, if there is none, a DMARC record with `p=reject`: from then on, mail "from" the domain sent by any other service that isn't authorized in DNS is refused by the receivers.
+- **Locally** nothing is sent: `wrangler dev` writes each email to a file and logs its path; the tests read the links there.
+- Failures are in the Worker's log (`Email (confirm) to user …`), and the sends in Cloudflare's dashboard, Email Sending.
+
 ## Not done yet
 
-- **Password reset** (needs an email service).
 - **Sign-in rate limiting** beyond the cost of PBKDF2.
