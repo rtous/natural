@@ -73,6 +73,8 @@
     if (s.frames > s.maxFrames) {
       form.querySelector(`input[name="length"][value="${s.maxFrames}"]`).checked = true;
       s.frames = s.maxFrames;
+      // The length is above the choices that limit it, maybe out of sight: say that it changed.
+      UI.toast(`Length changed to ${UI.LENGTHS.find((l) => l.frames === s.frames).seconds} s, the longest for this quality and size.`);
     }
     return s;
   }
@@ -244,7 +246,7 @@
     });
     const native = image && Shapes.fromImageNative(image.width, image.height);
     $("size-ref-desc").textContent = s.aspect_ratio !== "image"
-      ? image ? "Only with “Match the image” (step 3)." : "Needs an image."
+      ? image ? "Only with “Match the image” (Shape, above)." : "Needs an image."
       : native && native.capped
         ? `Your image (${image.width}×${image.height}) is above 768p, so it is scaled down to that, keeping its shape.`
         : "The image's own resolution, rounded to multiples of 32 and limited to 768p.";
@@ -276,6 +278,7 @@
     if (s.aspect_ratio === "image" && image) shape = `As the image (${Shapes.describe(image.width, image.height)})`;
     else if (s.imageUse && s.aspect_ratio !== "image" && !s.sameShape) shape += s.match_composition ? " · borders" : " · reframed";
     $("sum-shape").textContent = shape;
+    $("advanced-now").textContent = [shape, UI.SIZE[s.size], UI.QUALITY[s.quality].label].join(" · ");
     const d = Shapes.outputDims(s, image);
     $("sum-dims").textContent = `${UI.SIZE[s.size]}${d ? ` · ${d.width}×${d.height}` : ""}`;
     $("sum-length").textContent = UI.lengthLabel(s.frames);

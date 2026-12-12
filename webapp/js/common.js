@@ -18,7 +18,7 @@ const UI = {
    * endpoint's 900 s timeout or its GPU memory. The backend checks the same (requests.js, maxFrames). */
   maxFrames(quality, tier) {
     if (quality === "full") return tier === "large" ? 56 : 124;
-    return tier === "large" ? 124 : 243;
+    return tier === "large" ? 73 : 243; // large at 124 ran out of memory on 48 GB (2026-12-11)
   },
   lengthLabel(frames) {
     return `${frames} frames · ${Math.round((frames / 24) * 10) / 10} s`;

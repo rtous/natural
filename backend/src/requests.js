@@ -18,7 +18,7 @@ const DEFAULT_FRAMES = 22;                  // pages from before the length choi
  * longer would likely pass the endpoint's 900 s timeout or its GPU memory. */
 function maxFrames(quality, size) {
   if (quality === "full") return size === "large" ? 56 : 124;
-  return size === "large" ? 124 : 243;
+  return size === "large" ? 73 : 243; // large at 124 ran out of memory on 48 GB (2026-12-11)
 }
 const STATUS_CHECK_MS = 3000;               // read a job's status from RunPod at most this often per request
 
