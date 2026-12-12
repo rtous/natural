@@ -44,6 +44,8 @@ The product decision behind the defaults: the webapp's default is the **cheapest
 
 - **2026-12-12, email confirmation and password reset:** with Cloudflare Email Sending, on the Workers Paid plan (migration 0006; [`backend/README.md`](../backend/README.md#email)). The free credit now comes when the email is confirmed.
 
+- **2026-12-12, admin dashboard** (`/admin`; migration 0007; [`backend/README.md`](../backend/README.md#admin-dashboard)).
+
 ## Next steps
 
 1. **Endpoint hardening** (ENDPOINT.md, To do): `handler.py` should fail clearly when the volume is missing and fall back to base64 when the upload fails; before launch, container disk 10–20 GB and max workers 2–3 with a queue-delay scaler.

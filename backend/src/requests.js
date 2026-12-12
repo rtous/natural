@@ -1,6 +1,7 @@
 // Video requests: uploading the images, creating, listing, cancelling and deleting
 // requests, the video download, and RunPod's links (the image it downloads, the webhook it calls).
 
+import { archiveRequests } from "./admin.js";
 import { requireUser } from "./auth.js";
 import { charge, priceCents, tier } from "./credit.js";
 import { ACTIVE, applyJob, cancelJob, endpointFor, endpointOf, jobsInProgress, refreshFromRunpod, runJob, save } from "./runpod.js";
@@ -435,5 +436,5 @@ export async function cron(env) {
   await env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(t).run();
   // Kept at least a day: they are counted to limit how many emails are sent (email.js).
   await env.DB.prepare("DELETE FROM email_tokens WHERE expires_at < ? AND created_at < ?").bind(t, t - 86400e3).run();
-  await env.DB.prepare("DELETE FROM requests WHERE deleted_at < ?").bind(t - 2 * 86400e3).run();
+  await archiveRequests(env, t - 2 * 86400e3);
 }

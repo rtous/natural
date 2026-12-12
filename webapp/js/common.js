@@ -126,6 +126,14 @@ UI.here = () => {
   document.getElementById("user-avatar").textContent = initials;
   document.getElementById("user-name").textContent = user.name;
   document.getElementById("user-name").title = user.email;
+  if (user.admin) {
+    const a = document.createElement("a");
+    a.href = "admin.html";
+    a.textContent = "Admin";
+    if (UI.here().startsWith("admin.html")) a.className = "active";
+    document.querySelector(".topbar nav").append(a);
+    document.querySelector(".topbar").classList.add("with-admin");
+  }
   document.getElementById("sign-out").addEventListener("click", async () => {
     Pending.clear();
     await API.signOut();

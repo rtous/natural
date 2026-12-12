@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Admin · Mandy Videos</title>
+  <link rel="icon" type="image/png" href="img/favicon.png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body data-auth="required">
+  <header class="topbar">
+    <a class="brand" href="index.html"><img class="brand-mark" src="img/logo_black.png" alt=""> Mandy Videos</a>
+    <nav>
+      <a href="new.html">New video</a>
+      <a href="requests.html">My requests <span class="badge" id="nav-active" hidden></span></a>
+    </nav>
+    <div class="user" id="user-in" hidden>
+      <span class="avatar" id="user-avatar"></span><span class="user-name" id="user-name"></span>
+      <button class="link-btn small muted-link" id="sign-out">Sign out</button>
+    </div>
+    <div class="landing-actions" id="user-out" hidden>
+      <a class="btn btn-ghost-plain btn-sm" href="signin.html">Sign in</a>
+      <a class="btn btn-primary btn-sm" href="signup.html">Sign up free</a>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="page-head row-between">
+      <div>
+        <h1>Admin</h1>
+        <p class="muted" id="updated" aria-live="polite">Loading…</p>
+      </div>
+      <button class="btn btn-ghost" id="refresh">Refresh</button>
+    </div>
+
+    <div id="dash" hidden>
+      <div class="stats" id="tiles"></div>
+
+      <h2 class="dash-title">Last 30 days</h2>
+      <div class="dash-charts" id="charts"></div>
+      <details class="dash-table">
+        <summary class="small muted">Show these days as a table</summary>
+        <div class="table-wrap"><table id="days"></table></div>
+      </details>
+
+      <h2 class="dash-title">Requests by type</h2>
+      <div class="dash-charts" id="breakdown"></div>
+
+      <h2 class="dash-title">Latest sign-ups</h2>
+      <div class="table-wrap"><table id="users"></table></div>
+    </div>
+  </main>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="js/api.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>

@@ -709,6 +709,50 @@ await check("cron runs", async () => {
   assert.equal(r.status, 200, await r.text());
 });
 
+await check("admin dashboard: admins only", async () => {
+  assert.equal((await client()("GET", "/api/admin/stats")).status, 401);
+  assert.equal((await c("GET", "/api/admin/stats")).status, 403);
+  assert.ok(!("admin" in (await c("GET", "/api/auth/me")).data));
+  sql(`UPDATE users SET is_admin = 1 WHERE email = '${(await c("GET", "/api/auth/me")).data.email}'`);
+  assert.equal((await c("GET", "/api/auth/me")).data.admin, true);
+  assert.equal((await c("GET", "/api/admin/stats")).status, 200);
+});
+
+await check("admin dashboard: the numbers, without sandbox payments", async () => {
+  const s = (await c("GET", "/api/admin/stats")).data;
+  const [u] = sql("SELECT COUNT(*) AS n, COUNT(verified_at) AS v FROM users");
+  assert.equal(s.users.total, u.n);
+  assert.equal(s.users.verified, u.v);
+  assert.equal(s.latest_users.length, Math.min(u.n, 20));
+  assert.ok(!/pw_|hash|salt/.test(JSON.stringify(s)));
+  assert.equal(s.requests.total, sql("SELECT COUNT(*) AS n FROM requests")[0].n);
+  assert.equal(s.requests.failed, sql("SELECT COUNT(*) AS n FROM requests WHERE status = 'failed'")[0].n);
+  for (const k of ["kind", "quality", "size"])
+    assert.equal(Object.values(s.requests.by[k]).reduce((x, y) => x + y, 0), s.requests.total, k);
+  assert.equal(s.days.length, 30);
+  assert.equal(s.days.at(-1).day, new Date().toISOString().slice(0, 10));
+  assert.deepEqual(s.sales, { purchases: 0, buyers: 0, cents: 0 });
+  sql("UPDATE credit_purchases SET livemode = 1");
+  const live = (await c("GET", "/api/admin/stats")).data;
+  assert.deepEqual(live.sales, { purchases: 1, buyers: 1, cents: 1000 });
+  assert.equal(live.days.reduce((n, d) => n + d.sales_cents, 0), 1000);
+});
+
+await check("admin dashboard: totals stay the same when old requests are erased", async () => {
+  const get = async () => { const { requests, days } = (await c("GET", "/api/admin/stats")).data; return { requests, days }; };
+  const cron = async () => assert.equal((await fetch(`${BASE}/__scheduled?cron=*/5+*+*+*+*`)).status, 200);
+  const before = await get();
+  const rows = () => sql("SELECT COUNT(*) AS n FROM requests")[0].n;
+  // In two rounds: the second one adds to days that already have totals.
+  for (const which of ["rowid % 2 = 0", "1"]) {
+    const n = rows();
+    sql(`UPDATE requests SET deleted_at = 1 WHERE status NOT IN ('queued', 'running') AND ${which}`);
+    await cron();
+    assert.ok(rows() < n);
+    assert.deepEqual(await get(), before);
+  }
+});
+
 await check("sign out", async () => {
   assert.equal((await a("POST", "/api/auth/signout")).status, 200);
   assert.equal((await a("GET", "/api/requests")).status, 401);

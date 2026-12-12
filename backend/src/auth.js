@@ -34,10 +34,12 @@ async function passwordColumns(password) {
            pw_hash: toBase64(await hashPassword(password, salt, PBKDF2_ITERATIONS)) };
 }
 
-/** What the pages see of a user. welcome_cents: the free credit they get on confirming their email. */
+/** What the pages see of a user. welcome_cents: the free credit they get on confirming their email.
+ * admin: only there for admins; it shows the Admin button (admin.js checks is_admin itself). */
 export const publicUser = (u) => ({ name: u.name, email: u.email, plan: u.plan ? JSON.parse(u.plan) : null,
                                     credit_cents: u.credit_cents || 0, verified: !!u.verified_at,
-                                    welcome_cents: u.welcome_due ? WELCOME_CENTS : 0 });
+                                    welcome_cents: u.welcome_due ? WELCOME_CENTS : 0,
+                                    ...(u.is_admin ? { admin: true } : {}) });
 
 function cookieOf(request, name) {
   for (const part of (request.headers.get("cookie") || "").split(";")) {

@@ -458,3 +458,38 @@ html.age-gate body > *:not(.age-overlay) { filter: blur(14px); pointer-events: n
 
 /* My requests: the 24-hour deletion notice */
 .keep-note { margin: 0 0 18px; padding: 12px 14px; border-radius: 10px; background: var(--warn-bg); border: 1px solid var(--warn-line); line-height: 1.5; }
+
+/* ---------------------------------------------------------------- admin dashboard (admin.html) */
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.stat { padding: 16px; }
+.stat-value { font-size: 26px; font-weight: 600; letter-spacing: -.02em; margin: 2px 0 4px; }
+.dash-title { margin: 32px 0 12px; }
+.dash-charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.dash-chart { margin: 0; padding: 16px; }
+.bar-max { margin-top: 10px; font-size: 12px; }
+.bars { display: flex; height: 120px; margin: 2px 0 6px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line-strong); }
+.bar-slot { flex: 1; display: flex; align-items: flex-end; padding: 0 1px; }
+.bar-slot span { flex: 1; min-height: 2px; background: var(--text); border-radius: 3px 3px 0 0; }
+.bars:hover .bar-slot:not(:hover) span { background: var(--line-strong); }
+.share { margin-top: 12px; }
+.share-bar { height: 6px; margin-top: 4px; background: var(--surface); border-radius: 3px; overflow: hidden; }
+.share-bar span { display: block; height: 100%; background: var(--text); border-radius: 3px; }
+.dash-table { margin-top: 12px; }
+.dash-table summary { cursor: pointer; margin-bottom: 8px; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.table-wrap table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.table-wrap th, .table-wrap td { text-align: left; padding: 9px 14px; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.table-wrap th { color: var(--muted); font-weight: 500; }
+.table-wrap tbody tr:last-child td { border-bottom: 0; }
+@media (max-width: 900px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash-charts { grid-template-columns: 1fr; }
+}
+/* One more link in the top bar: on phones, only the logo's mark and no avatar, to make room. */
+@media (max-width: 560px) {
+  .with-admin { gap: 6px; }
+  .with-admin .brand { font-size: 0; gap: 0; }
+  .with-admin .avatar { display: none; }
+  .with-admin nav a { padding: 6px 8px; white-space: nowrap; }
+  .with-admin .user { white-space: nowrap; }
+}

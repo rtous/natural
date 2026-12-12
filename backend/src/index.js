@@ -1,5 +1,6 @@
 // The NaturalAI backend (README.md). Static pages come from ../webapp; this answers /api/*.
 
+import { stats as adminStats } from "./admin.js";
 import { confirm, forgot, me, resend, reset, signIn, signOut, signUp } from "./auth.js";
 import { cancel, create, cron, file, list, remove, upload, video, webhook } from "./requests.js";
 import { checkout as creditCheckout, packs as creditPacks, webhook as stripeWebhook } from "./stripe.js";
@@ -26,6 +27,7 @@ const ROUTES = [
   ["GET", "/api/credit/packs", creditPacks],
   ["POST", "/api/credit/checkout", creditCheckout],
   ["POST", "/api/stripe/webhook", stripeWebhook],
+  ["GET", "/api/admin/stats", adminStats],
 ].map(([method, path, fn]) => [method, new RegExp(`^${path}$`), fn]);
 
 export default {

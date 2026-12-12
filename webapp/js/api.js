@@ -17,6 +17,8 @@
  *   confirmEmail(token)  -> { given_cents, already }   POST /api/auth/confirm   (from the email's link)
  *   forgotPassword(email)                       POST /api/auth/forgot    (the same answer with or without an account)
  *   resetPassword({token, password}) -> user    POST /api/auth/reset     (from the email's link; signs in)
+ *                                                  (admin: true, only for admins: shows the Admin button)
+ *   adminStats()                    -> numbers  GET /api/admin/stats   (admins only; backend/src/admin.js)
  *   creditPacks()                   -> { enabled, test_mode, packs }   GET /api/credit/packs
  *   buyCredit(pack)                             POST /api/credit/checkout   (goes to Stripe Checkout)
  *
@@ -188,6 +190,10 @@ const API = (() => {
         Object.assign(body, { video_upload_id: ids[images.length], reference_video: { name, width, height, seconds, thumb } });
       }
       return call("POST", "/api/requests", body);
+    },
+
+    async adminStats() {
+      return call("GET", "/api/admin/stats");
     },
 
     async listRequests({ active = false } = {}) {

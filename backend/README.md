@@ -10,6 +10,7 @@ The webapp's backend: one **Cloudflare Worker** serving the pages ([`../webapp`]
 | video requests | `src/requests.js` · D1 `requests` |
 | RunPod: jobs, status, progress, cancel | `src/runpod.js` |
 | videos | written to R2 by the endpoint (`<job id>/video.mp4`), streamed to their owner only |
+| admin dashboard | `src/admin.js` · D1 `users.is_admin`, `request_stats` |
 | routes | `src/index.js` · schema: `migrations/` · settings: `wrangler.jsonc` |
 
 ## How a video goes through it
@@ -101,6 +102,16 @@ Two emails, each with a link, sent with **Cloudflare Email Sending** (binding `E
 - **Setting it up** (done 2026-12-12): `wrangler email sending enable mandyvideos.com`, with a current Wrangler (needs Node 22): the pinned 4.86 calls an address Cloudflare has retired (404). Sending from the Worker works with either. It adds DNS records on `cf-bounce.` (bounces, SPF, DKIM) and, if there is none, a DMARC record with `p=reject`: from then on, mail "from" the domain sent by any other service that isn't authorized in DNS is refused by the receivers.
 - **Locally** nothing is sent: `wrangler dev` writes each email to a file and logs its path; the tests read the links there.
 - Failures are in the Worker's log (`Email (confirm) to user …`), and the sends in Cloudflare's dashboard, Email Sending.
+
+## Admin dashboard
+
+`/admin` (`webapp/admin.html`, numbers from `GET /api/admin/stats` in `src/admin.js`): users, requests, credit sold and spent, the last 30 days, and the latest 20 sign-ups. Only for users with `is_admin = 1`, who get an *Admin* link in the top bar; the API refuses everyone else. Nothing in the app sets that column. To make an account an admin (or 0 to undo it):
+
+```bash
+npx wrangler d1 execute natural --remote --command "UPDATE users SET is_admin = 1 WHERE email = '<their email>'"
+```
+
+Requests' rows are erased about three days after they finish, so the cron first adds them to daily totals without user or prompt (`request_stats`, migration 0007; `archiveRequests`). The dashboard adds both. Payments made in Stripe's sandbox aren't counted.
 
 ## Not done yet
 
