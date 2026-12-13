@@ -64,31 +64,6 @@ globalThis.Guides = (() => {
       }),
     },
     {
-      id: "together", title: "Both together", desc: "The subjects of the two images in the same scene.",
-      when: refs(2, false),
-      fields: [WHO, { ...WHO, id: "who2", label: "Who or what is in image 2?", placeholder: "a light brown Labrador with a white-tipped tail" },
-        { ...WHAT, placeholder: "The woman sits on the grass in a park and pets the dog, which wags its tail. The camera stays still." }],
-      build: (f) => ({
-        subjects: [`<Subject 1> is the main subject of <Picture 1>: ${phrase(f.who)}.`, `<Subject 2> is the main subject of <Picture 2>: ${phrase(f.who2)}.`],
-        summary: `[reference generation] <Subject 1> and <Subject 2> appear together in a new scene. ${sentence(f.action)}`,
-        retention: [1, 2].map((n) => `<Subject ${n}> (appears in [Shot 1]): fully_preserved - the identity, look and clothes of <Picture ${n}>.`),
-        description: `[Shot 1] Both are in the frame: <Subject 1>, ${phrase(f.who)}, and <Subject 2>, ${phrase(f.who2)}. ${sentence(f.action)}`,
-      }),
-    },
-    {
-      id: "place", title: "Image 1 in the place of image 2", desc: "The subject of the first image, in the place the second one shows.",
-      when: refs(2, false),
-      fields: [WHO, { id: "place", label: "What place is in image 2?", placeholder: "a city skyline seen across a river, under a cloudy sky" },
-        { ...WHAT, placeholder: "She stands in front of the skyline and waves at the camera. The camera stays still." }],
-      build: (f) => ({
-        subjects: [`<Subject 1> is the main subject of <Picture 1>: ${phrase(f.who)}.`, `<Subject 2> is the place in <Picture 2>: ${phrase(f.place)}.`],
-        summary: `[reference generation] <Subject 1> is in the place of <Subject 2>. ${sentence(f.action)}`,
-        retention: ["<Subject 1> (appears in [Shot 1]): fully_preserved - the identity, look and clothes of <Picture 1>.",
-          "<Subject 2> (appears in [Shot 1]): fully_preserved - the place, its elements and its light."],
-        description: `[Shot 1] The setting is <Subject 2>, ${phrase(f.place)}. <Subject 1>, ${phrase(f.who)}, is in it. ${sentence(f.action)}`,
-      }),
-    },
-    {
       id: "person", title: "Replace the person in image 1 with image 2", desc: "The whole person: face, hair, body and clothes. The scene and the action of the first image are kept.",
       when: refs(2, false), full: true,
       fields: [{ id: "scene", label: "What is in image 1?", hint: "The place, the action and the framing.", placeholder: "a man riding a brown horse on a beach, seen from the side" },

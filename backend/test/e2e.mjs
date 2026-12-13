@@ -649,7 +649,7 @@ await check("guided prompts: every guide writes a complete prompt, naming only t
       if (files.use === "reference") for (const n of names("Subject")) assert.ok(text.split("summary:")[0].includes(`<Subject ${n}> is`), `${g.id} ${n}`);
     }
   }
-  assert.equal(seen.size, 13);
+  assert.equal(seen.size, 11);
   const sounds = (audio) => Guides.build("text", { scene: "a", action: "b" }, { images: 0, frames: 22, audio });
   assert.match(sounds("Waves, no music"), /overall_soundscape: Waves, no music\.\n\nnon_diegetic_music: N\/A$/);
   assert.match(sounds(""), /overall_soundscape: The natural sounds of the scene\.\n\nnon_diegetic_music: N\/A$/);
