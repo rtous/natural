@@ -6,6 +6,7 @@ The webapp's backend: one **Cloudflare Worker** serving the pages ([`../webapp`]
 |---|---|
 | accounts (email + password), sessions | `src/auth.js` · D1 `users`, `sessions` |
 | emails: confirming the address, forgotten password | `src/email.js` · D1 `email_tokens` |
+| deleting the account | `src/account.js` · D1 `welcome_claims` |
 | images (0 to 2 per video) and a reference video (mp4, up to 10 MB; the browser makes it small) | uploaded by the browser to R2 (`uploads/`), given to RunPod as a signed link valid 24 h |
 | video requests | `src/requests.js` · D1 `requests` |
 | RunPod: jobs, status, progress, cancel | `src/runpod.js` |
@@ -69,7 +70,7 @@ Once per account. **No keys go in this repo** (it is public) or in a chat: secre
 4. **Deploy:** `npx wrangler deploy`. It prints the address, `https://natural.<your-subdomain>.workers.dev`.
 5. **Secrets** (in your own terminal, from `backend/`):
    - `npx wrangler secret put RUNPOD_API_KEY`: a RunPod API key. Best a **restricted** key, with access only to these two endpoints (RunPod → Settings → API Keys).
-   - `openssl rand -base64 32 | npx wrangler secret put APP_SECRET`: signs the image links and the webhook. Changing it breaks the links of requests in progress, nothing else.
+   - `openssl rand -base64 32 | npx wrangler secret put APP_SECRET`: signs the image links and the webhook. Changing it breaks the links of requests in progress, and forgets which deleted accounts had the free credit.
 6. **Try it:** open the address, sign up, send a Fast / Small video, and watch *My requests*. In RunPod's endpoint → Requests, the job should show the `webhook`; in the worker log, `Progress:` lines (needs the endpoint's image rebuilt with the progress updates).
 
 The R2 bucket binding (`natural`) needs no key: the Worker reaches the bucket directly. The R2 API token in the RunPod endpoint stays as it is.
@@ -102,6 +103,16 @@ Two emails, each with a link, sent with **Cloudflare Email Sending** (binding `E
 - **Setting it up** (done 2026-12-12): `wrangler email sending enable mandyvideos.com`, with a current Wrangler (needs Node 22): the pinned 4.86 calls an address Cloudflare has retired (404). Sending from the Worker works with either. It adds DNS records on `cf-bounce.` (bounces, SPF, DKIM) and, if there is none, a DMARC record with `p=reject`: from then on, mail "from" the domain sent by any other service that isn't authorized in DNS is refused by the receivers.
 - **Locally** nothing is sent: `wrangler dev` writes each email to a file and logs its path; the tests read the links there.
 - Failures are in the Worker's log (`Email (confirm) to user …`), and the sends in Cloudflare's dashboard, Email Sending.
+
+## Deleting an account
+
+`DELETE /api/account` (`src/account.js`), from *Account settings*, with the password. It cancels the videos in progress, deletes the user's files from R2, then their row, and with it their sessions, uploads and requests. What stays (migration 0008), without name or address:
+
+- **Payments** (`credit_purchases`), for the accounts: the buyer's details are in Stripe. One paid after the account was deleted adds no credit and is logged (`Refund it in Stripe's dashboard`).
+- **A keyed hash of the address**, if it had the free credit (`welcome_claims`), so that signing up again doesn't give it again; and on the emails sent in the last days, so that their limits still hold.
+- **The requests' daily totals** (`request_stats`).
+
+A video that finishes although it was cancelled is deleted when its webhook comes.
 
 ## Admin dashboard
 

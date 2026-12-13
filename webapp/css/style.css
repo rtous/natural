@@ -426,7 +426,7 @@ html.age-gate body > *:not(.age-overlay) { filter: blur(14px); pointer-events: n
 .pack:disabled { opacity: .5; cursor: progress; }
 .pack b { font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
 
-/* Signed-in user on the landing (index.html): white over the picture; the name opens the app. */
+/* Signed-in user on the landing (index.html): white over the picture. The avatar and name open account.html, here and in the top bar. */
 .user-link { display: flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; }
 .user-link:hover .user-name { text-decoration: underline; text-underline-offset: 3px; }
 .landing-bg .user, .landing-bg .user .muted-link { color: #fff; }
@@ -459,6 +459,16 @@ html.age-gate body > *:not(.age-overlay) { filter: blur(14px); pointer-events: n
 /* My requests: the 24-hour deletion notice */
 .keep-note { margin: 0 0 18px; padding: 12px 14px; border-radius: 10px; background: var(--warn-bg); border: 1px solid var(--warn-line); line-height: 1.5; }
 
+/* ---------------------------------------------------------------- account settings (account.html) */
+.account { max-width: 640px; }
+.account .card + .card { margin-top: 14px; }
+.account .kv { margin: 12px 0 0; }
+.account .kv dd { overflow-wrap: anywhere; }
+.account ul { margin: 0 0 12px; padding-left: 20px; }
+#account-sign-out { display: none; margin-top: 14px; }
+.danger-card { border-color: var(--danger-line); }
+.dialog .field { margin-top: 14px; }
+
 /* ---------------------------------------------------------------- admin dashboard (admin.html) */
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .stat { padding: 16px; }
@@ -485,11 +495,12 @@ html.age-gate body > *:not(.age-overlay) { filter: blur(14px); pointer-events: n
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dash-charts { grid-template-columns: 1fr; }
 }
-/* One more link in the top bar: on phones, only the logo's mark and no avatar, to make room. */
+/* One more link in the top bar: on phones, only the logo's mark, and Sign out is in account.html, to make room. */
 @media (max-width: 560px) {
   .with-admin { gap: 6px; }
   .with-admin .brand { font-size: 0; gap: 0; }
-  .with-admin .avatar { display: none; }
+  .with-admin #sign-out { display: none; }
+  .with-admin ~ main #account-sign-out { display: inline-flex; }
   .with-admin nav a { padding: 6px 8px; white-space: nowrap; }
   .with-admin .user { white-space: nowrap; }
 }

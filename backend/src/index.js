@@ -1,5 +1,6 @@
 // The NaturalAI backend (README.md). Static pages come from ../webapp; this answers /api/*.
 
+import { deleteAccount } from "./account.js";
 import { stats as adminStats } from "./admin.js";
 import { confirm, forgot, me, resend, reset, signIn, signOut, signUp } from "./auth.js";
 import { cancel, create, cron, file, list, remove, upload, video, webhook } from "./requests.js";
@@ -16,6 +17,7 @@ const ROUTES = [
   ["POST", "/api/auth/resend", resend],
   ["POST", "/api/auth/forgot", forgot],
   ["POST", "/api/auth/reset", reset],
+  ["DELETE", "/api/account", deleteAccount],
   ["PUT", "/api/uploads", upload],
   ["GET", "/api/requests", list],
   ["POST", "/api/requests", create],

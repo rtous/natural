@@ -1,7 +1,7 @@
 // Emails with a link: confirming an address, and resetting a password. Sent with Cloudflare Email
 // Sending (the EMAIL binding in wrangler.jsonc; README.md, Email).
 
-import { fail, now, origin, sha256Hex, toBase64Url } from "./util.js";
+import { fail, now, origin, sha256Hex, sign, toBase64Url } from "./util.js";
 
 const FROM = { name: "Mandy Videos", email: "no-reply@mandyvideos.com" };
 const REPLY_TO = "support@mandyvideos.com";
@@ -45,8 +45,8 @@ function html({ intro, button, note }, link) {
 export async function sendLink(env, request, user, kind) {
   const t = now();
   const { last, n } = await env.DB.prepare(
-    "SELECT MAX(created_at) AS last, COUNT(*) AS n FROM email_tokens WHERE user_id = ? AND kind = ? AND created_at > ?",
-  ).bind(user.id, kind, t - 24 * HOUR).first();
+    "SELECT MAX(created_at) AS last, COUNT(*) AS n FROM email_tokens WHERE (user_id = ? OR address_hash = ?) AND kind = ? AND created_at > ?",
+  ).bind(user.id, await addressHash(env, user.email), kind, t - 24 * HOUR).first();
   if (last && t - last < PAUSE_MS) fail(429, "We've just sent you an email. Please wait a minute before asking for another.");
   if (n >= MAX_PER_USER) fail(429, "We've sent you several emails today. Please check your spam folder, or write to support@mandyvideos.com.");
   const all = await env.DB.prepare("SELECT COUNT(*) AS n FROM email_tokens WHERE created_at > ?").bind(t - 24 * HOUR).first("n");
@@ -100,6 +100,10 @@ export function plainAddress(email) {
   if (domain === "gmail.com") name = name.replace(/\./g, "");
   return `${name}@${domain}`;
 }
+
+/** What is kept of a deleted account's address (account.js): the same for its variations, and
+ * unreadable without APP_SECRET. */
+export const addressHash = (env, email) => sign(env, `address:${plainAddress(email)}`);
 
 // The best-known throwaway inboxes. There are thousands: this only stops the easy ones.
 const THROWAWAY = new Set(`10minutemail.com 1secmail.com burnermail.io discard.email dispostable.com dropmail.me emailondeck.com

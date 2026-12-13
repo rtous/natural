@@ -5,7 +5,7 @@
 // POSTs, which with the JSON-only API keeps other sites from acting for the user).
 
 import { WELCOME_CENTS } from "./credit.js";
-import { isThrowaway, plainAddress, sendLink, tokenUser, useToken } from "./email.js";
+import { addressHash, isThrowaway, plainAddress, sendLink, tokenUser, useToken } from "./email.js";
 import { fail, fromBase64, json, newId, now, readJson, sha256Hex, timingSafeEqual, toBase64, toBase64Url } from "./util.js";
 
 const COOKIE = "sid";
@@ -32,6 +32,11 @@ async function passwordColumns(password) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   return { pw_salt: toBase64(salt), pw_iter: PBKDF2_ITERATIONS,
            pw_hash: toBase64(await hashPassword(password, salt, PBKDF2_ITERATIONS)) };
+}
+
+export async function passwordMatches(user, password) {
+  const hash = await hashPassword(password.slice(0, 200), fromBase64(user.pw_salt), user.pw_iter);
+  return timingSafeEqual(hash, fromBase64(user.pw_hash));
 }
 
 /** What the pages see of a user. welcome_cents: the free credit they get on confirming their email.
@@ -106,20 +111,21 @@ export async function signUp(request, env, ctx) {
 }
 
 /** Marks the user's email as confirmed and gives the free credit, once per user and per address
- * (plainAddress). Returns the cents given. */
+ * (plainAddress), also after deleting the account that had it (welcome_claims). Returns the cents given. */
 async function markVerified(env, user) {
   await env.DB.prepare("UPDATE users SET verified_at = ? WHERE id = ? AND verified_at IS NULL").bind(now(), user.id).run();
   if (!user.welcome_due) return 0;
   try {
     const r = await env.DB.prepare(
-      "UPDATE users SET welcome_due = 0, welcome_key = ?, credit_cents = credit_cents + ? WHERE id = ? AND welcome_due = 1",
-    ).bind(plainAddress(user.email), WELCOME_CENTS, user.id).run();
-    return r.meta.changes ? WELCOME_CENTS : 0;
+      `UPDATE users SET welcome_due = 0, welcome_key = ?, credit_cents = credit_cents + ? WHERE id = ? AND welcome_due = 1
+       AND NOT EXISTS (SELECT 1 FROM welcome_claims WHERE address_hash = ?)`,
+    ).bind(plainAddress(user.email), WELCOME_CENTS, user.id, await addressHash(env, user.email)).run();
+    if (r.meta.changes) return WELCOME_CENTS;
   } catch (e) {
-    if (!/UNIQUE/i.test(String(e))) throw e;
-    await env.DB.prepare("UPDATE users SET welcome_due = 0 WHERE id = ?").bind(user.id).run();
-    return 0; // another account with a variation of this address already had it
+    if (!/UNIQUE/i.test(String(e))) throw e; // another account with a variation of this address already had it
   }
+  await env.DB.prepare("UPDATE users SET welcome_due = 0 WHERE id = ?").bind(user.id).run();
+  return 0;
 }
 
 const BAD_LINK = "This link has expired or isn't valid.";
@@ -179,16 +185,18 @@ export async function signIn(request, env) {
   if (!password) fail(400, "Please enter your password.");
   const user = await env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(email).first();
   // Unknown emails get the same message (and similar work), so this can't tell who has an account.
-  const salt = user ? fromBase64(user.pw_salt) : new Uint8Array(16);
-  const hash = await hashPassword(password.slice(0, 200), salt, user ? user.pw_iter : PBKDF2_ITERATIONS);
-  if (!user || !timingSafeEqual(hash, fromBase64(user.pw_hash))) fail(401, "Wrong email or password.");
+  if (!user) await hashPassword(password.slice(0, 200), new Uint8Array(16), PBKDF2_ITERATIONS);
+  if (!user || !(await passwordMatches(user, password))) fail(401, "Wrong email or password.");
   return startSession(env, user);
 }
+
+/** The header that removes the session cookie. */
+export const SIGNED_OUT = { "set-cookie": `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0` };
 
 export async function signOut(request, env) {
   const token = cookieOf(request, COOKIE);
   if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256Hex(token)).run();
-  return json({ ok: true }, 200, { "set-cookie": `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0` });
+  return json({ ok: true }, 200, SIGNED_OUT);
 }
 
 export async function me(request, env) {

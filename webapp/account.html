@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Account settings · Mandy Videos</title>
+  <link rel="icon" type="image/png" href="img/favicon.png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/age.js"></script>
+</head>
+<body data-auth="required">
+  <header class="topbar">
+    <a class="brand" href="index.html"><img class="brand-mark" src="img/logo_black.png" alt=""> Mandy Videos</a>
+    <nav>
+      <a href="new.html">New video</a>
+      <a href="requests.html">My requests <span class="badge" id="nav-active" hidden></span></a>
+    </nav>
+    <div class="user" id="user-in" hidden>
+      <a class="user-link" href="account.html" id="user-link" aria-label="Account settings"><span class="avatar" id="user-avatar"></span><span class="user-name" id="user-name"></span></a>
+      <button class="link-btn small muted-link" id="sign-out">Sign out</button>
+    </div>
+    <div class="landing-actions" id="user-out" hidden>
+      <a class="btn btn-ghost-plain btn-sm" href="signin.html">Sign in</a>
+      <a class="btn btn-primary btn-sm" href="signup.html">Sign up free</a>
+    </div>
+  </header>
+
+  <main class="page account">
+    <div class="page-head">
+      <h1>Account settings</h1>
+    </div>
+
+    <section class="card">
+      <h2>Your account</h2>
+      <dl class="kv">
+        <dt>Name</dt><dd id="account-name"></dd>
+        <dt>Email</dt><dd id="account-email"></dd>
+        <dt>Credit</dt><dd id="account-credit"></dd>
+      </dl>
+      <button class="btn btn-ghost btn-sm" id="account-sign-out">Sign out</button>
+    </section>
+
+    <section class="card danger-card">
+      <h2>Delete account</h2>
+      <p>This deletes your account and <b>all the content in it</b>, at once and for good:</p>
+      <ul>
+        <li>your videos, with their prompts, and any files you uploaded;</li>
+        <li>the videos still in progress, which are cancelled;</li>
+        <li>your name, email address and password;</li>
+        <li>your credit.</li>
+      </ul>
+      <p class="small muted">We only keep what the law requires, such as payment records, and what we need to prevent abuse, without your name or address: see the <a href="privacy.html">Privacy Policy</a>, section 5.</p>
+      <button class="btn btn-ghost danger" id="delete-open">Delete my account…</button>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <nav class="legal-links small">
+      <a href="about.html">About</a>
+      <a href="terms.html">Terms</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="refunds.html">Credits &amp; refunds</a>
+      <a href="acceptable-use.html">Acceptable use</a>
+    </nav>
+  </footer>
+
+  <dialog id="delete-dialog" class="dialog" aria-labelledby="delete-title">
+    <form id="delete-form" novalidate>
+      <h3 id="delete-title">Delete your account?</h3>
+      <p class="muted">Your account, videos, prompts and uploaded files will be deleted. This can't be undone. Download any video you want to keep first.</p>
+      <div class="hint warn small" id="delete-credit" hidden></div>
+      <label class="field">
+        <span>Enter your password to confirm</span>
+        <input type="password" name="password" autocomplete="current-password" required autofocus>
+      </label>
+      <div class="field-error" id="delete-error" role="alert" hidden></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" id="delete-cancel">Keep my account</button>
+        <button type="submit" class="btn btn-danger" id="delete-submit">Delete account</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="js/api.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/account.js"></script>
+</body>
+</html>

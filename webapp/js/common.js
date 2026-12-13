@@ -125,7 +125,7 @@ UI.here = () => {
   const initials = user.name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   document.getElementById("user-avatar").textContent = initials;
   document.getElementById("user-name").textContent = user.name;
-  document.getElementById("user-name").title = user.email;
+  document.getElementById("user-link").title = `Account settings · ${user.email}`;
   if (user.admin) {
     const a = document.createElement("a");
     a.href = "admin.html";

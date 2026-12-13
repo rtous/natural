@@ -27,17 +27,23 @@ const GROUPED = (where) => `
     SUM(CASE WHEN status = 'completed' THEN COALESCE(finished_at - started_at, 0) ELSE 0 END) AS run_ms
   FROM requests WHERE ${where} GROUP BY 1, 2, 3, 4, 5`;
 
+const ADD_TO_STATS = (where) =>
+  `INSERT INTO request_stats (day, status, kind, quality, size, n, cents, run_ms) ${GROUPED(where)}
+   ON CONFLICT DO UPDATE SET n = n + excluded.n, cents = cents + excluded.cents, run_ms = run_ms + excluded.run_ms`;
+
 /** Erases the requests removed before `t`, adding them to the daily totals. In one transaction, so
  * none is lost or counted twice. */
 export async function archiveRequests(env, t) {
   await env.DB.batch([
-    env.DB.prepare(
-      `INSERT INTO request_stats (day, status, kind, quality, size, n, cents, run_ms) ${GROUPED("deleted_at < ?")}
-       ON CONFLICT DO UPDATE SET n = n + excluded.n, cents = cents + excluded.cents, run_ms = run_ms + excluded.run_ms`,
-    ).bind(t),
+    env.DB.prepare(ADD_TO_STATS("deleted_at < ?")).bind(t),
     env.DB.prepare("DELETE FROM requests WHERE deleted_at < ?").bind(t),
   ]);
 }
+
+/** The statement that adds a user's finished requests to the daily totals: for the batch that deletes
+ * the account, and the requests with it (account.js). */
+export const archiveUserRequests = (env, userId) =>
+  env.DB.prepare(ADD_TO_STATS("user_id = ? AND status NOT IN ('queued', 'running')")).bind(userId);
 
 async function requireAdmin(request, env) {
   const user = await requireUser(request, env);

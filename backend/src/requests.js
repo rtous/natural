@@ -363,11 +363,14 @@ export async function remove(request, env, id) {
   return json({ ok: true });
 }
 
+/** Everything a request may have in the bucket. */
+export const filesOf = (r) => [r.upload_key, r.upload_key_2, r.upload_key_video, r.video_key, ...jobFiles(r.runpod_job_id)].filter(Boolean);
+const jobFiles = (jobId) => (jobId ? [`${jobId}/video.mp4`, `${jobId}/preview.png`] : []);
+
 /** Deletes finished requests' files and prompt, and hides them. What is left of the row (settings,
  * price, dates) is erased two days later by the cron (deleted_at). */
 async function purge(env, rows, t) {
-  const keys = rows.flatMap((r) => [r.upload_key, r.upload_key_2, r.upload_key_video, r.video_key, ...(r.runpod_job_id ? [`${r.runpod_job_id}/video.mp4`, `${r.runpod_job_id}/preview.png`] : [])]);
-  const unique = [...new Set(keys.filter(Boolean))];
+  const unique = [...new Set(rows.flatMap(filesOf))];
   if (unique.length) await env.BUCKET.delete(unique);
   for (const r of rows) {
     for (const key of [r.upload_key, r.upload_key_2, r.upload_key_video])
@@ -396,8 +399,12 @@ export async function webhook(request, env, id) {
   if (!(await verify(env, `webhook:${id}`, new URL(request.url).searchParams.get("sig")))) fail(403, "Bad signature.");
   const job = await request.json().catch(() => null);
   const row = await env.DB.prepare("SELECT * FROM requests WHERE id = ?").bind(id).first();
-  // A deleted request, or a job that isn't this request's: nothing to do (200, so RunPod doesn't retry).
-  if (row && !row.deleted_at && job && job.id === row.runpod_job_id) await applyJob(env, row, job);
+  // The request was removed, or its account deleted, too late to stop the job: the video it has just
+  // uploaded isn't anyone's.
+  if (!row || row.deleted_at) {
+    if (/^[\w-]+$/.test(job?.id || "")) await env.BUCKET.delete(jobFiles(job.id));
+  } else if (job && job.id === row.runpod_job_id) await applyJob(env, row, job);
+  // Else a job that isn't this request's: nothing to do (200, so RunPod doesn't retry).
   return json({ ok: true });
 }
 

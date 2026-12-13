@@ -18,6 +18,7 @@
  *   forgotPassword(email)                       POST /api/auth/forgot    (the same answer with or without an account)
  *   resetPassword({token, password}) -> user    POST /api/auth/reset     (from the email's link; signs in)
  *                                                  (admin: true, only for admins: shows the Admin button)
+ *   deleteAccount(password)                     DELETE /api/account      (the account and everything in it, for good)
  *   adminStats()                    -> numbers  GET /api/admin/stats   (admins only; backend/src/admin.js)
  *   creditPacks()                   -> { enabled, test_mode, packs }   GET /api/credit/packs
  *   buyCredit(pack)                             POST /api/credit/checkout   (goes to Stripe Checkout)
@@ -164,6 +165,11 @@ const API = (() => {
       } finally {
         setUser(null);
       }
+    },
+
+    async deleteAccount(password) {
+      await call("DELETE", "/api/account", { password });
+      setUser(null);
     },
 
     refreshUser,

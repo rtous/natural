@@ -2,7 +2,7 @@
 // node test/e2e.mjs [worker URL] [fake RunPod URL]
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import { isThrowaway, plainAddress } from "../src/email.js";
 import { tagFiles } from "../src/requests.js";
@@ -53,9 +53,21 @@ function sql(command) {
   return JSON.parse(out)[0]?.results || [];
 }
 
+const r2 = (...args) => execFileSync("npx", ["wrangler", "r2", "object", ...args, "--local", "--persist-to", process.env.PERSIST],
+  { stdio: ["ignore", "ignore", "ignore"] });
+/** Whether the local bucket has a file. */
+function inBucket(key) {
+  try { r2("get", `natural/${key}`, "--file", `${process.env.PERSIST}/r2-get`); return true; } catch { return false; }
+}
+function putInBucket(key) {
+  const file = `${process.env.PERSIST}/r2-put`;
+  writeFileSync(file, "x");
+  r2("put", `natural/${key}`, "--file", file);
+}
+
 async function check(name, fn) {
   try { await fn(); passed++; console.log(`ok   ${name}`); }
-  catch (e) { console.log(`FAIL ${name}\n     ${e.message}`); process.exitCode = 1; }
+  catch (e) { console.log(`FAIL ${name}\n     ${e.stack}${e.cause ? `\n     cause: ${e.cause.stack || e.cause}` : ""}`); process.exitCode = 1; }
 }
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...Array(500).fill(7), 0xff, 0xd9]);
@@ -751,6 +763,90 @@ await check("admin dashboard: totals stay the same when old requests are erased"
     assert.ok(rows() < n);
     assert.deepEqual(await get(), before);
   }
+});
+
+await check("deleting an account: asks for the password, and deletes everything of that user only", async () => {
+  const d = client(), to = "del" + email;
+  assert.equal((await d("DELETE", "/api/account", { password: "12345678" })).status, 401);
+  await d("POST", "/api/auth/signup", { name: "Delete Me", email: to, password: "12345678" });
+  const [mail] = await emails(to, 1);
+  assert.equal((await d("POST", "/api/auth/confirm", { token: mail.token })).data.given_cents, 1000);
+  const [{ id: user }] = sql(`SELECT id FROM users WHERE email = '${to}'`);
+  const done = await withImages(d, 1, "reference", { prompt: "to delete" });
+  await until(d, done.data.id, (x) => x.status === "completed");
+  const slow = await withImages(d, 1, "reference", { prompt: "slow to delete" });
+  await until(d, slow.data.id, (x) => x.status === "running");
+  await uploadOne(d); // never used
+  const buy = await d("POST", "/api/credit/checkout", { pack: "p10" });
+  assert.equal(buy.status, 200, JSON.stringify(buy.data));
+  sql(`UPDATE credit_purchases SET status = 'paid', livemode = 1, paid_at = created_at WHERE user_id = '${user}'`);
+  const files = [...sql(`SELECT key FROM uploads WHERE user_id = '${user}'`).map((u) => u.key),
+                 sql(`SELECT video_key FROM requests WHERE id = '${done.data.id}'`)[0].video_key];
+  assert.equal(files.length, 3); // the running one's image, the unused one, the video
+  const stored = () => files.filter((key) => inBucket(key));
+  assert.equal(stored().length, 3);
+  const stats = async () => (await c("GET", "/api/admin/stats")).data;
+  const before = await stats();
+
+  assert.equal((await d("DELETE", "/api/account", {})).status, 400);
+  assert.equal((await d("DELETE", "/api/account", { password: "wrong password" })).status, 403); // 401 would sign the page out
+  assert.equal((await d("GET", "/api/auth/me")).status, 200);
+  const phone = client(); // signed in elsewhere too
+  await phone("POST", "/api/auth/signin", { email: to, password: "12345678" });
+
+  const r = await d("DELETE", "/api/account", { password: "12345678" });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.match(r.headers.get("set-cookie"), /^sid=; .*Max-Age=0/);
+  assert.equal((await phone("GET", "/api/auth/me")).status, 401);
+  assert.equal((await phone("POST", "/api/auth/signin", { email: to, password: "12345678" })).status, 401);
+  assert.equal((await jobFor("slow to delete")).cancelled, true);
+  for (const t of ["sessions", "uploads", "requests", "email_tokens"])
+    assert.equal(sql(`SELECT COUNT(*) AS n FROM ${t} WHERE user_id = '${user}'`)[0].n, 0, t);
+  assert.equal(sql(`SELECT COUNT(*) AS n FROM users WHERE id = '${user}'`)[0].n, 0);
+  assert.deepEqual(stored(), []);
+
+  // What stays: the payment, and the totals.
+  assert.equal(sql(`SELECT COUNT(*) AS n FROM credit_purchases WHERE user_id = '${user}'`)[0].n, 1);
+  await sleep(100); // the commands above blocked for seconds: notice the connections closed meanwhile
+  const after = await stats();
+  assert.deepEqual(after.sales, before.sales);
+  assert.equal(after.requests.total, before.requests.total);
+  assert.equal(after.requests.completed, before.requests.completed);
+  assert.equal(after.requests.running, before.requests.running - 1);
+  assert.equal(after.users.total, before.users.total - 1);
+});
+
+await check("signing up again after deleting the account: no second free credit, and emails still limited", async () => {
+  const d = client(), to = "del" + email;
+  assert.equal((await d("POST", "/api/auth/signup", { name: "Back", email: to, password: "12345678" })).status, 200);
+  assert.equal((await d("POST", "/api/auth/resend", {})).status, 429); // the deleted account's email was just now
+  assert.equal(emailsTo(to).length, 1);
+  tokensBack(61e3);
+  assert.equal((await d("POST", "/api/auth/resend", {})).status, 200);
+  const mail = (await emails(to, 2))[1];
+  assert.equal((await d("POST", "/api/auth/confirm", { token: emailsTo(to)[0].token })).status, 400); // the old account's link
+  assert.deepEqual((await d("POST", "/api/auth/confirm", { token: mail.token })).data, { already: false, given_cents: 0 });
+  const me = (await d("GET", "/api/auth/me")).data;
+  assert.deepEqual([me.credit_cents, me.verified, me.welcome_cents], [0, true, 0]);
+});
+
+await check("a video that finishes after its account was deleted: its file is deleted; a late payment is accepted", async () => {
+  const d = client(), to = "late" + email;
+  await d("POST", "/api/auth/signup", { name: "Late", email: to, password: "12345678" });
+  setCredit(to, 1000);
+  const r = await withImages(d, 0, null, { prompt: "slow late" });
+  const job = await jobFor("slow late");
+  await d("POST", "/api/credit/checkout", { pack: "p10" });
+  const [{ id: session }] = sql(`SELECT id FROM credit_purchases WHERE user_id = (SELECT id FROM users WHERE email = '${to}')`);
+  assert.equal((await d("DELETE", "/api/account", { password: "12345678" })).status, 200);
+  const key = `${job.id}/video.mp4`;
+  putInBucket(key);
+  assert.ok(inBucket(key));
+  const w = await fetch(job.webhook, { method: "POST", body: JSON.stringify({ id: job.id, status: "COMPLETED", output: {} }) });
+  assert.equal(w.status, 200, r.data.id);
+  assert.ok(!inBucket(key));
+  assert.equal((await stripeEvent("checkout.session.completed", { id: session, payment_status: "paid" })).status, 200);
+  assert.equal(sql(`SELECT status FROM credit_purchases WHERE id = '${session}'`)[0].status, "paid");
 });
 
 await check("sign out", async () => {

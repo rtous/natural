@@ -126,8 +126,9 @@ async function markPaid(env, sessionId) {
   }
   const r = await env.DB.prepare("UPDATE credit_purchases SET status = 'paid', paid_at = ? WHERE id = ? AND status = 'pending'")
     .bind(now(), sessionId).run();
-  if (r.meta.changes)
-    await env.DB.prepare("UPDATE users SET credit_cents = credit_cents + ? WHERE id = ?").bind(row.credit_cents, row.user_id).run();
+  if (!r.meta.changes) return;
+  const u = await env.DB.prepare("UPDATE users SET credit_cents = credit_cents + ? WHERE id = ?").bind(row.credit_cents, row.user_id).run();
+  if (!u.meta.changes) console.error(`Stripe: ${sessionId} was paid after its account was deleted. Refund it in Stripe's dashboard.`);
 }
 
 /** POST /api/stripe/webhook: Stripe's events. Subscribe the endpoint to checkout.session.completed,

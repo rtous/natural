@@ -46,6 +46,8 @@ The product decision behind the defaults: the webapp's default is the **cheapest
 
 - **2026-12-12, admin dashboard** (`/admin`; migration 0007; [`backend/README.md`](../backend/README.md#admin-dashboard)).
 
+- **2026-12-13, account settings** (`/account`, from the avatar in the top bar): deleting the account with all its content (migration 0008; [`backend/README.md`](../backend/README.md#deleting-an-account)).
+
 ## Next steps
 
 1. **Endpoint hardening** (ENDPOINT.md, To do): `handler.py` should fail clearly when the volume is missing and fall back to base64 when the upload fails; before launch, container disk 10–20 GB and max workers 2–3 with a queue-delay scaler.

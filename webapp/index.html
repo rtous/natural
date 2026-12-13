@@ -19,13 +19,14 @@
       <a class="btn btn-primary" href="signup.html">Sign up free</a>
     </div>
     <div class="user" id="actions-in" hidden>
-      <a class="user-link" href="new.html" id="user-link"><span class="avatar" id="user-avatar"></span><span class="user-name" id="user-name"></span></a>
+      <a class="user-link" href="account.html" id="user-link" aria-label="Account settings"><span class="avatar" id="user-avatar"></span><span class="user-name" id="user-name"></span></a>
       <button class="link-btn small muted-link" id="sign-out">Sign out</button>
     </div>
   </header>
 
   <main class="hero">
     <h1>Mandy Videos</h1>
+    <p class="hero-sub" id="account-deleted" role="status" hidden>Your account and its content have been deleted.</p>
     <p class="hero-sub">Fast, low-cost AI videos. No subscription.</p>
     <div class="hero-cta" id="cta-out">
       <a class="btn btn-primary btn-lg" href="new.html">Get started</a>
@@ -51,6 +52,10 @@
   <script src="js/pricing.js"></script>
   <script src="js/api.js"></script>
   <script>
+    if (location.hash === "#account-deleted") { // from account.html
+      document.getElementById("account-deleted").hidden = false;
+      history.replaceState(null, "", location.pathname);
+    }
     // Signed in already: the top bar shows who (name, or email if there's none) with Sign out,
     // instead of Sign in / Sign up, and the main button says "Make a video".
     const user = API.currentUser();
@@ -61,7 +66,7 @@
       ["actions-in", "cta-in"].forEach((id) => ($(id).hidden = false));
       $("user-avatar").textContent = label.split(/[\s@.]+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
       $("user-name").textContent = label;
-      $("user-link").title = user.email;
+      $("user-link").title = `Account settings · ${user.email}`;
       $("sign-out").addEventListener("click", async () => {
         await API.signOut();
         location.reload();
