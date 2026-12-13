@@ -44,6 +44,9 @@
  *     input: {                  // what is sent to the RunPod endpoint as "input" (Ref2VA with
  *                              // reference images; FL2VA with a first/last frame, or no images)
  *       prompt, audio_prompt, quality,
+ *       guide: { task, fields },   // a guided prompt (js/guides.js), instead of the user's own: the backend
+ *                              // writes what the model gets, and `prompt` is its summary to show
+ *       seed,                  // random, from the backend
  *       size,                  // or height + width, for "Image's own size"
  *       aspect_ratio, match_composition,   // match_composition: with references only
  *       frames },              // 22, 56, 73 or 124 (1, 2, 3, 5 s; UI.LENGTHS)

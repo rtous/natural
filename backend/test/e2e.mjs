@@ -627,6 +627,77 @@ await check("file names in the prompt: \"image 1\" becomes the model's tag, only
   assert.equal((await jobFor("tags: from <Picture 1> to <Picture 2>")).endpoint, "fl2va");
 });
 
+await check("guided prompts: every guide writes a complete prompt, naming only the files given", async () => {
+  const { Guides } = globalThis; // set by src/requests.js
+  const seen = new Set();
+  for (const files of [[null, 0, false], ["reference", 1, false], ["reference", 2, false], ["reference", 1, true], ["reference", 2, true],
+                       ["reference", 0, true], ["frames", 1, false], ["frames", 2, false]].map(([use, images, video]) => ({ use, images, video }))) {
+    const list = Guides.available(files);
+    assert.ok(list.length, JSON.stringify(files));
+    for (const g of list) {
+      seen.add(g.id);
+      const fields = Object.fromEntries(g.fields.map((x) => [x.id, `the ${x.id} text.`]));
+      assert.equal(Guides.problem(g.id, fields, files), null);
+      const text = Guides.build(g.id, fields, { images: files.images, frames: 124, audio: "Soft piano." });
+      assert.ok(!/undefined|null|\[object|\.\.|  /.test(text), `${g.id}: ${text}`);
+      for (const x of g.fields) assert.ok(text.includes(`the ${x.id} text`), `${g.id} uses ${x.id}`);
+      assert.match(text, /non_diegetic_music:\sSoft piano\./);
+      const names = (label) => [...text.matchAll(new RegExp(`${label} (\\d)`, "g"))].map((m) => Number(m[1]));
+      assert.deepEqual([...new Set(names("Picture"))].sort(), [1, 2].slice(0, files.images), g.id);
+      assert.deepEqual([...new Set(names("Video"))], files.video ? [1] : [], g.id);
+      // Every subject used is defined.
+      if (files.use === "reference") for (const n of names("Subject")) assert.ok(text.split("summary:")[0].includes(`<Subject ${n}> is`), `${g.id} ${n}`);
+    }
+  }
+  assert.equal(seen.size, 12);
+  const sounds = (audio) => Guides.build("text", { scene: "a", action: "b" }, { images: 0, frames: 22, audio });
+  assert.match(sounds("Waves, no music"), /overall_soundscape: Waves, no music\.\n\nnon_diegetic_music: N\/A$/);
+  assert.match(sounds(""), /overall_soundscape: The natural sounds of the scene\.\n\nnon_diegetic_music: N\/A$/);
+  assert.match(Guides.build("between", { action: "b" }, { images: 2, frames: 124 }), /^How the reference pictures .* 5\.17-second mark/);
+});
+
+await check("guided prompt: written by the backend, shown as the user's words, erased with the request", async () => {
+  const guide = { task: "motion", fields: { who: "a secretrabbit, as in image 1", move: " jumps\ntwice. ", place: "a meadow", other: "dropped" } };
+  const r = await withVideo(v, 1, { prompt: "ignored", guide, audio_prompt: "Birds, no music." });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.input.prompt, "Copy the movement: a secretrabbit, as in image 1 · jumps twice · a meadow");
+  assert.deepEqual(r.data.input.guide, { task: "motion", fields: { who: "a secretrabbit, as in image 1", move: "jumps twice.", place: "a meadow" } });
+  const job = (await (await fetch(FAKE + "/_jobs")).json()).find((j) => j.input.prompt.includes("secretrabbit"));
+  assert.match(job.input.prompt, /^subject_definitions:\n<Subject 1> is the character in <Picture 1>: a secretrabbit, as in <Picture 1>\.\n/);
+  assert.match(job.input.prompt, /\n\nsummary:\n\[reference generation\] /);
+  assert.match(job.input.prompt, /overall_soundscape:\nBirds, no music\.\n\nnon_diegetic_music:\nN\/A$/);
+  assert.ok(!("guide" in job.input) && !("audio_prompt" in job.input));
+  await until(v, r.data.id, (x) => x.status === "completed");
+  assert.equal((await v("DELETE", `/api/requests/${r.data.id}`)).status, 200);
+  assert.ok(!sql(`SELECT input FROM requests WHERE id = '${r.data.id}'`)[0].input.includes("secretrabbit"));
+});
+
+await check("guided prompt: refused when it doesn't go with the files or is incomplete", async () => {
+  const refused = async (guide, images, message) => {
+    const r = await withImages(c, images, "reference", { guide });
+    assert.equal(r.status, 400, JSON.stringify(r.data));
+    assert.match(JSON.stringify(r.data), message);
+  };
+  await refused({ task: "replace", fields: { who: "a", old: "b" } }, 1, /doesn't go with these files/);
+  await refused({ task: "nope", fields: {} }, 1, /doesn't go with these files/);
+  await refused({ task: "scene" }, 1, /Please describe/);
+  await refused({ task: "scene", fields: { who: "a", action: "  " } }, 1, /Please fill in “What happens\?”/);
+  await refused({ task: "scene", fields: { who: "a".repeat(501), action: "b" } }, 1, /too long/);
+});
+
+await check("each video gets its own seed", async () => {
+  const seeds = [];
+  for (const n of [1, 2]) {
+    const r = await withImages(c, 0, null, { prompt: `seed ${n}`, seed: 42 });
+    const job = await jobFor(`seed ${n}`);
+    assert.ok(Number.isInteger(job.input.seed) && job.input.seed >= 0 && job.input.seed < 2 ** 31);
+    assert.equal(job.input.seed, r.data.input.seed);
+    seeds.push(job.input.seed);
+    await until(c, r.data.id, (x) => x.status === "completed");
+  }
+  assert.notEqual(seeds[0], seeds[1]);
+});
+
 await check("the reference video's shape: sent as height and width, with or without images", async () => {
   for (const [n, size, width, height, dims] of [
     [1, "small", 320, 568, [544, 320]], [0, "medium", 568, 320, [480, 864]], [2, "large", 426, 320, [896, 1184]], [0, "small", 1600, 320, [256, 768]]]) {

@@ -6,6 +6,9 @@ import { requireUser } from "./auth.js";
 import { charge, priceCents, tier } from "./credit.js";
 import { ACTIVE, applyJob, cancelJob, endpointFor, endpointOf, jobsInProgress, refreshFromRunpod, runJob, save } from "./runpod.js";
 import { fail, json, newId, now, origin, readJson, sign, verify } from "./util.js";
+import "../../webapp/js/guides.js"; // the guided prompts, shared with the form: a plain script, sets globalThis.Guides
+
+const { Guides } = globalThis;
 
 const IMAGE_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 // The browser sends reference videos already small: 320p, 24 fps, 10 s, ~1-2 MB (webapp/js/video.js).
@@ -126,14 +129,30 @@ function fullPrompt(prompt, audio) {
   return `${prompt}${/[.!?…"”'’)\]]$/.test(prompt) ? "" : "."} ${audio}`;
 }
 
+/** A guided prompt, {task, fields} (webapp/js/guides.js), checked; null for the user's own prompt. */
+function checkGuide(i, files) {
+  if (!i.guide) return null;
+  const { task, fields } = i.guide;
+  const problem = !fields || typeof fields !== "object" ? "Please describe your video." : Guides.problem(task, fields, files);
+  if (problem) fail(400, problem);
+  return { task, fields: Guides.pick(task, fields) };
+}
+
+/** A seed for each video, so that asking for the same one again gives another result: the endpoint's
+ * own default is always 42. */
+const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0] >>> 1;
+
 /** The endpoint's input from the form's, checked and limited to what the webapp offers.
  * imageUse: "reference", "frames" or null (nothing); see checkImages.
- * withImages, withVideo: what "reference" has. */
-function checkInput(i, imageUse, withImages, withVideo) {
+ * images: how many; withVideo: whether there is a reference video. */
+function checkInput(i, imageUse, images, withVideo) {
   if (!i || typeof i !== "object") fail(400, "Missing the video's settings.");
-  const prompt = String(i.prompt || "").trim();
+  const withImages = images > 0;
+  const guide = checkGuide(i, { use: imageUse, images, video: withVideo });
+  // With a guide, `prompt` is only what the user sees: the one for the model is written in create().
+  const prompt = guide ? Guides.describe(guide.task, guide.fields) : String(i.prompt || "").trim();
   if (!prompt) fail(400, "Please write a prompt.");
-  if (prompt.length > 2000) fail(400, "The prompt is too long (2000 characters at most).");
+  if (!guide && prompt.length > 2000) fail(400, "The prompt is too long (2000 characters at most).");
   const audio = String(i.audio_prompt || "").trim();
   if (audio.length > 500) fail(400, "The audio prompt is too long (500 characters at most).");
   if (!["turbo4", "turbo8", "full"].includes(i.quality)) fail(400, "Unknown quality.");
@@ -142,7 +161,8 @@ function checkInput(i, imageUse, withImages, withVideo) {
   if (!withVideo && i.aspect_ratio === "video") fail(400, "Without a reference video, please choose the video's shape.");
   // Another shape would leave black bars in every frame (docs/TESTS.md, round 3).
   if (imageUse === "frames" && i.aspect_ratio !== "image") fail(400, "With a first frame, the video takes that image's shape.");
-  const input = { prompt, quality: i.quality, aspect_ratio: i.aspect_ratio };
+  const input = { prompt, quality: i.quality, aspect_ratio: i.aspect_ratio, seed: newSeed() };
+  if (guide) input.guide = guide;
   if (audio) input.audio_prompt = audio;
   if (imageUse === "reference" && withImages) input.match_composition = i.match_composition !== false; // Ref2VA only
   const frames = i.frames == null ? DEFAULT_FRAMES : Number(i.frames);
@@ -211,7 +231,7 @@ export async function create(request, env) {
   const { imageUse: use, uploadIds, references } = checkImages(body);
   const refVideo = checkVideo(body);
   const imageUse = refVideo ? "reference" : use;
-  const input = checkInput(body.input, imageUse, uploadIds.length > 0, !!refVideo);
+  const input = checkInput(body.input, imageUse, uploadIds.length, !!refVideo);
   const endpoint = endpointFor(env, imageUse);
   if (!endpoint) fail(503, "Videos without a reference image aren't available yet.");
 
@@ -254,8 +274,11 @@ export async function create(request, env) {
 
   try {
     const webhook = `${origin(env, request)}/api/runpod/webhook/${row.id}?sig=${await sign(env, `webhook:${row.id}`)}`;
-    const { audio_prompt, ...job } = input; // the endpoint takes one prompt
-    job.prompt = tagFiles(fullPrompt(input.prompt, audio_prompt), imageUps.length, !!videoUp);
+    const { audio_prompt, guide, ...job } = input; // the endpoint takes one prompt
+    const tag = (text) => tagFiles(text, imageUps.length, !!videoUp);
+    job.prompt = guide
+      ? Guides.build(guide.task, guide.fields, { images: imageUps.length, frames: input.frames, audio: audio_prompt }, tag)
+      : tag(fullPrompt(input.prompt, audio_prompt));
     if (job.aspect_ratio === "video") {
       Object.assign(job, dimsLike(job.size, refVideo.video));
       delete job.aspect_ratio;
@@ -376,7 +399,7 @@ async function purge(env, rows, t) {
     for (const key of [r.upload_key, r.upload_key_2, r.upload_key_video])
       if (key) await env.DB.prepare("DELETE FROM uploads WHERE key = ?").bind(key).run();
     await save(env, r, { deleted_at: t, video_key: null, upload_key: null, upload_key_2: null, upload_key_video: null,
-      reference: "[]", reference_video: null, input: JSON.stringify({ ...JSON.parse(r.input), prompt: "", audio_prompt: undefined }), error: null });
+      reference: "[]", reference_video: null, input: JSON.stringify({ ...JSON.parse(r.input), prompt: "", audio_prompt: undefined, guide: undefined }), error: null });
   }
 }
 

@@ -43,6 +43,8 @@ See [`backend/README.md`](../backend/README.md) (`npm test`, or `wrangler dev` w
 
 **Audio prompt:** a second, optional text ("Atmospheric background music." by default) for music and sounds. It's stored apart (`input.audio_prompt`); the backend adds it after the prompt, as the endpoint takes one (`fullPrompt` in `backend/src/requests.js`).
 
+**Guided prompts** (`js/guides.js`): the *Prompt* step offers kinds of video that depend on the files given (copy the movement, replace the person in the video, both images together…), each with two or three short fields, plus *Write my own prompt*. The page sends `input.guide` (`{task, fields}`) and the **backend writes the prompt**, in MiniMax's official format, with the same file; `input.prompt` is then a summary to show in *My requests*. The descriptions matter as much as the format: with the format alone the results were unreliable ([tests, round 5](../docs/TESTS.md#round-5-two-references-and-prompts-on-a-runpod-a40-2026-12-13)). Guides marked `full` suggest Full quality. With no files, or if the user already wrote a prompt, *Write my own prompt* is selected at first.
+
 **File names in the prompt:** users write "image 1", "image 2" and "video 1", as the form says. The model knows the files as `<Picture 1>`, `<Picture 2>` and `<Video 1>`, so the backend changes the names in what it sends (`tagFiles` in `backend/src/requests.js`), for both models. Requests keep the user's own words.
 
 **Variations:** after Generate, the form is kept in the tab (`Pending` in `js/common.js`, `sessionStorage`) with its files, and New video opens filled in with it, with a *Start over* link. It is cleared on signing out and never shown to another account.

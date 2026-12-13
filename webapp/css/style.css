@@ -125,6 +125,9 @@ textarea:focus { background: var(--bg); border-color: var(--line-strong); outlin
 .field-label { display: block; margin: 20px 0 4px; font-weight: 600; }
 .field-label .muted { font-weight: 400; margin-left: 6px; }
 .hint.warn { background: var(--warn-bg); color: var(--warn); }
+#guide-preview { margin-top: 12px; }
+#guide-preview summary { cursor: pointer; color: var(--muted); }
+#guide-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; background: var(--surface); border-radius: 8px; padding: 10px 12px; margin: 8px 0 0; }
 
 .dropzone {
   display: block; margin-top: 10px; border: 1.5px dashed var(--line-strong); border-radius: 12px; cursor: pointer;

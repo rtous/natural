@@ -32,14 +32,14 @@
     },
     // A video and an image: typically, the video's movement with the image's subject.
     swap: {
-      prompt: "Say what to take from the video and what from the image. Call them “video 1” and “image 1”.",
-      placeholder: "The character in image 1 replaces the character in video 1, keeping the face, hair and clothes from image 1. The movement, camera and background are those of video 1.",
-      example: "The character in image 1 replaces the character in video 1, keeping the face, hair and clothes from image 1. The movement, camera and background are those of video 1.",
+      prompt: "Say what to take from the video and what from the image, and describe who is in each. Call them “video 1” and “image 1”.",
+      placeholder: "[video editing] The target video is an edited version of video 1. The young woman with short black hair in video 1 is replaced by the woman from image 1, who has long dark hair and a dark dress. She performs the same movements. The background, light and camera of video 1 are kept.",
+      example: "[video editing] The target video is an edited version of video 1. The young woman with short black hair in video 1 is replaced by the woman from image 1, who has long dark hair and a dark dress. She performs the same movements. The background, light and camera of video 1 are kept.",
     },
     swap2: {
-      prompt: "Say what to take from the video and what from each image. Call them “video 1”, “image 1” and “image 2”.",
-      placeholder: "The character in image 1 replaces the character in video 1, keeping the face, hair and clothes from image 1. The movement and camera are those of video 1, and the place is the one in image 2.",
-      example: "The character in image 1 replaces the character in video 1, keeping the face, hair and clothes from image 1. The movement and camera are those of video 1, and the place is the one in image 2.",
+      prompt: "Say what to take from the video and what from each image, and describe what is in each. Call them “video 1”, “image 1” and “image 2”.",
+      placeholder: "[reference generation] The woman from image 1, with long dark hair and a dark dress, stands in the place of image 2, a sunny meadow with flowers. She makes the movements of the person in video 1, with the same timing: she raises both arms high, opens them wide to the sides, then squats down.",
+      example: "[reference generation] The woman from image 1, with long dark hair and a dark dress, stands in the place of image 2, a sunny meadow with flowers. She makes the movements of the person in video 1, with the same timing: she raises both arms high, opens them wide to the sides, then squats down.",
     },
     frames: {
       use: "The video starts from the first image exactly as it is and, if you add a second one, ends at it.",
@@ -54,6 +54,19 @@
       example: 'A small wooden boat drifts on a misty lake at sunrise, seen from the shore. The camera slowly moves toward it as the fog clears.',
     },
   };
+
+  // The kind of video (js/guides.js), or "own" for the user's own prompt. Chosen for each combination of
+  // files, as each has its own guides; what is typed in a field is kept for the others that have it.
+  const guides = { chosen: {}, fields: {} };
+  const filesOf = (s) => ({ use: s.imageUse, images: images.filter(Boolean).length, video: s.withVideo });
+  const filesKey = (files) => `${files.use}-${files.images}-${files.video}`;
+  /** The guide in use, or null with the user's own prompt. Until one is chosen: the first one, or their
+   * own if they already wrote it, or if there are no files to explain. */
+  function guideFor(s) {
+    const files = filesOf(s);
+    const chosen = guides.chosen[filesKey(files)] || (prompt.value.trim() || !files.use ? "own" : null);
+    return chosen === "own" ? null : Guides.available(files).find((g) => g.id === chosen) || Guides.available(files)[0];
+  }
 
   const val = (name) => form.querySelector(`input[name="${name}"]:checked`).value;
 
@@ -234,6 +247,50 @@
   const textFor = (s) => TEXT[!s.withVideo ? s.imageUse || "none" : !s.refImages ? "video" : images[1] ? "swap2" : "swap"];
   $("example").addEventListener("click", () => { prompt.value = textFor(state()).example; render(); });
   audioPrompt.addEventListener("input", () => render());
+
+  $("guides").addEventListener("change", (e) => {
+    guides.chosen[filesKey(filesOf(state()))] = e.target.value; // then the form's "change" renders
+    $("err-guide").hidden = $("err-prompt").hidden = true;
+  });
+  $("guide-fields").addEventListener("input", (e) => {
+    guides.fields[e.target.dataset.field] = e.target.value;
+    $("err-guide").hidden = true;
+    render();
+  });
+  $("switch-full").addEventListener("click", () => {
+    form.querySelector('input[name="quality"][value="full"]').checked = true;
+    render();
+  });
+
+  /** The choice of guide and its fields. Rebuilt only when they change, to keep the cursor in place. */
+  function renderGuides(s) {
+    const files = filesOf(s);
+    const guide = guideFor(s);
+    const box = $("guides");
+    if (box.dataset.files !== filesKey(files)) {
+      box.dataset.files = filesKey(files);
+      box.innerHTML = [...Guides.available(files), { id: "own", title: "Write my own prompt", desc: "Free text, for anything else." }].map((g) =>
+        `<label class="option"><input type="radio" name="guide" value="${g.id}"><span class="option-body"><span class="option-title">${UI.esc(g.title)}</span>` +
+        `<span class="muted small">${UI.esc(g.desc)}</span></span></label>`).join("");
+      $("err-guide").hidden = $("err-prompt").hidden = true;
+    }
+    box.querySelector(`input[value="${guide?.id || "own"}"]`).checked = true;
+    const fields = $("guide-fields");
+    const key = `${guide?.id}-${files.images}`;
+    if (fields.dataset.key !== key) {
+      fields.dataset.key = key;
+      fields.innerHTML = (guide?.fields || []).map((x) =>
+        `<label class="field-label" for="g-${x.id}">${UI.esc(Guides.label(x, files.images))}${x.optional ? ' <span class="muted small">Optional</span>' : ""}</label>` +
+        (x.hint ? `<p class="muted small">${UI.esc(x.hint)}</p>` : "") +
+        `<textarea id="g-${x.id}" data-field="${x.id}" rows="${x.long ? 3 : 2}" maxlength="${Guides.MAX_FIELD}" placeholder="${UI.esc(`For example: ${x.placeholder}`)}"></textarea>`).join("");
+      fields.querySelectorAll("textarea").forEach((t) => (t.value = guides.fields[t.dataset.field] || ""));
+    }
+    $("own-prompt").hidden = !!guide;
+    $("guide-full").hidden = !(guide?.full && s.quality !== "full");
+    const ready = guide && !Guides.problem(guide.id, guides.fields, files);
+    $("guide-preview").hidden = !ready;
+    if (ready) $("guide-preview").querySelector("pre").textContent = Guides.build(guide.id, guides.fields, { images: files.images, frames: s.frames, audio: s.audio_prompt });
+  }
   prompt.addEventListener("input", () => { $("err-prompt").hidden = true; render(); });
 
   $("switch-fast").addEventListener("click", () => {
@@ -313,6 +370,7 @@
       : "The video takes the image's shape, so its composition is kept as it is.";
 
     // prompt
+    renderGuides(s);
     const n = prompt.value.length;
     $("prompt-count").textContent = `${n} character${n === 1 ? "" : "s"}`;
     $("prompt-desc").textContent = text.prompt;
@@ -505,13 +563,19 @@
     if (preparing && s.imageUse !== "frames") return UI.toast("Your video is still being prepared. Please wait a moment.");
     const imagesOk = !!images[0] || !images[1]; // a last frame needs a first one
     $("err-image").hidden = imagesOk;
-    $("err-prompt").hidden = !!s.prompt;
-    if (!imagesOk || !s.prompt) {
-      (imagesOk ? prompt : $("images")).scrollIntoView({ behavior: "smooth", block: "center" });
+    const guide = guideFor(s);
+    const problem = guide && Guides.problem(guide.id, guides.fields, filesOf(s));
+    $("err-prompt").hidden = !!(guide || s.prompt);
+    $("err-guide").hidden = !problem;
+    $("err-guide").textContent = problem || "";
+    if (!imagesOk || problem || !(guide || s.prompt)) {
+      (!imagesOk ? $("images") : guide ? $("err-guide") : prompt).scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
     const request = {
       ...toInput(s),
+      // With a guide the backend writes the prompt.
+      ...(guide ? { prompt: undefined, guide: { task: guide.id, fields: Guides.pick(guide.id, guides.fields) } } : {}),
       image_use: s.imageUse,
       images: images.filter(Boolean).map(({ url, ...i }) => i),
       video: s.withVideo ? video : null,
@@ -558,7 +622,7 @@
   function snapshot() {
     const radios = {};
     form.querySelectorAll("input[type=radio]:checked").forEach((r) => (radios[r.name] = r.value));
-    return { prompt: prompt.value, audio: audioPrompt.value, radios, images: images.map((i) => i && { ...i, url: undefined }), video: video && { ...video, url: undefined } };
+    return { prompt: prompt.value, guides, audio: audioPrompt.value, radios, images: images.map((i) => i && { ...i, url: undefined }), video: video && { ...video, url: undefined } };
   }
 
   function keepForm() {
@@ -572,6 +636,7 @@
 
   function restore(ui) {
     prompt.value = ui.prompt;
+    Object.assign(guides, ui.guides);
     if (ui.audio != null) audioPrompt.value = ui.audio;
     for (const [name, value] of Object.entries(ui.radios)) {
       const r = form.querySelector(`input[name="${name}"][value="${value}"]`);

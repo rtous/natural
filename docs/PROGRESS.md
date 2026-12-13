@@ -48,6 +48,8 @@ The product decision behind the defaults: the webapp's default is the **cheapest
 
 - **2026-12-13, account settings** (`/account`, from the avatar in the top bar): deleting the account with all its content (migration 0008; [`backend/README.md`](../backend/README.md#deleting-an-account)).
 
+- **2026-12-13, guided prompts and random seeds:** a second reference seemed to be ignored; the cause was the prompt, not a bug ([tests, round 5](TESTS.md#round-5-two-references-and-prompts-on-a-runpod-a40-2026-12-13)). The form now offers kinds of video depending on the files, and the backend writes the prompt in MiniMax's official format ([`webapp/README.md`](../webapp/README.md#images), `webapp/js/guides.js`). Each video gets its own seed. Only replacing a person, copying a movement and swapping a face were tested on the GPU, on a pod; the other guides weren't.
+
 ## Next steps
 
 1. **Endpoint hardening** (ENDPOINT.md, To do): `handler.py` should fail clearly when the volume is missing and fall back to base64 when the upload fails; before launch, container disk 10–20 GB and max workers 2–3 with a queue-delay scaler.

@@ -143,6 +143,19 @@
         <!-- 2. Prompt -->
         <section class="card">
           <h2><span class="step">2</span> Prompt</h2>
+          <p class="muted small">What do you want to make? The options depend on the files you added.</p>
+          <div class="option-grid two" id="guides" role="radiogroup" aria-label="Kind of video"></div>
+          <div class="hint small" id="guide-tip">The guided options write the prompt in the format recommended by the makers of the AI model, which usually gives much better results. Describe your files with some detail, in English if you can.</div>
+          <div id="guide-fields"></div>
+          <div class="hint warn small" id="guide-full" hidden>This works much better at Full quality. <button type="button" class="link-btn" id="switch-full">Use Full</button></div>
+          <div class="field-error" id="err-guide" hidden></div>
+          <details class="small" id="guide-preview" hidden>
+            <summary>See the prompt we'll send</summary>
+            <pre></pre>
+          </details>
+
+          <div id="own-prompt">
+          <label class="field-label" for="prompt">Your prompt</label>
           <p class="muted small" id="prompt-desc"></p>
           <textarea id="prompt" rows="5"></textarea>
           <div class="row-between small">
@@ -156,9 +169,10 @@
           </div>
           <div class="hint warn small" id="prompt-hint" hidden></div>
           <div class="field-error" id="err-prompt" hidden>Please write a prompt.</div>
+          </div>
 
           <label class="field-label" for="audio-prompt">Audio <span class="muted small">Optional</span></label>
-          <p class="muted small">The music and sounds. It's added at the end of your prompt. What people say goes in the prompt above.</p>
+          <p class="muted small">The music and sounds. It's added to your prompt. What people say goes above, with what happens.</p>
           <textarea id="audio-prompt" rows="2" maxlength="500" placeholder="For example: waves and distant seagulls, no music.">Atmospheric background music.</textarea>
         </section>
 
@@ -360,6 +374,7 @@
   <script src="js/api.js"></script>
   <script src="js/common.js"></script>
   <script src="js/video.js"></script>
+  <script src="js/guides.js"></script>
   <script src="js/new.js"></script>
 </body>
 </html>

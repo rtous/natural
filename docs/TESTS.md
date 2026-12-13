@@ -1,6 +1,6 @@
 # Tests
 
-Rounds 1–3 ran on a free Colab T4; round 4 on a RunPod A40 pod.
+Rounds 1–3 ran on a free Colab T4; rounds 4 and 5 on a RunPod A40 pod.
 
 What the tests established so far (details and previews below):
 - **Ref2VA, small and medium, all 3 shapes:** clean. A 160p size was broken and was removed (round 1).
@@ -8,15 +8,17 @@ What the tests established so far (details and previews below):
 - **Composition:** passed whole, a reference keeps its framing only when its shape matches the video's; padded, the framing is kept and the borders show in the video (round 2). Hence `--match-composition` (default) and `--aspect-ratio image`.
 - **FL2VA:** works at the same speed as Ref2VA; frame 0 is the image exactly. Padding a frame gives bars in every frame, hence `--aspect-ratio image` as FL2VA's default (round 3).
 - **A40 (RunPod), `GPU_TYPE=big`:** small, medium and large all run, turbo4/turbo8/full. Timings for pricing are in round 4. The default `--offload cpu` loses ~25–45 s per video moving models between RAM and GPU; `--offload gpu` avoids it, with identical videos: a turbo4 small 2.3 s video takes 23 s instead of 50 s (round 4).
-- **Open:** `--aspect-ratio image` shapes, FL2VA text → video, `lora1`'s effect (with vs without), the visual quality of `turbo8`/`full`/large vs `turbo4`/medium.
+- **Prompts:** to replace a person in a video or copy a movement, MiniMax's official format with a description of each file; a loose prompt makes the model ignore one of them (round 5).
+- **Open:** `lora1`'s effect on the look (round 5 only compared which references are used), the visual quality of `turbo8`/`full`/large vs `turbo4`/medium.
 
 Option names below are the ones used at the time of each round; later renames are noted where they matter.
 
-Four rounds:
+Five rounds:
 1. [Size, aspect-ratio and reference tests, 2026-12-07](#round-1-size-aspect-ratio-and-reference-tests-2026-12-07)
 2. [Reference size 512 and padding references (`--match-composition`), 2026-12-08](#round-2-reference-size-512-and-padding-references-2026-12-08)
 3. [First FL2VA runs, with lora1, 2026-12-09](#round-3-first-fl2va-runs-with-lora1-2026-12-09)
 4. [Timing on a RunPod A40, for pricing, 2026-12-11](#round-4-timing-on-a-runpod-a40-for-pricing-2026-12-11)
+5. [Two references and prompts, on a RunPod A40, 2026-12-13](#round-5-two-references-and-prompts-on-a-runpod-a40-2026-12-13)
 
 ## Round 1: size, aspect-ratio and reference tests (2026-12-07)
 
@@ -273,3 +275,28 @@ GPU memory with everything resident: ~42 GB of the A40's 44.4 GB during turbo8 /
 3. **Sampling scales as expected:** roughly linear with steps (turbo8 ≈ 2× turbo4, full ≈ 6–7× turbo4) and with pixels × frames (large ≈ 2.3× medium). With `--offload cpu` the *total* scales less because of finding 2 (turbo8 ~1.4–1.7× turbo4, full ~3–5×); with `--offload gpu` it's closer to the sampling ratios (turbo8 ~1.7–1.8× turbo4).
 4. **Run-to-run variation ~10%** (`--offload cpu`): the same turbo4/medium/56 job took 68 s and 61 s. The first jobs after loading may include some warm-up.
 5. **Large references cost a little:** the 3840×5723 reference is padded at full resolution before the pipeline shrinks it to 1024 px. Real uploads (phone photos) will be this size.
+
+## Round 5: two references and prompts, on a RunPod A40 (2026-12-13)
+
+Question: the second reference seemed to be ignored (two images, image + video, first + last frame). Is it a bug, `lora1`, or the model?
+
+- **Setup:** A40 pod, `--offload gpu`, small, mostly 56 frames, reference video at 320p, `lora1` at 1.0 unless said. Public images (Mona Lisa, a Labrador, Van Gogh, Manhattan, *Big Buck Bunny*), an AI-generated face, and videos made from them. Some cases were repeated on the live site.
+
+### Findings
+
+1. **No bug: both files reach the model and are used.** Two images, image + video, and first + last frame worked on the pod and on the site, at turbo4 and full, 1 to 10 s, with and without `lora1`. A reference that the prompt doesn't mention is left out.
+2. **What fails is replacing a person, swapping a face or copying a movement with a loose prompt:** the output copies one file and ignores the other. The form's old suggestion ("The character in image 1 replaces the character in video 1…") failed in all person-to-person swaps, with and without `lora1`, at turbo4 and full.
+3. **MiniMax's official format, describing who is in each file, fixes most of it:**
+
+| task | loose prompt | official format with descriptions |
+|---|---|---|
+| replace a person in a video, full | 0 of 3 | 5 of 6 (one lost the head movement) |
+| the same, turbo4 | fails | only the hair changes: use full |
+| copy a movement (2 characters), turbo4 and full | right character, wrong movement | 4 of 4 |
+| swap a face between two images | fails | 2 of 3 |
+
+4. **The format alone isn't enough:** a generic template without descriptions of the files was unreliable.
+5. **`lora1` is stored in ComfyUI's `qkv` layout** (all q, then k, then v) and DiffSynth reads it as the native one (q, k, v for each head), so its attention part is applied to the wrong rows. It loads without errors, as the sizes match. Reordering 52 tensors fixes it exactly, but the fixed file showed no clear gain (and lost the second image in one test), so `lora1` stays as it was.
+6. **Others:** the community LoRA `UntMods/FaceSwap_MiniMaxH3_REF2VA` changed the face only at 480p, less well than a good prompt at full. A driving video turned into outlines worked for a cartoon character, not for a person.
+
+The webapp's guided prompts come from this round. Those for replacing a person, copying a movement and swapping a face follow the prompts tested here, with the user's descriptions in place; **the other guides follow MiniMax's guide but weren't tested on the GPU.**
