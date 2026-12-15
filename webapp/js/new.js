@@ -185,56 +185,9 @@
     });
     slot.querySelector('[data-act="change"]').addEventListener("click", (e) => { e.preventDefault(); input.click(); });
     slot.querySelector('[data-act="remove"]').addEventListener("click", (e) => { e.preventDefault(); images[n] = null; $("err-image").hidden = true; render(); });
-    slot.querySelector('[data-act="library"]').addEventListener("click", (e) => { e.preventDefault(); openLibrary(n); });
-    slot.querySelector(".dz-library").hidden = !API.currentUser();
     ["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("drag"); }));
     ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("drag"); }));
     dz.addEventListener("drop", (e) => loadFile(n, e.dataTransfer.files[0]));
-  });
-
-  // ---------------------------------------------------------------- the library (library.html)
-  // A library image goes in as a file the user chose: the same checks, and it's uploaded with the
-  // request like any other, so deleting it from the library later changes nothing here.
-  const libraryDialog = $("library-dialog");
-  let librarySlot = 0;
-
-  async function fromLibrary(n, item) {
-    const res = await fetch(API.libraryUrl(item.id), { credentials: "same-origin" });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't load that image.");
-    const blob = await res.blob();
-    loadFile(n, new File([blob], item.name, { type: blob.type || "image/jpeg" }));
-  }
-
-  async function openLibrary(n) {
-    librarySlot = n;
-    const box = $("library-pick");
-    box.innerHTML = '<span class="muted small">Loading…</span>';
-    libraryDialog.showModal();
-    try {
-      const { images: items } = await API.listLibrary();
-      box.innerHTML = items.length
-        ? items.map((i) => `<button type="button" class="lib-item" data-id="${UI.esc(i.id)}" title="${UI.esc(i.name)}">` +
-            `<span class="lib-thumb"><img src="${API.libraryUrl(i.id, "thumb")}" alt="" loading="lazy"></span>` +
-            `<span class="lib-info"><span class="lib-name">${UI.esc(i.name)}</span></span></button>`).join("")
-        : '<p class="muted small">Your library is empty. <a href="library.html">Add images to it</a> to reuse them in your videos.</p>';
-      box._items = items;
-    } catch (err) {
-      box.innerHTML = `<p class="field-error">${UI.esc(err.message)}</p>`;
-    }
-  }
-  $("library-close").addEventListener("click", () => libraryDialog.close());
-  $("library-pick").addEventListener("click", async (e) => {
-    const btn = e.target.closest("[data-id]");
-    if (!btn) return;
-    const item = $("library-pick")._items.find((i) => i.id === btn.dataset.id);
-    btn.classList.add("busy");
-    try {
-      await fromLibrary(librarySlot, item);
-      libraryDialog.close();
-    } catch (err) {
-      UI.toast(err.message, "error");
-    }
-    btn.classList.remove("busy");
   });
 
   // ---------------------------------------------------------------- video
@@ -703,18 +656,6 @@
     if (pending.videoLost) UI.toast("Your reference video was too big to keep here. Please add it again.");
     if (editing && API.currentUser()) UI.toast(API.currentUser().verified === false
       ? "Your video is saved here. Confirm your email, then press Generate." : "You're signed in. Press Generate to send your video.", "ok");
-  }
-
-  // "Use" in the library: that image as the first reference (or the next free slot).
-  const libraryParam = new URLSearchParams(location.search).get("library");
-  if (libraryParam && API.currentUser()) {
-    history.replaceState(null, "", location.pathname);
-    API.listLibrary().then(({ images: items }) => {
-      const item = items.find((i) => i.id === libraryParam);
-      if (!item) return UI.toast("That image isn't in your library any more.", "error");
-      const n = images[0] && !images[1] ? 1 : 0;
-      return fromLibrary(n, item);
-    }).catch((err) => UI.toast(err.message, "error"));
   }
 
   $("start-over").addEventListener("click", () => {

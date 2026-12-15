@@ -6,9 +6,9 @@ import { fail } from "./util.js";
 // Cents, by frames: 22 (1 s), 56 (2 s), 73 (3 s), 124 (5 s), 243 (10 s)
 // (webapp/js/pricing.js explains). Not every combination is allowed (requests.js, maxFrames).
 const PRICES = {
-  turbo4: { small: [99, 119, 139, 169, 249], medium: [119, 149, 179, 229, 349], large: [149, 199, 249, 329, 549] },
-  turbo8: { small: [119, 139, 169, 199, 299], medium: [139, 179, 219, 279, 449], large: [179, 249, 299, 399, 649] },
-  full:   { small: [129, 169, 199, 249, 399], medium: [159, 219, 259, 349, 599], large: [199, 299, 369, 549, 899] },
+  turbo4: { small: [49, 59, 69, 89, 129], medium: [59, 79, 89, 119, 179], large: [79, 99, 129, 169, 279] },
+  turbo8: { small: [59, 69, 89, 99, 149], medium: [69, 89, 109, 139, 229], large: [89, 129, 149, 199, 329] },
+  full:   { small: [69, 89, 99, 129, 199], medium: [79, 109, 129, 179, 299], large: [99, 149, 189, 279, 449] },
 };
 const FRAMES = [22, 56, 73, 124, 243];
 

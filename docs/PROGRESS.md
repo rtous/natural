@@ -50,7 +50,7 @@ The product decision behind the defaults: the webapp's default is the **cheapest
 
 - **2026-12-13, guided prompts and random seeds:** a second reference seemed to be ignored; the cause was the prompt, not a bug ([tests, round 5](TESTS.md#round-5-two-references-and-prompts-on-a-runpod-a40-2026-12-13)). The form now offers kinds of video depending on the files, and the backend writes the prompt in MiniMax's official format ([`webapp/README.md`](../webapp/README.md#images), `webapp/js/guides.js`). Each video gets its own seed. Only replacing a person, copying a movement and swapping a face were tested on the GPU, on a pod; the other guides weren't.
 
-- **2026-12-15, library of reference images** (`/library`, in the top bar): up to 50 images per user, stored scaled down (1024-px short edge), chosen in the New video form with "choose from your library" or with *Use* on the library page (migration 0009; [`backend/README.md`](../backend/README.md#library)). Images can also come in a ZIP file (up to 200 MB, opened in the browser). Terms, Privacy Policy and Acceptable Use Policy revised for the Library (2026-12-15).
+- **2026-12-15, library of reference images withdrawn:** added and removed the same day; it held no images. Its table is dropped (migration 0010), and Terms, Privacy and Acceptable Use are back to their previous text.
 
 ## Next steps
 
@@ -58,7 +58,7 @@ The product decision behind the defaults: the webapp's default is the **cheapest
 2. **Cold starts:** note the real `Models loaded in` time on RunPod and whether FlashBoot restores a worker with the models loaded (no new `Models loaded in` line). Then review the idle timeout (300 s).
 3. **Exact cost at the webapp's settings:** the webapp sends **22 frames**, but most timings are at 56. Measure 22 frames × {turbo4, turbo8, full} × {small, medium, large} with `--offload gpu` (one batch, ~15 min on an A40 pod).
 4. **Webapp copy is out of date:** the quality options say Full is "about 7×" and Balanced "about 2×" the time of Fast, with matching time bars (`webapp/new.html`). Measured with `OFFLOAD=gpu`: Balanced ~1.7–1.8×, Full ~5–6× (estimated). Update once step 3 gives the 22-frame numbers.
-5. **Prices:** `webapp/js/pricing.js` ($0.99–$4.99 a video, $9.99/month) vs a GPU cost of ~$0.005–0.17 a video plus cold starts and idle time: set them with step 3's numbers and the endpoint's real billing. Bill on worker time, not generation time: on the endpoint a 21.7 s generation took 36 s of worker time (image download, mp4, upload).
+5. **Prices:** `webapp/js/pricing.js` ($0.49–$4.49 a video since 2026-12-15, $9.99/month) vs a GPU cost of ~$0.005–0.17 a video plus cold starts and idle time: set them with step 3's numbers and the endpoint's real billing. Bill on worker time, not generation time: on the endpoint a 21.7 s generation took 36 s of worker time (image download, mp4, upload).
 6. **Backend:** deploy it (backend/README.md, Deploying) and check PBKDF2's CPU time on the Free plan (10 ms). Later: payments (Stripe), password reset, sign-in rate limiting.
 7. **Open quality questions** ([`TESTS.md`](TESTS.md), top): `--aspect-ratio image` shapes, `lora1`'s effect (with vs without), `turbo8`/`full`/large vs `turbo4`/small side by side, FL2VA text → video.
 

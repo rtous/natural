@@ -104,16 +104,9 @@ Two emails, each with a link, sent with **Cloudflare Email Sending** (binding `E
 - **Locally** nothing is sent: `wrangler dev` writes each email to a file and logs its path; the tests read the links there.
 - Failures are in the Worker's log (`Email (confirm) to user …`), and the sends in Cloudflare's dashboard, Email Sending.
 
-## Library
-
-Each user's reference images, kept until they delete them (`src/library.js`, migration 0009; the page is `webapp/library.html`). At most **50 per user** (`LIBRARY_MAX`; checked in the insert itself, so uploads sent all at once can't pass it). The browser scales each image to at most 1024 px on the short edge and 2048 on the long one, as a JPEG, with a 480-px preview; the Worker reads the size from the JPEG itself and refuses anything larger, so originals are never stored. In R2: `library/<id>.jpg` and `library/<id>_t.jpg`. **ZIP files** (up to 200 MB) are opened in the browser (`webapp/js/zip.js`, with the browser's own `DecompressionStream`): each image in them goes through the same scaling and upload, so the Worker never sees a ZIP. When there are more images than free places, the first ones that fit are added and the page says how many didn't.
-
-- `GET /api/library`, `POST /api/library` (multipart: `image`, `thumb`, `name`), `DELETE /api/library/:id`, `GET /api/library/:id/image|thumb` (owner only).
-- Choosing one in the New video form loads it as if the user had picked the file: it's uploaded with the request (`PUT /api/uploads`) and goes with it. A request never points at the library, so deleting a library image changes nothing already made.
-
 ## Deleting an account
 
-`DELETE /api/account` (`src/account.js`), from *Account settings*, with the password. It cancels the videos in progress, deletes the user's files from R2, then their row, and with it their sessions, uploads, requests and library. What stays (migration 0008), without name or address:
+`DELETE /api/account` (`src/account.js`), from *Account settings*, with the password. It cancels the videos in progress, deletes the user's files from R2, then their row, and with it their sessions, uploads and requests. What stays (migration 0008), without name or address:
 
 - **Payments** (`credit_purchases`), for the accounts: the buyer's details are in Stripe. One paid after the account was deleted adds no credit and is logged (`Refund it in Stripe's dashboard`).
 - **A keyed hash of the address**, if it had the free credit (`welcome_claims`), so that signing up again doesn't give it again; and on the emails sent in the last days, so that their limits still hold.

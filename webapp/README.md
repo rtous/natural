@@ -18,13 +18,13 @@ A web interface for requesting videos from the Ref2VA and FL2VA endpoints. Its b
 
 ## Prices
 
-Paid from the account's prepaid credit. In `js/pricing.js` (the backend repeats the table in `backend/src/credit.js`, and charges from its own copy): one video costs $0.99 to $3.99 depending on quality, size and length. Prices for 1 / 2 / 3 / 5 / 10 s (— : not offered):
+Paid from the account's prepaid credit. In `js/pricing.js` (the backend repeats the table in `backend/src/credit.js`, and charges from its own copy): one video costs $0.49 to $1.99 (halved on 2026-12-15) depending on quality, size and length. Prices for 1 / 2 / 3 / 5 / 10 s (— : not offered):
 
 | | Small | Medium | Large |
 |---|---|---|---|
-| Fast | $0.99 / $1.19 / $1.39 / $1.69 / $2.49 | $1.19 / $1.49 / $1.79 / $2.29 / $3.49 | $1.49 / $1.99 / $2.49 / — / — |
-| Balanced (hidden) | $1.19 / $1.39 / $1.69 / $1.99 / $2.99 | $1.39 / $1.79 / $2.19 / $2.79 / $4.49 | $1.79 / $2.49 / $2.99 / — / — |
-| Full | $1.29 / $1.69 / $1.99 / $2.49 / $3.99 | $1.59 / $2.19 / $2.59 / $3.49 / — | $1.99 / $2.99 / — / — / — |
+| Fast | $0.49 / $0.59 / $0.69 / $0.89 / $1.29 | $0.59 / $0.79 / $0.89 / $1.19 / $1.79 | $0.79 / $0.99 / $1.29 / — / — |
+| Balanced (hidden) | $0.59 / $0.69 / $0.89 / $0.99 / $1.49 | $0.69 / $0.89 / $1.09 / $1.39 / $2.29 | $0.89 / $1.29 / $1.49 / — / — |
+| Full | $0.69 / $0.89 / $0.99 / $1.29 / $1.99 | $0.79 / $1.09 / $1.29 / $1.79 / — | $0.99 / $1.49 / — / — / — |
 
 "Image's own size" costs as the size it fits in. The backend has to compute prices itself and must not trust the browser's.
 

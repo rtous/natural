@@ -5,7 +5,6 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import { isThrowaway, plainAddress } from "../src/email.js";
-import { jpegSize } from "../src/library.js";
 import { tagFiles } from "../src/requests.js";
 
 const BASE = process.argv[2] || "http://localhost:8787";
@@ -19,7 +18,7 @@ function client() {
   return async (method, path, body, headers = {}) => {
     const h = { ...headers, ...(cookie ? { cookie } : {}) };
     let b = body;
-    if (body !== undefined && !(body instanceof Uint8Array) && !(body instanceof FormData)) { b = JSON.stringify(body); h["content-type"] ??= "application/json"; }
+    if (body !== undefined && !(body instanceof Uint8Array)) { b = JSON.stringify(body); h["content-type"] ??= "application/json"; }
     const res = await fetch(BASE + path, { method, headers: h, body: b, redirect: "manual" });
     const set = res.headers.get("set-cookie");
     if (set) cookie = set.split(";")[0].endsWith("=") ? "" : set.split(";")[0];
@@ -173,7 +172,7 @@ await check("email confirmation: the $10 free credit comes with it, once", async
   assert.equal((await n("POST", "/api/auth/resend", {})).status, 409);
   const w = await newRequest(n, { prompt: "welcome" }); // spent like any other credit
   assert.equal(w.status, 200);
-  assert.equal((await n("GET", "/api/auth/me")).data.credit_cents, 901);
+  assert.equal((await n("GET", "/api/auth/me")).data.credit_cents, 951);
   await until(n, w.data.id, (x) => x.status === "completed"); // not left in the queue: later checks count it
 });
 
@@ -237,36 +236,36 @@ await check("forgotten password: a link that works once, for an hour; other sess
 });
 
 await check("credit: without enough, a video is refused (402) and nothing is taken", async () => {
-  setCredit(email, 50);
+  setCredit(email, 40);
   const r = await newRequest(a);
   assert.equal(r.status, 402, JSON.stringify(r.data));
   assert.match(r.data.error, /enough credit/);
   assert.equal((await a("GET", "/api/requests")).data.length, 0);
   setCredit(email, 1000_00);
-  setCredit("o" + email, 150);
+  setCredit("o" + email, 75);
   assert.equal((await a("GET", "/api/auth/me")).data.credit_cents, 1000_00);
 });
 
 const credit = async (api) => (await api("GET", "/api/auth/me")).data.credit_cents;
 
 await check("credit: the price is taken on Generate; not enough left -> 402", async () => {
-  // b has $1.50: Fast / Small / 1 s costs $0.99, Full / Small / 5 s $2.49.
+  // b has $0.75: Fast / Small / 1 s costs $0.49, Full / Small / 5 s $1.29.
   assert.equal((await newRequest(b, { quality: "full", frames: 124 })).status, 402);
   const r = await newRequest(b, { prompt: "slow b" });
   assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.deepEqual(r.data.payment, { amount: 0.99, cents: 99, method: "credit" });
-  assert.equal(await credit(b), 51);
+  assert.deepEqual(r.data.payment, { amount: 0.49, cents: 49, method: "credit" });
+  assert.equal(await credit(b), 26);
   assert.equal((await newRequest(b)).status, 402);
   // Cancelled while queued or running here: on the fake it's running, so not refunded.
   await until(b, r.data.id, (x) => x.status === "running");
   await b("POST", `/api/requests/${r.data.id}/cancel`);
-  assert.equal(await credit(b), 51);
+  assert.equal(await credit(b), 26);
 });
 
 await check("credit: cancelled while queued -> refunded", async () => {
   setCredit("o" + email, 500);
   const r = await newRequest(b, { prompt: "hookq cancel me" }); // stays queued on the fake
-  assert.equal(await credit(b), 401);
+  assert.equal(await credit(b), 451);
   const c = await b("POST", `/api/requests/${r.data.id}/cancel`);
   assert.equal(c.data.status, "cancelled");
   assert.equal(c.data.payment.refunded, true);
@@ -306,8 +305,8 @@ await check("a video: queued -> running with progress -> completed, image sent t
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.status, "queued");
   assert.equal(r.data.queue_position, 1);
-  // 544x416 is priced as Medium; Fast / Medium / 5 s is $2.29.
-  assert.deepEqual(r.data.payment, { amount: 2.29, cents: 229, method: "credit" });
+  // 544x416 is priced as Medium; Fast / Medium / 5 s is $1.19.
+  assert.deepEqual(r.data.payment, { amount: 1.19, cents: 119, method: "credit" });
   assert.equal(r.data.references[0].thumb, THUMB);
   assert.equal(r.data.image_use, "reference");
   doneId = r.data.id;
@@ -345,7 +344,7 @@ await check("an upload can't be used twice", async () => {
 await check("failure: told in plain words, and refunded", async () => {
   const before = await credit(a);
   const r = await newRequest(a, { prompt: "please fail", quality: "turbo8", size: "medium" });
-  assert.equal(await credit(a), before - 139);
+  assert.equal(await credit(a), before - 69);
   const { r: f } = await until(a, r.data.id, (x) => x.status === "failed");
   assert.match(f.error, /^Something went wrong/); // not the endpoint's "ValueError: ..."
   assert.equal(await credit(a), before, "a failed video gives its price back");
@@ -919,95 +918,6 @@ await check("a video that finishes after its account was deleted: its file is de
   assert.ok(!inBucket(key));
   assert.equal((await stripeEvent("checkout.session.completed", { id: session, payment_status: "paid" })).status, 200);
   assert.equal(sql(`SELECT status FROM credit_purchases WHERE id = '${session}'`)[0].status, "paid");
-});
-
-// ---------------------------------------------------------------------------- the library
-
-/** A JPEG's first bytes, enough for its size to be read (library.js, jpegSize). */
-const jpegOf = (w, h) => new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, ...Array(14).fill(0),
-  0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, ...Array(9).fill(1), ...Array(200).fill(7), 0xff, 0xd9]);
-function libForm({ w = 768, h = 1024, tw = 360, th = 480, name = "cat.png", image } = {}) {
-  const f = new FormData();
-  f.append("name", name);
-  f.append("image", new Blob([image ?? jpegOf(w, h)], { type: "image/jpeg" }), "image.jpg");
-  f.append("thumb", new Blob([jpegOf(tw, th)], { type: "image/jpeg" }), "thumb.jpg");
-  return f;
-}
-
-await check("library: JPEG size is read from the file", async () => {
-  assert.deepEqual(jpegSize(jpegOf(1024, 2048)), { width: 1024, height: 2048 });
-  assert.equal(jpegSize(new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...Array(20).fill(0)])), null);
-  assert.equal(jpegSize(JPEG), null); // no frame header
-});
-
-await check("library: add, list, get, delete; others can't see it", async () => {
-  const l = client(), o = client();
-  assert.equal((await l("GET", "/api/library")).status, 401);
-  await l("POST", "/api/auth/signup", { name: "Lib", email: "lib" + email, password: "12345678" });
-  await o("POST", "/api/auth/signup", { name: "Other", email: "lib2" + email, password: "12345678" });
-  assert.deepEqual((await l("GET", "/api/library")).data, { max: 50, images: [] });
-
-  const r = await l("POST", "/api/library", libForm());
-  assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.deepEqual([r.data.name, r.data.width, r.data.height], ["cat.png", 768, 1024]);
-  assert.match(r.data.id, /^li_/);
-  assert.deepEqual((await l("GET", "/api/library")).data.images, [r.data]);
-  const img = await l("GET", `/api/library/${r.data.id}/image`);
-  assert.equal(img.status, 200);
-  assert.equal(img.headers.get("content-type"), "image/jpeg");
-  assert.equal((await l("GET", `/api/library/${r.data.id}/thumb`)).status, 200);
-  assert.ok(inBucket(`library/${r.data.id}.jpg`) && inBucket(`library/${r.data.id}_t.jpg`));
-
-  assert.equal((await o("GET", `/api/library/${r.data.id}/image`)).status, 404);
-  assert.equal((await o("DELETE", `/api/library/${r.data.id}`)).status, 404);
-  assert.deepEqual((await o("GET", "/api/library")).data.images, []);
-
-  assert.equal((await l("DELETE", `/api/library/${r.data.id}`)).status, 200);
-  assert.deepEqual((await l("GET", "/api/library")).data.images, []);
-  assert.equal((await l("GET", `/api/library/${r.data.id}/image`)).status, 404);
-  assert.ok(!inBucket(`library/${r.data.id}.jpg`) && !inBucket(`library/${r.data.id}_t.jpg`));
-});
-
-await check("library: only small JPEGs are stored", async () => {
-  const l = client();
-  await l("POST", "/api/auth/signin", { email: "lib" + email, password: "12345678" });
-  const add = async (o) => (await l("POST", "/api/library", libForm(o))).status;
-  assert.equal(await add({ w: 1024, h: 2048 }), 200);                    // the largest allowed
-  assert.equal(await add({ w: 1025, h: 1100 }), 400);                    // short edge over 1024
-  assert.equal(await add({ w: 800, h: 2049 }), 400);                     // long edge over 2048
-  assert.equal(await add({ tw: 481, th: 300 }), 400);                    // a preview that isn't one
-  assert.equal(await add({ image: new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...Array(50).fill(0)]) }), 415); // a PNG
-  assert.equal(await add({ image: new Uint8Array(5 * 1024 * 1024) }), 413);
-  assert.equal((await l("POST", "/api/library", { name: "x" })).status, 415);
-  const long = (await l("POST", "/api/library", libForm({ name: "n".repeat(500) }))).data;
-  assert.equal(long.name.length, 200);
-  assert.equal((await l("GET", "/api/library")).data.images.length, 2);
-});
-
-await check("library: 50 images at most, also when sent all at once", async () => {
-  const l = client();
-  await l("POST", "/api/auth/signup", { name: "Full", email: "libfull" + email, password: "12345678" });
-  const res = await Promise.all(Array.from({ length: 56 }, (_, i) => l("POST", "/api/library", libForm({ name: `i${i}.jpg` }))));
-  assert.equal(res.filter((r) => r.status === 200).length, 50);
-  assert.ok(res.filter((r) => r.status !== 200).every((r) => r.status === 409 && /full/.test(r.data.error)));
-  const { images } = (await l("GET", "/api/library")).data;
-  assert.equal(images.length, 50);
-  assert.equal((await l("POST", "/api/library", libForm())).status, 409);
-  assert.equal((await l("DELETE", `/api/library/${images[0].id}`)).status, 200);
-  assert.equal((await l("POST", "/api/library", libForm())).status, 200);
-  // The refused ones left nothing in the bucket.
-  const keys = sql(`SELECT key FROM library WHERE user_id = (SELECT id FROM users WHERE email = 'libfull${email}')`);
-  assert.equal(keys.length, 50);
-});
-
-await check("library: deleting the account deletes its images", async () => {
-  const l = client();
-  await l("POST", "/api/auth/signup", { name: "Gone", email: "libgone" + email, password: "12345678" });
-  const { id } = (await l("POST", "/api/library", libForm())).data;
-  assert.ok(inBucket(`library/${id}.jpg`));
-  assert.equal((await l("DELETE", "/api/account", { password: "12345678" })).status, 200);
-  assert.ok(!inBucket(`library/${id}.jpg`) && !inBucket(`library/${id}_t.jpg`));
-  assert.equal(sql(`SELECT COUNT(*) AS n FROM library WHERE id = '${id}'`)[0].n, 0);
 });
 
 await check("sign out", async () => {
