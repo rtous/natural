@@ -45,26 +45,65 @@
     return { name: file.name, image, thumb };
   }
 
+  /** The images among the files chosen or dropped, ZIP files opened: [{ name, open() -> File }], and
+   * how many files were left out (not images). */
+  async function sources(files) {
+    const out = [];
+    let others = 0;
+    for (const file of files) {
+      if (Zip.isZip(file)) {
+        try {
+          const zip = await Zip.images(file);
+          out.push(...zip.entries);
+          others += zip.others;
+          if (!zip.total) UI.toast(`${file.name} has no JPG, PNG or WebP images.`, "error");
+        } catch (e) {
+          UI.toast(e.message, "error");
+        }
+      } else if (/^image\//.test(file.type)) out.push({ name: file.name, open: async () => file });
+      else others++;
+    }
+    return { list: out, others };
+  }
+
   async function addFiles(files) {
     files = [...files];
     if (!files.length) return;
+    if (max - images.length - adding.length <= 0) return UI.toast(`Your library is full (${max} images). Delete some to add more.`, "error");
+    const { list: found, others } = await sources(files);
+    if (!found.length) {
+      if (others && !files.some(Zip.isZip)) UI.toast("Please use JPG, PNG or WebP images, or a ZIP file with them.", "error");
+      return;
+    }
+    // Room may have changed while a ZIP was being opened.
     const room = max - images.length - adding.length;
     if (room <= 0) return UI.toast(`Your library is full (${max} images). Delete some to add more.`, "error");
-    if (files.length > room) UI.toast(`Only ${room} more fit in your library (${max} at most): adding the first ${room}.`, "error");
-    files = files.slice(0, room);
-    adding.push(...files.map((f) => f.name));
+    const list = found.slice(0, room);
+    const notes = [];
+    if (found.length > room) notes.push(`Only ${room} more fit in your library (${max} at most): adding the first ${room} of ${found.length} images.`);
+    if (others) notes.push(`${others} file${others > 1 ? "s that aren't" : " that isn't a"} JPG, PNG or WebP image${others > 1 ? "s were" : " was"} skipped.`);
+    if (notes.length) UI.toast(notes.join(" "), found.length > room ? "error" : "");
+    adding.push(...list.map((f) => f.name));
     render();
     // One at a time: phones have little memory for decoding big photos.
-    for (const file of files) {
+    let added = 0;
+    for (const src of list) {
       try {
-        const added = await API.addToLibrary(await prepare(file));
-        images.unshift(added);
+        const image = await API.addToLibrary(await prepare(await src.open()));
+        images.unshift(image);
+        added++;
       } catch (e) {
         UI.toast(e.message, "error");
+        if (/library is full/.test(e.message)) {
+          adding.length = 0; // full after all (another tab): don't try the rest
+          break;
+        }
       }
-      adding.splice(adding.indexOf(file.name), 1);
+      adding.splice(adding.indexOf(src.name), 1);
       render();
     }
+    render();
+    if (list.length > 1 && added) UI.toast(`Added ${added} image${added > 1 ? "s" : ""} to your library.${found.length > room ? ` ${found.length - room} didn't fit.` : ""}`, "ok");
   }
 
   input.addEventListener("change", () => { const f = input.files; addFiles(f).finally(() => (input.value = "")); });

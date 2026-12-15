@@ -36,12 +36,12 @@
         <p class="muted">Your reference images, ready to use in a new video. <span id="lib-count"></span></p>
       </div>
       <label class="btn btn-primary" id="lib-add">
-        <input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+        <input type="file" accept="image/png,image/jpeg,image/webp,.zip,application/zip" multiple hidden>
         + Add images
       </label>
     </div>
 
-    <p class="muted small">JPG, PNG or WebP. Large images are stored scaled down to 1024 pixels on their short side, which is more than the videos use.
+    <p class="muted small">JPG, PNG or WebP images, or a ZIP file with them (up to 200 MB). Large images are stored scaled down to 1024 pixels on their short side, which is more than the videos use.
       Images stay here until you delete them.</p>
 
     <div class="lib-grid" id="lib-grid" aria-live="polite"></div>
@@ -49,7 +49,7 @@
     <div class="empty dropzone" id="lib-empty" hidden>
       <div class="empty-icon">🖼</div>
       <p><b>No images yet.</b></p>
-      <p class="muted">Drop images here, or add them with the button above. Then choose them in <a href="new.html">New video</a>.</p>
+      <p class="muted">Drop images or a ZIP file here, or add them with the button above. Then choose them in <a href="new.html">New video</a>.</p>
     </div>
   </main>
 
@@ -77,6 +77,7 @@
   <script src="js/shapes.js"></script>
   <script src="js/api.js"></script>
   <script src="js/common.js"></script>
+  <script src="js/zip.js"></script>
   <script src="js/library.js"></script>
 </body>
 </html>
