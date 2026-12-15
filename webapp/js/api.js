@@ -31,6 +31,12 @@
  *   deleteRequest(id)                  DELETE /api/requests/:id
  *   videoUrl(request)     -> url       GET    /api/requests/:id/video
  *
+ * The library: each user's reference images, kept until deleted (backend/src/library.js). 50 at most.
+ *   listLibrary()         -> { max, images: [{ id, name, width, height, created_at }] }   GET /api/library
+ *   addToLibrary({name, image, thumb}) -> image   POST /api/library   (image, thumb: JPEG blobs, made small by js/library.js)
+ *   deleteFromLibrary(id)              DELETE /api/library/:id
+ *   libraryUrl(id, "image" | "thumb") -> url  GET /api/library/:id/image|thumb   (the owner's only)
+ *
  * A request:
  *   { id, created_at, started_at, finished_at,
  *     status: "queued" | "running" | "completed" | "failed" | "cancelled",
@@ -71,7 +77,9 @@ const API = (() => {
 
   async function call(method, path, body) {
     const opts = { method, headers: {}, credentials: "same-origin" };
-    if (body instanceof Blob) {
+    if (body instanceof FormData) {
+      opts.body = body; // the browser sets the type, with its boundary
+    } else if (body instanceof Blob) {
       opts.body = body;
       opts.headers["content-type"] = body.type;
     } else if (body !== undefined) {
@@ -219,6 +227,26 @@ const API = (() => {
 
     videoUrl(r) {
       return `/api/requests/${encodeURIComponent(r.id)}/video`;
+    },
+
+    async listLibrary() {
+      return call("GET", "/api/library");
+    },
+
+    async addToLibrary({ name, image, thumb }) {
+      const form = new FormData();
+      form.append("name", name);
+      form.append("image", image, "image.jpg");
+      form.append("thumb", thumb, "thumb.jpg");
+      return call("POST", "/api/library", form);
+    },
+
+    async deleteFromLibrary(id) {
+      await call("DELETE", `/api/library/${encodeURIComponent(id)}`);
+    },
+
+    libraryUrl(id, which = "image") {
+      return `/api/library/${encodeURIComponent(id)}/${which}`;
     },
   };
 })();

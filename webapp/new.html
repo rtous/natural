@@ -17,6 +17,7 @@
     <nav>
       <a href="new.html" class="active">New video</a>
       <a href="requests.html">My requests <span class="badge" id="nav-active" hidden></span></a>
+      <a href="library.html">Library</a>
     </nav>
     <div class="user" id="user-in" hidden>
       <a class="user-link" href="account.html" id="user-link" aria-label="Account settings"><span class="avatar" id="user-avatar"></span><span class="user-name" id="user-name"></span></a>
@@ -78,6 +79,7 @@
                   <div class="dz-icon">⬆</div>
                   <div><b>Drop an image</b> or <span class="link">browse</span></div>
                   <div class="muted small">JPG, PNG or WebP, up to 20 MB</div>
+                  <div class="small dz-library" hidden>or <button type="button" class="link-btn" data-act="library">choose from your library</button></div>
                 </div>
                 <div class="dz-filled" hidden>
                   <img alt="">
@@ -98,6 +100,7 @@
                   <div class="dz-icon">⬆</div>
                   <div><b>Drop an image</b> or <span class="link">browse</span></div>
                   <div class="muted small">JPG, PNG or WebP, up to 20 MB</div>
+                  <div class="small dz-library" hidden>or <button type="button" class="link-btn" data-act="library">choose from your library</button></div>
                 </div>
                 <div class="dz-filled" hidden>
                   <img alt="">
@@ -365,6 +368,15 @@
     <p class="muted small">Choose an amount. You'll pay on Stripe's secure page and come back here.</p>
     <div class="pack-list" id="credit-packs"><span class="muted small">Loading…</span></div>
     <div class="dialog-actions"><button type="button" class="btn btn-ghost" id="credit-close">Cancel</button></div>
+  </dialog>
+
+  <dialog id="library-dialog" class="dialog dialog-wide" aria-labelledby="library-title">
+    <div class="row-between">
+      <h2 id="library-title">Choose from your library</h2>
+      <a class="small" href="library.html">Manage your library</a>
+    </div>
+    <div class="lib-grid lib-pick" id="library-pick"><span class="muted small">Loading…</span></div>
+    <div class="dialog-actions"><button type="button" class="btn btn-ghost" id="library-close">Cancel</button></div>
   </dialog>
 
   <div class="toast" id="toast" hidden></div>

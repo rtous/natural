@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Library · Mandy Videos</title>
+  <link rel="icon" type="image/png" href="img/favicon.png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/age.js"></script>
+</head>
+<body data-auth="required">
+  <header class="topbar">
+    <a class="brand" href="index.html"><img class="brand-mark" src="img/logo_black.png" alt=""> Mandy Videos</a>
+    <nav>
+      <a href="new.html">New video</a>
+      <a href="requests.html">My requests <span class="badge" id="nav-active" hidden></span></a>
+      <a href="library.html" class="active">Library</a>
+    </nav>
+    <div class="user" id="user-in" hidden>
+      <a class="user-link" href="account.html" id="user-link" aria-label="Account settings"><span class="avatar" id="user-avatar"></span><span class="user-name" id="user-name"></span></a>
+      <button class="link-btn small muted-link" id="sign-out">Sign out</button>
+    </div>
+    <div class="landing-actions" id="user-out" hidden>
+      <a class="btn btn-ghost-plain btn-sm" href="signin.html">Sign in</a>
+      <a class="btn btn-primary btn-sm" href="signup.html">Sign up free</a>
+    </div>
+  </header>
+
+  <main class="page narrow" id="library">
+    <div class="page-head row-between">
+      <div>
+        <h1>Library</h1>
+        <p class="muted">Your reference images, ready to use in a new video. <span id="lib-count"></span></p>
+      </div>
+      <label class="btn btn-primary" id="lib-add">
+        <input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+        + Add images
+      </label>
+    </div>
+
+    <p class="muted small">JPG, PNG or WebP. Large images are stored scaled down to 1024 pixels on their short side, which is more than the videos use.
+      Images stay here until you delete them.</p>
+
+    <div class="lib-grid" id="lib-grid" aria-live="polite"></div>
+
+    <div class="empty dropzone" id="lib-empty" hidden>
+      <div class="empty-icon">🖼</div>
+      <p><b>No images yet.</b></p>
+      <p class="muted">Drop images here, or add them with the button above. Then choose them in <a href="new.html">New video</a>.</p>
+    </div>
+  </main>
+
+  <footer class="site-foot">
+    <nav class="legal-links small">
+      <a href="about.html">About</a>
+      <a href="terms.html">Terms</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="refunds.html">Credits &amp; refunds</a>
+      <a href="acceptable-use.html">Acceptable use</a>
+    </nav>
+  </footer>
+
+  <dialog id="lib-delete" class="dialog" aria-labelledby="lib-delete-title">
+    <h3 id="lib-delete-title">Delete this image?</h3>
+    <p class="muted" id="lib-delete-text"></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-ghost" id="lib-delete-cancel">Keep it</button>
+      <button type="button" class="btn btn-danger" id="lib-delete-ok">Delete</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="js/shapes.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/library.js"></script>
+</body>
+</html>

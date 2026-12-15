@@ -16,6 +16,7 @@
     <nav>
       <a href="new.html">New video</a>
       <a href="requests.html">My requests <span class="badge" id="nav-active" hidden></span></a>
+      <a href="library.html">Library</a>
     </nav>
     <div class="user" id="user-in" hidden>
       <a class="user-link" href="account.html" id="user-link" aria-label="Account settings"><span class="avatar" id="user-avatar"></span><span class="user-name" id="user-name"></span></a>
@@ -36,7 +37,7 @@
     <h2>1. What we collect</h2>
     <ul>
       <li><b>Account data:</b> your name, email address (and when you confirmed it) and password. The password is stored only as a salted hash; we can't read it.</li>
-      <li><b>Your content:</b> the images and videos you upload (as references, or images as a video's first and last frame), your prompts and settings, and the videos generated for you.</li>
+      <li><b>Your content:</b> the images and videos you upload (as references, or images as a video's first and last frame), the images you keep in your library, your prompts and settings, and the videos generated for you.</li>
       <li><b>Credit and payments:</b> your credit balance, the price of each video, and the credit packs you buy (amount, date, status). Card details are entered on Stripe's page and never reach us.</li>
       <li><b>Technical data:</b> your IP address, browser and the pages and actions requested, kept in our hosting provider's logs for security and troubleshooting.</li>
     </ul>
@@ -66,7 +67,8 @@
     <ul>
       <li><b>Account data and credit balance:</b> while your account is open. You can delete your account yourself in <a href="account.html">Account settings</a>, or ask us at <a href="mailto:support@mandyvideos.com">support@mandyvideos.com</a>: your data, videos, prompts and files are deleted at once, except what this section says we keep.</li>
       <li><b>After you delete your account</b>, to prevent abuse: a code computed from your email address, from which we can't read the address, so that the free credit is given only once (for as long as we offer it) and the number of emails we send stays limited (a few days).</li>
-      <li><b>Images and reference videos you upload: we don't keep them.</b> They are deleted as soon as your video is finished (or fails, or is cancelled). Only a small preview stays next to your video in <i>My requests</i>, and goes with it. Files uploaded but never used are deleted after about one day.</li>
+      <li><b>Images and reference videos you upload for a video: we don't keep them.</b> They are deleted as soon as your video is finished (or fails, or is cancelled). Only a small preview stays next to your video in <i>My requests</i>, and goes with it. Files uploaded but never used are deleted after about one day.</li>
+      <li><b>Images in your library: until you delete them.</b> The images you add to your <i>Library</i> to reuse them are kept, scaled down, until you delete them there or delete your account.</li>
       <li><b>Generated videos: 24 hours.</b> They are then deleted automatically. You can delete them sooner yourself, with <i>Remove</i> in <i>My requests</i>.</li>
       <li><b>Prompts: we don't keep them.</b> Your prompt is shown next to your video in <i>My requests</i>, and is erased together with it: after 24 hours, or when you remove it.</li>
       <li><b>What is left of a request:</b> its settings (such as size and length), price and dates, without your prompt or files, for two more days. After that we keep only daily totals (how many videos were requested, their settings and price), which don't say who requested them. Our database provider's automatic backups, which we use only to recover from a failure, can hold erased data for a limited time (days to a few weeks).</li>

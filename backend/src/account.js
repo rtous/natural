@@ -3,6 +3,7 @@
 import { archiveUserRequests } from "./admin.js";
 import { passwordMatches, requireUser, SIGNED_OUT } from "./auth.js";
 import { addressHash } from "./email.js";
+import { libraryFiles } from "./library.js";
 import { filesOf } from "./requests.js";
 import { ACTIVE, cancelJob, save } from "./runpod.js";
 import { fail, json, now, readJson } from "./util.js";
@@ -28,7 +29,7 @@ export async function deleteAccount(request, env) {
 
   // The files go first: if the bucket fails, the account is still there to try again.
   const { results: uploads } = await env.DB.prepare("SELECT key FROM uploads WHERE user_id = ?").bind(user.id).all();
-  const keys = [...new Set([...rows.flatMap(filesOf), ...uploads.map((u) => u.key)])];
+  const keys = [...new Set([...rows.flatMap(filesOf), ...uploads.map((u) => u.key), ...(await libraryFiles(env, user.id))])];
   for (let i = 0; i < keys.length; i += R2_DELETE_MAX) await env.BUCKET.delete(keys.slice(i, i + R2_DELETE_MAX));
 
   const address = await addressHash(env, user.email);
@@ -39,7 +40,7 @@ export async function deleteAccount(request, env) {
                     SELECT ?, ? FROM users WHERE id = ? AND welcome_key IS NOT NULL`).bind(address, now(), user.id),
     // Never paid. The pending ones stay: they can still be paid (stripe.js, markPaid).
     env.DB.prepare("DELETE FROM credit_purchases WHERE user_id = ? AND status IN ('expired', 'failed')").bind(user.id),
-    env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id), // and its sessions, uploads and requests
+    env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id), // and its sessions, uploads, requests and library
   ]);
   return json({ ok: true }, 200, SIGNED_OUT);
 }
