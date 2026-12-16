@@ -21,7 +21,8 @@
  *   deleteAccount(password)                     DELETE /api/account      (the account and everything in it, for good)
  *   adminStats()                    -> numbers  GET /api/admin/stats   (admins only; backend/src/admin.js)
  *   creditPacks()                   -> { enabled, test_mode, packs }   GET /api/credit/packs
- *   buyCredit(pack)                             POST /api/credit/checkout   (goes to Stripe Checkout)
+ *   buyCredit(pack, back)                       POST /api/credit/checkout   (goes to Stripe Checkout; back "image":
+ *                                                  comes back to new-image.html, else to new.html)
  *
  * Every request belongs to a (free) account: it's where its progress and video are.
  *   createRequest(form)   -> request   PUT /api/uploads (each image, and the reference video), then POST /api/requests
@@ -30,9 +31,11 @@
  *   cancelRequest(id)     -> request   POST   /api/requests/:id/cancel
  *   deleteRequest(id)                  DELETE /api/requests/:id
  *   videoUrl(request)     -> url       GET    /api/requests/:id/video
+ *   createImage(input)    -> request   POST   /api/requests {media: "image", input}   (prompt only; free at Minimum quality)
+ *   imageUrl(request, inline) -> url   GET    /api/requests/:id/image[?inline=1]
  *
  * A request:
- *   { id, created_at, started_at, finished_at,
+ *   { id, media: "video" | "image", created_at, started_at, finished_at,
  *     status: "queued" | "running" | "completed" | "failed" | "cancelled",
  *     queue_position,           // when queued
  *     server_starting,          // queued while its GPU server starts (4 to 9 minutes)
@@ -55,7 +58,9 @@
  *     references: [{ name, width, height, thumb }],   // the 0 to 2 images, for display
  *     reference_video: { name, width, height, seconds, thumb } | null,
  *     payment: { amount, cents, method },          // what was taken from the credit
- *     output: { width, height, frames, seconds } } // when completed
+ *     output: { width, height, frames, seconds } } // when completed (an image's: width, height)
+ *   An image's input: { prompt, quality: "full" | "turbo4", size: "medium" | "large",
+ *                       aspect_ratio: "landscape" | "portrait" | "square", seed }; no images, no frames.
  */
 const API = (() => {
   const USER = "naturalai.user";
@@ -182,8 +187,8 @@ const API = (() => {
     async creditPacks() {
       return call("GET", "/api/credit/packs");
     },
-    async buyCredit(pack) {
-      const { url } = await call("POST", "/api/credit/checkout", { pack });
+    async buyCredit(pack, back) {
+      const { url } = await call("POST", "/api/credit/checkout", { pack, back });
       location.href = url;
     },
 
@@ -199,6 +204,10 @@ const API = (() => {
         Object.assign(body, { video_upload_id: ids[images.length], reference_video: { name, width, height, seconds, thumb } });
       }
       return call("POST", "/api/requests", body);
+    },
+
+    async createImage(input) {
+      return call("POST", "/api/requests", { media: "image", input });
     },
 
     async adminStats() {
@@ -219,6 +228,10 @@ const API = (() => {
 
     videoUrl(r) {
       return `/api/requests/${encodeURIComponent(r.id)}/video`;
+    },
+
+    imageUrl(r, inline = false) {
+      return `/api/requests/${encodeURIComponent(r.id)}/image${inline ? "?inline=1" : ""}`;
     },
   };
 })();

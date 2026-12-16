@@ -920,6 +920,73 @@ await check("a video that finishes after its account was deleted: its file is de
   assert.equal(sql(`SELECT status FROM credit_purchases WHERE id = '${session}'`)[0].status, "paid");
 });
 
+// ---------------------------------------------------------------------------- images
+
+await check("images: Full costs $0.99 at any size, goes to the image endpoint, and is served as a png", async () => {
+  const i = client(), to = "img" + email;
+  await i("POST", "/api/auth/signup", { name: "Img", email: to, password: "12345678" });
+  setCredit(to, 150);
+  const make = (over) => i("POST", "/api/requests", { media: "image",
+    input: { prompt: "a red fox", quality: "full", size: "large", aspect_ratio: "landscape", ...over } });
+  const r = await make({ prompt: "image full large" });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.media, "image");
+  assert.equal(r.data.payment.cents, 99);
+  assert.equal((await i("GET", "/api/auth/me")).data.credit_cents, 51);
+  const job = await jobFor("image full large");
+  assert.equal(job.endpoint, "image");
+  assert.deepEqual(Object.keys(job.input).sort(), ["aspect_ratio", "prompt", "quality", "seed", "size"]);
+  const { r: done } = await until(i, r.data.id, (x) => x.status === "completed");
+  assert.deepEqual(done.output, { width: 832, height: 480 });
+  const png = await i("GET", `/api/requests/${r.data.id}/image?inline=1`);
+  assert.equal(png.status, 200);
+  assert.equal(png.headers.get("content-type"), "image/png");
+  assert.match(png.headers.get("content-disposition"), /^inline; filename="natural_r_[\w-]+\.png"$/);
+  assert.match(png.data, /^fake png for job-/);
+  // Not enough credit for a second Full one.
+  const poor = await make({ size: "medium" });
+  assert.equal(poor.status, 402);
+  assert.match(poor.data.error, /enough credit for this image/);
+  // Bad settings: video-only sizes and qualities are refused.
+  for (const over of [{ size: "small" }, { quality: "turbo8" }, { aspect_ratio: "image" }, { prompt: " " }])
+    assert.equal((await make(over)).status, 400, JSON.stringify(over));
+  // Removing it deletes the png.
+  const [row] = sql(`SELECT video_key FROM requests WHERE id = '${r.data.id}'`);
+  assert.ok(inBucket(row.video_key), row.video_key);
+  assert.equal((await i("DELETE", `/api/requests/${r.data.id}`)).status, 200);
+  assert.ok(!inBucket(row.video_key));
+});
+
+await check("images: Minimum is free, needs a confirmed email, and is limited per day", async () => {
+  const i = client(), to = "free" + email;
+  await i("POST", "/api/auth/signup", { name: "Free", email: to, password: "12345678" });
+  const make = (prompt) => i("POST", "/api/requests", { media: "image",
+    input: { prompt, quality: "turbo4", size: "medium", aspect_ratio: "square" } });
+  const unconfirmed = await make("free 0");
+  assert.equal(unconfirmed.status, 403);
+  assert.match(unconfirmed.data.error, /confirm your email/);
+  sql(`UPDATE users SET verified_at = 1 WHERE email = '${to}'`);
+  const r = await make("free 1");
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.payment.cents, 0);
+  assert.equal((await i("GET", "/api/auth/me")).data.credit_cents, 0);
+  await until(i, r.data.id, (x) => x.status === "completed");
+  // The limit counts today's free images (MAX_FREE_IMAGES_PER_DAY, 50).
+  sql(`UPDATE requests SET created_at = ${Date.now()} WHERE id = '${r.data.id}'`);
+  const uid = sql(`SELECT id FROM users WHERE email = '${to}'`)[0].id;
+  const values = Array.from({ length: 49 }, (_, n) =>
+    `('r_fill${n}', '${uid}', ${Date.now()}, 'completed', '{}', '[]', '{"cents":0}', 'image', 'image')`).join(", ");
+  sql(`INSERT INTO requests (id, user_id, created_at, status, input, reference, payment, runpod_endpoint, media) VALUES ${values}`);
+  const over = await make("free 51");
+  assert.equal(over.status, 429, JSON.stringify(over.data));
+  // A failed free image: nothing to refund, and no error.
+  sql(`DELETE FROM requests WHERE id LIKE 'r_fill%'`);
+  const f = await make("fail free");
+  assert.equal(f.status, 200);
+  const { r: failed } = await until(i, f.data.id, (x) => x.status === "failed");
+  assert.match(failed.error, /this image couldn't be generated/);
+});
+
 await check("sign out", async () => {
   assert.equal((await a("POST", "/api/auth/signout")).status, 200);
   assert.equal((await a("GET", "/api/requests")).status, 401);

@@ -12,6 +12,13 @@ const PRICES = {
 };
 const FRAMES = [22, 56, 73, 124, 243];
 
+// Images, by quality, whatever the size (the owner's decision, 2026-12-17): Minimum (turbo4) is free,
+// Full $0.99. As webapp/js/pricing.js, IMAGE_PRICES.
+const IMAGE_PRICES = { turbo4: 0, full: 99 };
+
+/** An image's price in cents. */
+export const imagePriceCents = (input) => IMAGE_PRICES[input.quality];
+
 /** Free credit a new account gets when its email is confirmed (auth.js). "$10" is also written in
  * src/email.js and webapp/: index, signup, new, about, refunds and terms.html. */
 export const WELCOME_CENTS = 1000;
@@ -35,10 +42,11 @@ export function priceCents(input) {
 
 /** Takes `cents` from the user's credit, or fails if there isn't enough. One conditional UPDATE,
  * so two requests at once can't both spend the same credit. */
-export async function charge(env, userId, cents) {
+export async function charge(env, userId, cents, what = "video") {
+  if (!cents) return;
   const r = await env.DB.prepare("UPDATE users SET credit_cents = credit_cents - ? WHERE id = ? AND credit_cents >= ?")
     .bind(cents, userId, cents).run();
-  if (!r.meta.changes) fail(402, "You don't have enough credit for this video.");
+  if (!r.meta.changes) fail(402, `You don't have enough credit for this ${what}.`);
 }
 
 /** Gives a request's price back to its owner, once: the request's payment is marked refunded

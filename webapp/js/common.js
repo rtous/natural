@@ -31,6 +31,19 @@ const UI = {
     return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((cents || 0) / 100);
   },
   SIZE: { small: "Small", medium: "Medium", large: "Large", reference: "Image's own size" },
+
+  // Images (new-image.html): their own qualities and sizes. Times once a server is up, measured on
+  // the endpoint's A40 (image_generation/runpod/DEPLOY.md): Full 54 s at Medium, 99 s at Large;
+  // Minimum 4 to 8 s.
+  IMAGE_QUALITY: {
+    full: { label: "Full", wait: "About 1 to 2 min" },
+    turbo4: { label: "Minimum", wait: "A few seconds" },
+  },
+  /** [width, height] of an image, as image_generation/infer.py's SIZES. */
+  IMAGE_DIMS: {
+    medium: { landscape: [832, 480], portrait: [480, 832], square: [640, 640] },
+    large: { landscape: [1280, 720], portrait: [720, 1280], square: [960, 960] },
+  },
   SHAPE: { landscape: "Landscape", portrait: "Portrait", square: "Square", image: "As the image", video: "As the video" },
 
   /** What a request's images are for (image_use: "reference", "frames" or null). */
@@ -136,6 +149,7 @@ UI.here = () => {
   }
   document.getElementById("sign-out").addEventListener("click", async () => {
     Pending.clear();
+    sessionStorage.removeItem("naturalai.pending.image"); // the New image form's (js/new-image.js)
     await API.signOut();
     location.href = "index.html";
   });

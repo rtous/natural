@@ -1,6 +1,7 @@
 // A fake RunPod serverless API for local tests (node test/fake-runpod.mjs [port]), and a fake
 // Stripe API (POST /v1/checkout/sessions only) at the same address.
-// Two endpoints, as the real ones: "ref2va" refuses jobs without an image, "fl2va" takes 0 to 2.
+// Three endpoints, as the real ones: "ref2va" refuses jobs without an image, "fl2va" takes 0 to 2,
+// "image" takes a prompt only and finishes with a base64 "image".
 // /run downloads the images (as the real worker does), then the job goes IN_QUEUE (1 s),
 // IN_PROGRESS with the handler's progress updates (~3 s), and COMPLETED with a base64 "video".
 // Prompts containing: "fail" -> FAILED; "slow" -> stays IN_PROGRESS; "hook" -> /status never
@@ -23,6 +24,11 @@ function state(job) {
   }
   if (/fail oom/.test(p)) return { status: "FAILED", error: "OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB" };
   if (/fail/.test(p)) return { status: "FAILED", error: "ValueError: output 4096x32 is more elongated than 3:1" };
+  if (job.endpoint === "image") {
+    return { status: "COMPLETED", executionTime: 3000,
+             output: { encoding: "base64", image: Buffer.from("fake png for " + job.id).toString("base64"),
+                       meta: { width: 832, height: 480, seconds: 4.1 } } };
+  }
   return {
     status: "COMPLETED", executionTime: 3000,
     output: { encoding: "base64", video: Buffer.from("fake mp4 for " + job.id).toString("base64"), preview: null,
@@ -48,7 +54,8 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "POST" && (m = req.url.match(/^\/v2\/(\w+)\/run$/))) {
     const { input, webhook } = JSON.parse(body);
     const job = { id: `job-${++n}`, endpoint: m[1], input, webhook, created: Date.now(), cancelled: false };
-    if (!["ref2va", "fl2va"].includes(job.endpoint)) return send(404, { error: "endpoint not found" });
+    if (!["ref2va", "fl2va", "image"].includes(job.endpoint)) return send(404, { error: "endpoint not found" });
+    if (job.endpoint === "image" && (input.images || input.video || input.lora || input.frames)) return send(400, { error: "bad image input" });
     const images = input.images || [];
     if (job.endpoint === "ref2va" && !images.length && !input.video) return send(400, { error: "give at least one reference" });
     if (job.endpoint === "fl2va" && (images.length > 2 || input.video || input.match_composition === false)) return send(400, { error: "bad FL2VA input" });

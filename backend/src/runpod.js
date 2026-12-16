@@ -1,7 +1,7 @@
-// The RunPod endpoints (Ref2VA and FL2VA; endpointFor): sending jobs, reading their status, and turning a job's state into
+// The RunPod endpoints (Ref2VA and FL2VA for videos, endpointFor; images have their own): sending jobs, reading their status, and turning a job's state into
 // the request's. Job states: IN_QUEUE, IN_PROGRESS (with the handler's progress as `output`),
-// COMPLETED (`output`: {video, preview, encoding, meta}), FAILED (`error`), CANCELLED, TIMED_OUT.
-// See runpod/README.md.
+// COMPLETED (`output`: {video, preview, encoding, meta}, or {image, encoding, meta} from the image
+// endpoint), FAILED (`error`), CANCELLED, TIMED_OUT. See runpod/README.md and image_generation/runpod/README.md.
 
 import { refund } from "./credit.js";
 import { fromBase64, now } from "./util.js";
@@ -15,6 +15,9 @@ export const endpointFor = (env, imageUse) =>
 
 /** The endpoint a request's job was sent to (rows from before there were two: Ref2VA's). */
 export const endpointOf = (env, row) => row.runpod_endpoint || env.RUNPOD_ENDPOINT_ID;
+
+/** "video" or "image": what a request makes, for the messages. */
+export const mediaOf = (row) => (row.media === "image" ? "image" : "video");
 
 async function call(env, endpoint, method, path, body) {
   if (!env.RUNPOD_API_KEY || !endpoint) throw new Error("RunPod isn't configured (RUNPOD_API_KEY, RUNPOD_ENDPOINT_ID, RUNPOD_FL2VA_ENDPOINT_ID)");
@@ -62,7 +65,7 @@ export async function refreshFromRunpod(env, row) {
   // the webhook never came, give up on it after an hour.
   const patch = { checked_at: now() };
   if (r.status === 404 && now() - row.created_at > 3600e3)
-    Object.assign(patch, { status: "failed", error: "Something went wrong and this video couldn't be generated. Please try again.", finished_at: now() });
+    Object.assign(patch, { status: "failed", error: `Something went wrong and this ${mediaOf(row)} couldn't be generated. Please try again.`, finished_at: now() });
   else if (!r.ok) console.error(`RunPod /status ${row.runpod_job_id} answered ${r.status}: ${r.text.slice(0, 300)}`);
   return save(env, row, patch);
 }
@@ -94,9 +97,16 @@ async function patchFromJob(env, row, job) {
     case "COMPLETED": {
       const out = job.output || {};
       if (out.error) return { ...failed(row, out.error), started_at: startedAt };
-      const videoKey = await storeVideo(env, row, job, out);
-      if (!videoKey) return failed(row, "The video was made but isn't in the bucket.");
+      const videoKey = await storeResult(env, row, job, out);
+      if (!videoKey) return failed(row, `The ${mediaOf(row)} was made but isn't in the bucket.`);
       const meta = out.meta || {};
+      if (row.media === "image") {
+        return {
+          status: "completed", progress: 1, stage: null, step: null, steps: null,
+          started_at: startedAt, finished_at: t, video_key: videoKey,
+          output: JSON.stringify({ width: meta.width, height: meta.height }),
+        };
+      }
       const frames = meta.frames_used || meta.frames || null;
       return {
         status: "completed", progress: 1, stage: null, step: null, steps: null,
@@ -119,12 +129,16 @@ async function patchFromJob(env, row, job) {
 function failed(row, error) {
   const raw = rawError(error);
   console.error(`Request ${row.id} failed (job ${row.runpod_job_id}): ${raw}`);
-  return { status: "failed", finished_at: now(), stage: null, error: userError(raw) };
+  return { status: "failed", finished_at: now(), stage: null, error: userError(raw, mediaOf(row)) };
 }
 
 /** What the user is told. The real error goes to the log only (`npx wrangler tail`, or the Worker's
  * logs in Cloudflare): it's technical, and says how the Service works. */
-function userError(raw) {
+function userError(raw, media = "video") {
+  if (media === "image") {
+    if (/out of memory|OutOfMemory|timed? ?out/i.test(raw)) return "This image was too demanding to generate. Please try the Medium size.";
+    return "Something went wrong and this image couldn't be generated. Please try again.";
+  }
   if (/out of memory|OutOfMemory/i.test(raw)) return "This video was too demanding to generate. Please try a shorter length or a smaller size.";
   if (/timed? ?out/i.test(raw)) return "This video took too long to generate and was stopped. Please try a shorter length, a smaller size or Fast quality.";
   return "Something went wrong and this video couldn't be generated. Please try again.";
@@ -141,18 +155,21 @@ function rawError(error) {
   return msg.length > 500 ? msg.slice(0, 500) + "…" : msg;
 }
 
-/** Where the mp4 is in the bucket. The endpoint uploads it as <job id>/video.mp4 and returns a
- * presigned link; without a bucket it returns base64, which is stored here. */
-async function storeVideo(env, row, job, out) {
-  if (!out.video) return null;
+/** Where the result (mp4 or png) is in the bucket. The endpoints upload it, the video one as
+ * <job id>/video.mp4 and the image one as images/<job id>/image.png, and return a presigned link;
+ * without a bucket they return base64, which is stored here. */
+async function storeResult(env, row, job, out) {
+  const image = row.media === "image";
+  const data = image ? out.image : out.video;
+  if (!data) return null;
   if (out.encoding === "base64") {
-    const key = `videos/${row.id}.mp4`;
-    await env.BUCKET.put(key, fromBase64(out.video), { httpMetadata: { contentType: "video/mp4" } });
+    const key = image ? `images/${row.id}.png` : `videos/${row.id}.mp4`;
+    await env.BUCKET.put(key, fromBase64(data), { httpMetadata: { contentType: image ? "image/png" : "video/mp4" } });
     return key;
   }
-  let candidates = [`${job.id}/video.mp4`];
+  let candidates = [image ? `images/${job.id}/image.png` : `${job.id}/video.mp4`];
   try {
-    const parts = new URL(out.video).pathname.split("/").filter(Boolean).map(decodeURIComponent);
+    const parts = new URL(data).pathname.split("/").filter(Boolean).map(decodeURIComponent);
     // Path-style links start with the bucket's name, virtual-hosted ones don't.
     candidates = [parts.slice(1).join("/"), parts.join("/"), ...candidates];
   } catch { /* not a URL */ }

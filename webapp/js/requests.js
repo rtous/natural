@@ -26,7 +26,7 @@
       case "loading": return "Starting in a few minutes";
       case "preparing": return "Preparing";
       case "sampling": return r.steps ? `Step ${r.step} of ${r.steps}` : null; // the status already says "Generating"
-      case "decoding": return "Finishing the video";
+      case "decoding": return r.media === "image" ? "Finishing" : "Finishing the video";
       case "uploading": return "Saving";
       default: return null;
     }
@@ -52,9 +52,11 @@
   /** Queued while a GPU server starts: measured, 4 to 9 minutes. The text doesn't say that servers
    * are started on demand (the owner's choice). */
   function startingNote(r) {
-    return Date.now() - r.created_at < 10 * 60e3
-      ? "Our servers are busy right now. Your video will start processing in a few minutes. You can close this page."
-      : "Our servers are still busy, and this is taking longer than usual. Your video keeps its place, and you can cancel it for a full refund.";
+    const what = r.media === "image" ? "image" : "video";
+    // An image's server takes longer to start (~13 min measured, image_generation/runpod/DEPLOY.md).
+    return Date.now() - r.created_at < (r.media === "image" ? 15 : 10) * 60e3
+      ? `Our servers are busy right now. Your ${what} will start processing in a few minutes. You can close this page.`
+      : `Our servers are still busy, and this is taking longer than usual. Your ${what} keeps its place, and you can cancel it${r.payment?.cents ? " for a full refund" : ""}.`;
   }
 
   /** Finished requests: when they will be deleted (UI.KEEP_HOURS). */
@@ -64,6 +66,15 @@
 
   function chips(r) {
     const i = r.input;
+    if (r.media === "image") {
+      const [w, h] = r.output ? [r.output.width, r.output.height] : UI.IMAGE_DIMS[i.size]?.[i.aspect_ratio] || [];
+      return [
+        `<span class="chip">Image</span>`,
+        `<span class="chip ${i.quality === "full" ? "chip-strong" : ""}">${UI.IMAGE_QUALITY[i.quality]?.label || i.quality}</span>`,
+        `<span class="chip">${UI.SIZE[i.size]}${w ? ` · ${w}×${h}` : ""}</span>`,
+        `<span class="chip">${UI.SHAPE[i.aspect_ratio]}</span>`,
+      ].join("");
+    }
     const d = r.output || Shapes.outputDims(i, i.aspect_ratio === "video" ? r.reference_video : r.references[0]);
     let shape = UI.SHAPE[i.aspect_ratio];
     if (!["image", "video"].includes(i.aspect_ratio) && r.references.some((x) => !Shapes.matches(x.width, x.height, i.aspect_ratio)))
@@ -85,15 +96,25 @@
     return a.join("");
   }
 
+  /** The thumbnail: a finished image itself; else the files the request was made from. */
+  function thumb(r) {
+    if (r.media === "image") {
+      return r.status === "completed"
+        ? `<a class="req-image" href="${API.imageUrl(r, true)}" target="_blank" rel="noopener" title="Open the image"><img src="${API.imageUrl(r, true)}" alt="" loading="lazy"></a>`
+        : '<span class="no-image">Aa</span>';
+    }
+    return [...r.references, ...(r.reference_video ? [r.reference_video] : [])].map((x) => `<img src="${UI.esc(x.thumb)}" alt="">`).join("") +
+      (r.status === "completed" ? '<span class="play">▶</span>' : "") || '<span class="no-image">Aa</span>';
+  }
+
   function row(r) {
     const st = STATUS[r.status];
     const isOpen = open.has(r.id);
     const created = new Date(r.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
     return `
       <article class="req ${r.id === newId ? "req-new" : ""} ${isOpen ? "open" : ""}" data-id="${r.id}">
-        <div class="req-thumb ${r.status === "completed" ? "playable" : ""}">
-          ${[...r.references, ...(r.reference_video ? [r.reference_video] : [])].map((x) => `<img src="${UI.esc(x.thumb)}" alt="">`).join("") || (r.status === "completed" ? "" : '<span class="no-image">Aa</span>')}
-          ${r.status === "completed" ? '<span class="play">▶</span>' : ""}
+        <div class="req-thumb ${r.status === "completed" && r.media !== "image" ? "playable" : ""}">
+          ${thumb(r)}
         </div>
         <div class="req-body">
           <div class="req-top">
@@ -108,11 +129,11 @@
           <div class="req-more" ${isOpen ? "" : "hidden"}>
             <dl class="kv small">
               <dt>Requested</dt><dd>${created}</dd>
-              ${r.payment ? `<dt>Paid</dt><dd>${Pricing.fmt(r.payment.amount)}${r.payment.method === "credit" ? " from your credit" : ""}${r.payment.refunded ? " · refunded" : ""}</dd>` : ""}
+              ${r.payment ? `<dt>Paid</dt><dd>${!r.payment.cents ? "Free" : `${Pricing.fmt(r.payment.amount)}${r.payment.method === "credit" ? " from your credit" : ""}${r.payment.refunded ? " · refunded" : ""}`}</dd>` : ""}
               ${r.references.map((x, n) => `<dt>${r.image_use === "frames" ? ["First frame", "Last frame"][n] : `Image ${n + 1}`}</dt><dd>${UI.esc(x.name)} · ${x.width}×${x.height}</dd>`).join("")}
               ${r.input.audio_prompt ? `<dt>Audio</dt><dd>${UI.esc(r.input.audio_prompt)}</dd>` : ""}
               ${r.reference_video ? `<dt>Video 1</dt><dd>${UI.esc(r.reference_video.name)} · ${r.reference_video.seconds} s</dd>` : ""}
-              ${r.output ? `<dt>Result</dt><dd>${r.output.width}×${r.output.height} · ${r.output.frames} frames · ${r.output.seconds} s</dd>` : ""}
+              ${r.output ? `<dt>Result</dt><dd>${r.output.width}×${r.output.height}${r.media === "image" ? " · PNG" : ` · ${r.output.frames} frames · ${r.output.seconds} s`}</dd>` : ""}
               <dt>ID</dt><dd><code>${r.id}</code></dd>
             </dl>
           </div>
@@ -153,9 +174,10 @@
   function confirmCancel(r) {
     const price = r.payment ? Pricing.fmt(r.payment.amount) : null;
     const dlg = $("confirm");
-    $("confirm-text").textContent =
-      r.status === "running"
-        ? `It is already being generated, so ${price ? `the ${price} you paid won't be refunded` : "it won't be refunded"} and you won't get the video.`
+    $("confirm-text").textContent = r.payment && !r.payment.cents
+      ? `This ${r.media === "image" ? "image" : "video"} was free, so there's nothing to refund.`
+      : r.status === "running"
+        ? `It is already being generated, so ${price ? `the ${price} you paid won't be refunded` : "it won't be refunded"} and you won't get the ${r.media === "image" ? "image" : "video"}.`
         : `It hasn't started yet, so ${price ? `its full price (${price})` : "its full price"} goes back to your credit.`;
     dlg.returnValue = "";
     dlg.showModal();
@@ -175,9 +197,9 @@
       return render();
     }
     if (act === "download") {
-      const url = API.videoUrl(r);
-      if (!url) return UI.toast("This video can't be downloaded.", "error");
-      const a = Object.assign(document.createElement("a"), { href: url, download: `natural_${r.id}.mp4` });
+      const image = r.media === "image";
+      const url = image ? API.imageUrl(r) : API.videoUrl(r);
+      const a = Object.assign(document.createElement("a"), { href: url, download: `natural_${r.id}.${image ? "png" : "mp4"}` });
       return a.click();
     }
     if (act === "cancel") {

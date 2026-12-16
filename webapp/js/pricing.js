@@ -36,7 +36,13 @@ const Pricing = (() => {
     return priceOf(input.quality, tier(input), input.frames);
   }
 
+  // Images, by quality, whatever the size (the owner's decision, 2026-12-17): Minimum is free, Full
+  // $0.99. The backend's copy: backend/src/credit.js, IMAGE_PRICES.
+  const IMAGE_PRICES = { turbo4: 0, full: 99 };
+  /** An image's price in dollars. */
+  const imagePrice = (quality) => IMAGE_PRICES[quality] / 100;
+
   const fmt = (n) => new Intl.NumberFormat("en-US", { style: "currency", currency: CURRENCY }).format(n);
 
-  return { PRICES, tier, price, priceOf, fmt };
+  return { PRICES, tier, price, priceOf, imagePrice, fmt };
 })();

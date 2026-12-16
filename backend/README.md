@@ -8,11 +8,20 @@ The webapp's backend: one **Cloudflare Worker** serving the pages ([`../webapp`]
 | emails: confirming the address, forgotten password | `src/email.js` · D1 `email_tokens` |
 | deleting the account | `src/account.js` · D1 `welcome_claims` |
 | images (0 to 2 per video) and a reference video (mp4, up to 10 MB; the browser makes it small) | uploaded by the browser to R2 (`uploads/`), given to RunPod as a signed link valid 24 h |
-| video requests | `src/requests.js` · D1 `requests` |
+| video and image requests | `src/requests.js` · D1 `requests` (`media`: video or image) |
 | RunPod: jobs, status, progress, cancel | `src/runpod.js` |
 | videos | written to R2 by the endpoint (`<job id>/video.mp4`), streamed to their owner only |
 | admin dashboard | `src/admin.js` · D1 `users.is_admin`, `request_stats` |
 | routes | `src/index.js` · schema: `migrations/` · settings: `wrangler.jsonc` |
+
+## Images
+
+Made from a prompt alone on their own endpoint (`RUNPOD_IMAGE_ENDPOINT_ID`; [`image_generation/runpod`](../image_generation/runpod/README.md)), and otherwise handled like videos: a row in `requests` with `media = 'image'` (migration 0011), the same queue, webhook, cron, refunds, 24-hour deletion and *My requests*. The endpoint uploads `images/<job id>/image.png` to the same bucket; it's served to its owner by `GET /api/requests/:id/image` (`?inline=1` to show it in the page). Quality `turbo4` (the form's "Minimum") or `full`, size `medium` or `large`, shape landscape, portrait or square.
+
+- **Price:** Full $0.99 at either size, Minimum free (`IMAGE_PRICES` in `src/credit.js` and `webapp/js/pricing.js`).
+- **Free images** need a confirmed email, and stop at **`MAX_FREE_IMAGES_PER_DAY`** (50, not in `wrangler.jsonc`) per user per 24 h: they cost GPU time and nothing else limits them.
+- **The RunPod key** (`RUNPOD_API_KEY`) must have access to the image endpoint too. Without it every image fails at once with "We couldn't start this image", and Full ones are refunded.
+- **Cold starts are slow:** about 13 minutes on the first test (2026-12-17), against 4–9 for videos.
 
 ## How a video goes through it
 

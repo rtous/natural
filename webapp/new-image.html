@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>New image · Mandy Videos</title>
+  <link rel="icon" type="image/png" href="img/favicon.png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/age.js"></script>
+</head>
+<body data-auth="optional">
+  <header class="topbar">
+    <a class="brand" href="index.html"><img class="brand-mark" src="img/logo_black.png" alt=""> Mandy Videos</a>
+    <nav>
+      <a href="new.html">New video</a>
+      <a href="new-image.html" class="active">New image</a>
+      <a href="requests.html">My requests <span class="badge" id="nav-active" hidden></span></a>
+    </nav>
+    <div class="user" id="user-in" hidden>
+      <a class="user-link" href="account.html" id="user-link" aria-label="Account settings"><span class="avatar" id="user-avatar"></span><span class="user-name" id="user-name"></span></a>
+      <button class="link-btn small muted-link" id="sign-out">Sign out</button>
+    </div>
+    <div class="landing-actions" id="user-out" hidden>
+      <a class="btn btn-ghost-plain btn-sm" href="signin.html">Sign in</a>
+      <a class="btn btn-primary btn-sm" href="signup.html">Sign up free</a>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <h1>New image</h1>
+      <p class="muted">Describe your image. Your request joins the queue and you can follow it in <a href="requests.html">My requests</a>.</p>
+      <div class="credit-bar" id="credit" hidden>
+        <span class="muted">Your credit</span> <b id="credit-amount"></b>
+        <span class="muted small">· Full quality images are paid from it; Minimum quality is free</span>
+        <button type="button" class="btn btn-ghost btn-sm" id="credit-add">Add credit</button>
+      </div>
+      <div class="hint warn small" id="verify" hidden>
+        <b>Confirm your email<span id="verify-credit"></span>.</b> We sent a link to <span id="verify-email"></span>; check your spam folder too.
+        <button type="button" class="link-btn" id="verify-resend">Send it again</button>
+        <div class="small">Wrong address? Sign out and create another account with the right one.</div>
+      </div>
+    </div>
+
+    <form id="form" class="layout" novalidate>
+      <div class="col-main">
+
+        <div class="hint small" id="last-form" hidden>This is your last image, ready to try a variation: change what you like and press Generate.
+          <button type="button" class="link-btn" id="start-over">Start over</button></div>
+
+        <!-- Content rules: the same as for videos -->
+        <div class="alert alert-danger" id="rules" role="note">
+          <div class="alert-icon">⚠</div>
+          <div>
+            <b>Prohibited content:</b> content involving minors, depictions of violence, and images or videos of real individuals, whether in their original or altered form.
+            Requests that violate these terms will be refused and <b>may be reported to the competent authorities</b>.
+            For full details, please consult our <a href="acceptable-use.html">Acceptable Use Policy</a>.
+          </div>
+        </div>
+
+        <!-- 1. Prompt -->
+        <section class="card">
+          <h2><span class="step">1</span> Prompt</h2>
+          <label class="field-label" for="prompt">Your prompt</label>
+          <p class="muted small">Describe the whole image: who or what is in it, the place, the light and the style. In English if you can.</p>
+          <textarea id="prompt" rows="5" maxlength="2000" placeholder="A red fox sitting in fresh snow at dawn, soft golden light, wildlife photo."></textarea>
+          <div class="row-between small">
+            <button type="button" class="link-btn" id="example">Use an example</button>
+            <span class="muted" id="prompt-count">0 characters</span>
+          </div>
+          <div class="field-error" id="err-prompt" hidden>Please write a prompt.</div>
+        </section>
+
+        <!-- 2. Quality -->
+        <section class="card">
+          <h2><span class="step">2</span> Quality</h2>
+          <div class="option-grid two" id="quality">
+            <label class="option">
+              <input type="radio" name="quality" value="full" checked>
+              <div class="option-body">
+                <div class="option-title">Full <span class="tag">Default</span></div>
+                <div class="option-dims" data-price="full"></div>
+                <div class="muted small">The best result, with the finest detail. About a minute once it starts.</div>
+              </div>
+            </label>
+            <label class="option">
+              <input type="radio" name="quality" value="turbo4">
+              <div class="option-body">
+                <div class="option-title">Minimum</div>
+                <div class="option-dims" data-price="turbo4"></div>
+                <div class="muted small">Ready in seconds, a bit smoother and less detailed. Good for trying out prompts.</div>
+              </div>
+            </label>
+          </div>
+          <p class="muted small" id="free-note" hidden>Free images need a confirmed email, and you can make up to 50 a day.</p>
+        </section>
+
+        <!-- 3. Size and shape -->
+        <section class="card">
+          <h2><span class="step">3</span> Size</h2>
+          <div class="option-grid two" id="size">
+            <label class="option">
+              <input type="radio" name="size" value="medium" checked>
+              <div class="option-body">
+                <div class="option-title">Medium <span class="tag">Default</span></div>
+                <div class="option-dims" data-size="medium">—</div>
+                <div class="muted small">480p. Faster.</div>
+              </div>
+            </label>
+            <label class="option">
+              <input type="radio" name="size" value="large">
+              <div class="option-body">
+                <div class="option-title">Large</div>
+                <div class="option-dims" data-size="large">—</div>
+                <div class="muted small">720p. Sharper; takes about twice as long.</div>
+              </div>
+            </label>
+          </div>
+          <div class="sub-label">Shape</div>
+          <div class="segmented" id="aspect">
+            <label><input type="radio" name="aspect" value="landscape" checked><span><i class="shape shape-l"></i>Landscape<small>~16:9</small></span></label>
+            <label><input type="radio" name="aspect" value="portrait"><span><i class="shape shape-p"></i>Portrait<small>~9:16</small></span></label>
+            <label><input type="radio" name="aspect" value="square"><span><i class="shape shape-s"></i>Square<small>1:1</small></span></label>
+          </div>
+        </section>
+      </div>
+
+      <!-- Summary -->
+      <aside class="col-side">
+        <div class="card summary">
+          <h2>Summary</h2>
+          <dl class="kv">
+            <dt>Image</dt><dd id="sum-dims">—</dd>
+            <dt>Quality</dt><dd id="sum-quality">—</dd>
+            <dt>Wait</dt><dd id="sum-time">—</dd>
+            <dt>Price</dt><dd id="sum-price">—</dd>
+          </dl>
+          <button type="submit" class="btn btn-primary btn-block" id="submit">Generate</button>
+          <p class="muted small center" id="sum-pay-note" hidden>Signing up is <b>free, and you get $10 of credit</b> when you confirm your email. Your account is where you follow your image's progress and download it.</p>
+          <p class="muted small center">Requests are processed in order. If our servers are busy, yours can take a few more minutes to start.</p>
+          <p class="muted small center">Your image is kept for <b>24 hours</b> after it's ready, then deleted with your prompt.</p>
+        </div>
+      </aside>
+    </form>
+  </main>
+
+  <footer class="site-foot">
+    <nav class="legal-links small">
+      <a href="about.html">About</a>
+      <a href="terms.html">Terms</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="refunds.html">Credits &amp; refunds</a>
+      <a href="acceptable-use.html">Acceptable use</a>
+    </nav>
+  </footer>
+
+  <dialog id="credit-dialog" class="dialog">
+    <h2>Add credit</h2>
+    <p class="muted small">Choose an amount. You'll pay on Stripe's secure page and come back here.</p>
+    <div class="pack-list" id="credit-packs"><span class="muted small">Loading…</span></div>
+    <div class="dialog-actions"><button type="button" class="btn btn-ghost" id="credit-close">Cancel</button></div>
+  </dialog>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="js/shapes.js"></script>
+  <script src="js/pricing.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/new-image.js"></script>
+</body>
+</html>

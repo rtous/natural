@@ -55,15 +55,17 @@ async function stripeApi(env, method, path, params) {
   return data;
 }
 
-/** POST /api/credit/checkout {pack}: creates a Checkout session; returns {url} to send the user to. */
+/** POST /api/credit/checkout {pack, back}: creates a Checkout session; returns {url} to send the user to.
+ * back "image": Stripe returns to the New image page, else to New video. */
 export async function checkout(request, env) {
   const user = await requireUser(request, env);
   if (!env.STRIPE_SECRET_KEY) fail(501, "Buying credit isn't available yet.");
-  const { pack } = await readJson(request);
+  const { pack, back } = await readJson(request);
   const p = PACKS[pack];
   if (!p) fail(400, "Unknown credit pack.");
 
   const base = origin(env, request);
+  const page = back === "image" ? "new-image.html" : "new.html";
   let session;
   try {
     session = await stripeApi(env, "POST", "checkout/sessions", {
@@ -78,8 +80,8 @@ export async function checkout(request, env) {
       customer_email: user.email,
       client_reference_id: user.id,
       metadata: { user_id: user.id, pack, credit_cents: p.credit_cents },
-      success_url: `${base}/new.html?credit=paid`,
-      cancel_url: `${base}/new.html?credit=cancelled`,
+      success_url: `${base}/${page}?credit=paid`,
+      cancel_url: `${base}/${page}?credit=cancelled`,
     });
   } catch (e) {
     console.error(e.stack || e);

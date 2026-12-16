@@ -14,7 +14,8 @@ const day = (column) => `date(${column} / 1000, 'unixepoch')`;
 // The requests table in request_stats's columns. The size is the priced one, as tier() in credit.js.
 const GROUPED = (where) => `
   SELECT ${day("created_at")} AS day, status,
-    CASE WHEN image_use IS NOT NULL THEN image_use
+    CASE WHEN media = 'image' THEN 'image'
+         WHEN image_use IS NOT NULL THEN image_use
          WHEN runpod_endpoint IS NULL THEN 'reference' -- from before migration 0004
          ELSE 'prompt' END AS kind,
     json_extract(input, '$.quality') AS quality,

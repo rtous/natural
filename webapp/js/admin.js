@@ -12,7 +12,7 @@
     { key: "sales_cents", title: "Credit sold", format: UI.money },
   ];
   const BREAKDOWN = {
-    kind: { title: "Made from", labels: { reference: "References", frames: "First / last frame", prompt: "Prompt only" } },
+    kind: { title: "Made from", labels: { reference: "References", frames: "First / last frame", prompt: "Prompt only", image: "Image" } },
     quality: { title: "Quality", labels: { full: "Full", turbo8: "Balanced", turbo4: "Fast" } },
     size: { title: "Size", labels: { small: "Small", medium: "Medium", large: "Large" } },
   };

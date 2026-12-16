@@ -34,6 +34,7 @@
     </div>
     <div class="hero-cta" id="cta-in" hidden>
       <a class="btn btn-primary btn-lg" href="new.html">Make a video</a>
+      <a class="btn btn-primary btn-lg" href="new-image.html">Make an image</a>
     </div>
   </main>
 
@@ -57,7 +58,7 @@
       history.replaceState(null, "", location.pathname);
     }
     // Signed in already: the top bar shows who (name, or email if there's none) with Sign out,
-    // instead of Sign in / Sign up, and the main button says "Make a video".
+    // instead of Sign in / Sign up, and the main buttons say "Make a video" and "Make an image".
     const user = API.currentUser();
     if (user) {
       const $ = (id) => document.getElementById(id);

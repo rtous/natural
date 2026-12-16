@@ -9,7 +9,8 @@ A web interface for requesting videos from the Ref2VA and FL2VA endpoints. Its b
 | `index.html` | **Landing page**: the NaturalAI tagline, sign up and sign in. "Get started" goes straight to the form. Signing up is free. |
 | `forgot.html`, `reset.html`, `confirm.html` | asking for a password link, choosing the new password, and confirming the email: the last two open from emails ([`backend/README.md`](../backend/README.md#email)) |
 | `new.html` | **New video**, open to everyone: 0 to 2 images (as references, or as first and last frame), prompt, length (5 s by default), quality (Full by default) and, under *Advanced settings* (closed at first), shape (the image's, or landscape/portrait/square with a composition choice), size (small by default, or the image's own). Shows the price and the user's credit, with *Add credit* (credit packs through Stripe). On submit, a signed-out user signs up (free) or signs in first, since an account is where a video's progress and download are; the form is kept meanwhile. Without enough credit, *Add credit* opens. |
-| `requests.html` | **My requests** (signed in): status (queued, generating, ready, failed, cancelled), progress and queue position; download, cancel, remove. |
+| `new-image.html` | **New image**, open to everyone: a prompt, quality (Full, $0.99, or Minimum, free), size (Medium or Large) and shape. Free images need a confirmed email. Signing up, credit and *Add credit* work as in New video (`js/new-image.js`). |
+| `requests.html` | **My requests** (signed in), videos and images together: status (queued, generating, ready, failed, cancelled), progress and queue position; download, cancel, remove. |
 | `account.html` | **Account settings** (signed in), from the avatar and name in the top bar: name, email and credit, and deleting the account, which asks for the password ([`backend/README.md`](../backend/README.md#deleting-an-account)). |
 | `admin.html` | **Admin dashboard**, only for admins ([`backend/README.md`](../backend/README.md#admin-dashboard)). |
 | `signup.html`, `signin.html` | Accounts. They go back to where the user came from (`?next=`). |
@@ -39,7 +40,7 @@ See [`backend/README.md`](../backend/README.md) (`npm test`, or `wrangler dev` w
 - `js/shapes.js`: output dimensions, mirroring `SIZES` and `dims_from_image` in `infer.py`, so the form shows the exact video size.
 - `js/pricing.js`: prices.
 - `js/video.js`: reference videos, made small.
-- `js/new.js`, `js/requests.js`, `js/account.js`, `js/auth.js`: the pages. `js/common.js`: shared helpers. `css/style.css`: styles, light and dark.
+- `js/new.js`, `js/new-image.js`, `js/requests.js`, `js/account.js`, `js/auth.js`: the pages. `js/common.js`: shared helpers. `css/style.css`: styles, light and dark.
 
 **Audio prompt:** a second, optional text ("Atmospheric background music." by default) for music and sounds. It's stored apart (`input.audio_prompt`); the backend adds it after the prompt, as the endpoint takes one (`fullPrompt` in `backend/src/requests.js`).
 

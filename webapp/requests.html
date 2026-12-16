@@ -16,6 +16,7 @@
     <a class="brand" href="index.html"><img class="brand-mark" src="img/logo_black.png" alt=""> Mandy Videos</a>
     <nav>
       <a href="new.html">New video</a>
+      <a href="new-image.html">New image</a>
       <a href="requests.html" class="active">My requests <span class="badge" id="nav-active" hidden></span></a>
     </nav>
     <div class="user" id="user-in" hidden>
@@ -34,11 +35,14 @@
         <h1>My requests</h1>
         <p class="muted" id="subtitle">Loading…</p>
       </div>
-      <a class="btn btn-primary" href="new.html">+ New video</a>
+      <div class="row-gap">
+        <a class="btn btn-primary" href="new.html">+ New video</a>
+        <a class="btn btn-primary" href="new-image.html">+ New image</a>
+      </div>
     </div>
 
     <div class="keep-note small" role="note">
-      <b>Videos are deleted 24 hours after they finish</b>, together with their prompt. The files you uploaded are deleted as soon as the video is done.
+      <b>Videos and images are deleted 24 hours after they finish</b>, together with their prompt. The files you uploaded are deleted as soon as the video is done.
       Download the ones you want to keep.
     </div>
 
@@ -54,8 +58,11 @@
     <div class="empty" id="empty" hidden>
       <div class="empty-icon">🎬</div>
       <p><b>No requests here.</b></p>
-      <p class="muted">Videos you request appear here, with their progress.</p>
-      <a class="btn btn-primary" href="new.html">Make a video</a>
+      <p class="muted">Videos and images you request appear here, with their progress.</p>
+      <div class="row-gap center-row">
+        <a class="btn btn-primary" href="new.html">Make a video</a>
+        <a class="btn btn-primary" href="new-image.html">Make an image</a>
+      </div>
     </div>
 
   </main>

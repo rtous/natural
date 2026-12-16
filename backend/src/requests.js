@@ -1,10 +1,11 @@
-// Video requests: uploading the images, creating, listing, cancelling and deleting
-// requests, the video download, and RunPod's links (the image it downloads, the webhook it calls).
+// Video and image requests: uploading the images, creating, listing, cancelling and deleting
+// requests, the video or image download, and RunPod's links (the image it downloads, the webhook it
+// calls). Images (`media` "image", createImage) are made from a prompt alone, on their own endpoint.
 
 import { archiveRequests } from "./admin.js";
 import { requireUser } from "./auth.js";
-import { charge, priceCents, tier } from "./credit.js";
-import { ACTIVE, applyJob, cancelJob, endpointFor, endpointOf, jobsInProgress, refreshFromRunpod, runJob, save } from "./runpod.js";
+import { charge, imagePriceCents, priceCents, tier } from "./credit.js";
+import { ACTIVE, applyJob, cancelJob, endpointFor, endpointOf, jobsInProgress, mediaOf, refreshFromRunpod, runJob, save } from "./runpod.js";
 import { fail, json, newId, now, origin, readJson, sign, verify } from "./util.js";
 import "../../webapp/js/guides.js"; // the guided prompts, shared with the form: a plain script, sets globalThis.Guides
 
@@ -223,11 +224,93 @@ function checkReference(r) {
   return { name: String(r.name || "image").slice(0, 200), width, height, thumb };
 }
 
+// ---------------------------------------------------------------------------- images
+
+const IMAGE_QUALITIES = ["turbo4", "full"]; // the form's Minimum and Full
+const IMAGE_SIZES = ["medium", "large"];    // 480p and 720p (image_generation/infer.py, SIZES)
+
+/** POST /api/requests {media: "image", input: {prompt, quality, size, aspect_ratio}}: queues an image.
+ * Free ones (Minimum quality) need a confirmed email, and are limited per day (MAX_FREE_IMAGES_PER_DAY),
+ * since they cost GPU time and nothing else limits them. */
+async function createImage(request, env, user, body) {
+  const i = body.input;
+  if (!i || typeof i !== "object") fail(400, "Missing the image's settings.");
+  const prompt = String(i.prompt || "").trim();
+  if (!prompt) fail(400, "Please write a prompt.");
+  if (prompt.length > 2000) fail(400, "The prompt is too long (2000 characters at most).");
+  if (!IMAGE_QUALITIES.includes(i.quality)) fail(400, "Unknown quality.");
+  if (!IMAGE_SIZES.includes(i.size)) fail(400, "Unknown size.");
+  if (!["landscape", "portrait", "square"].includes(i.aspect_ratio)) fail(400, "Unknown shape.");
+  const input = { prompt, quality: i.quality, size: i.size, aspect_ratio: i.aspect_ratio, seed: newSeed() };
+  const endpoint = env.RUNPOD_IMAGE_ENDPOINT_ID;
+  if (!endpoint) fail(503, "Images aren't available yet.");
+
+  const cents = imagePriceCents(input);
+  if (!cents) {
+    if (!user.verified_at) fail(403, "Please confirm your email to make free images. We sent you a link.");
+    const today = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM requests WHERE user_id = ? AND media = 'image' AND created_at > ?
+       AND COALESCE(json_extract(payment, '$.cents'), 0) = 0`,
+    ).bind(user.id, now() - 86400e3).first("n");
+    if (today >= limit(env, "MAX_FREE_IMAGES_PER_DAY", 50))
+      fail(429, "You've made a lot of free images today. Please try again tomorrow, or use Full quality.");
+  }
+  await checkBusy(env);
+  await charge(env, user.id, cents, "image");
+  const row = newRow(user, { media: "image", input, cents, endpoint, imageUse: null, references: [] });
+  await insertAndRun(env, request, row, endpoint, () => ({ ...input }), []);
+  return json(await toApi(env, row));
+}
+
+async function checkBusy(env) {
+  const busy = await env.DB.prepare("SELECT COUNT(*) AS n FROM requests WHERE status IN ('queued', 'running')").first("n");
+  if (busy >= limit(env, "MAX_QUEUE", 30)) fail(503, "We're very busy right now. Please try again in a few minutes.");
+}
+
+function newRow(user, { media, input, cents, endpoint, imageUse, references, imageUps = [], videoUp = null, refVideo = null }) {
+  return {
+    id: newId("r_"), user_id: user.id, created_at: now(), started_at: null, finished_at: null,
+    status: "queued", progress: 0, stage: null, step: null, steps: null, error: null,
+    input: JSON.stringify(input), reference: JSON.stringify(references), image_use: imageUse, output: null,
+    payment: JSON.stringify({ amount: cents / 100, cents, method: "credit" }),
+    upload_key: imageUps[0]?.key ?? null, upload_key_2: imageUps[1]?.key ?? null,
+    upload_key_video: videoUp?.key ?? null, reference_video: refVideo && JSON.stringify(refVideo.video),
+    runpod_endpoint: endpoint, runpod_job_id: null, video_key: null, checked_at: null, deleted_at: null, media,
+  };
+}
+
+/** Saves a new request (its price already taken) and sends its job: makeJob() returns the endpoint's
+ * input. If saving fails the price goes back; if sending fails the request fails, and save() refunds it. */
+async function insertAndRun(env, request, row, endpoint, makeJob, ups) {
+  try {
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO requests (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`)
+        .bind(...Object.values(row)),
+      ...ups.map((up) => env.DB.prepare("UPDATE uploads SET used = 1 WHERE id = ?").bind(up.id)),
+    ]);
+  } catch (e) {
+    const { cents } = JSON.parse(row.payment);
+    if (cents) await env.DB.prepare("UPDATE users SET credit_cents = credit_cents + ? WHERE id = ?").bind(cents, row.user_id).run();
+    throw e;
+  }
+  try {
+    const webhook = `${origin(env, request)}/api/runpod/webhook/${row.id}?sig=${await sign(env, `webhook:${row.id}`)}`;
+    const jobId = await runJob(env, endpoint, await makeJob(), webhook);
+    await save(env, row, { runpod_job_id: jobId, checked_at: now() });
+  } catch (e) {
+    console.error(`Request ${row.id}: ${e.stack || e}`);
+    await save(env, row, { status: "failed", finished_at: now(), error: `We couldn't start this ${mediaOf(row)}. Please try again.` });
+  }
+}
+
+// ---------------------------------------------------------------------------- videos
+
 /** POST /api/requests {input, image_use, upload_ids, references, video_upload_id, reference_video}:
- * queues a video (checkImages, checkVideo). */
+ * queues a video (checkImages, checkVideo); with {media: "image", input}, an image (createImage). */
 export async function create(request, env) {
   const user = await requireUser(request, env);
   const body = await readJson(request);
+  if (body.media === "image") return createImage(request, env, user, body);
   const { imageUse: use, uploadIds, references } = checkImages(body);
   const refVideo = checkVideo(body);
   const imageUse = refVideo ? "reference" : use;
@@ -235,8 +318,7 @@ export async function create(request, env) {
   const endpoint = endpointFor(env, imageUse);
   if (!endpoint) fail(503, "Videos without a reference image aren't available yet.");
 
-  const busy = await env.DB.prepare("SELECT COUNT(*) AS n FROM requests WHERE status IN ('queued', 'running')").first("n");
-  if (busy >= limit(env, "MAX_QUEUE", 30)) fail(503, "We're very busy right now. Please try again in a few minutes.");
+  await checkBusy(env);
 
   const ups = [];
   for (const id of [...uploadIds, ...(refVideo ? [refVideo.uploadId] : [])]) {
@@ -252,28 +334,8 @@ export async function create(request, env) {
   // The price comes out of the user's credit now; failed or cancelled-while-queued videos give it back.
   const cents = priceCents(input);
   await charge(env, user.id, cents);
-  const row = {
-    id: newId("r_"), user_id: user.id, created_at: now(), started_at: null, finished_at: null,
-    status: "queued", progress: 0, stage: null, step: null, steps: null, error: null,
-    input: JSON.stringify(input), reference: JSON.stringify(references), image_use: imageUse, output: null,
-    payment: JSON.stringify({ amount: cents / 100, cents, method: "credit" }),
-    upload_key: imageUps[0]?.key ?? null, upload_key_2: imageUps[1]?.key ?? null,
-    upload_key_video: videoUp?.key ?? null, reference_video: refVideo && JSON.stringify(refVideo.video),
-    runpod_endpoint: endpoint, runpod_job_id: null, video_key: null, checked_at: null, deleted_at: null,
-  };
-  try {
-    await env.DB.batch([
-      env.DB.prepare(`INSERT INTO requests (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`)
-        .bind(...Object.values(row)),
-      ...ups.map((up) => env.DB.prepare("UPDATE uploads SET used = 1 WHERE id = ?").bind(up.id)),
-    ]);
-  } catch (e) {
-    await env.DB.prepare("UPDATE users SET credit_cents = credit_cents + ? WHERE id = ?").bind(cents, user.id).run();
-    throw e;
-  }
-
-  try {
-    const webhook = `${origin(env, request)}/api/runpod/webhook/${row.id}?sig=${await sign(env, `webhook:${row.id}`)}`;
+  const row = newRow(user, { media: "video", input, cents, endpoint, imageUse, references, imageUps, videoUp, refVideo });
+  await insertAndRun(env, request, row, endpoint, async () => {
     const { audio_prompt, guide, ...job } = input; // the endpoint takes one prompt
     const tag = (text) => tagFiles(text, imageUps.length, !!videoUp);
     job.prompt = guide
@@ -285,12 +347,8 @@ export async function create(request, env) {
     }
     if (imageUps.length) job.images = await Promise.all(imageUps.map((up) => fileLink(env, request, up.key)));
     if (videoUp) Object.assign(job, { video: await fileLink(env, request, videoUp.key), ref_video_short_edge: REF_VIDEO_SHORT_EDGE });
-    const jobId = await runJob(env, endpoint, job, webhook);
-    await save(env, row, { runpod_job_id: jobId, checked_at: now() });
-  } catch (e) {
-    console.error(`Request ${row.id}: ${e.stack || e}`);
-    await save(env, row, { status: "failed", finished_at: now(), error: "We couldn't start this video. Please try again." });
-  }
+    return job;
+  }, ups);
   return json(await toApi(env, row));
 }
 
@@ -303,7 +361,7 @@ async function toApi(env, row, positions, starting) {
   const ref = parse(row.reference);
   const references = Array.isArray(ref) ? ref : ref?.thumb ? [ref] : []; // one object before migration 0004
   return {
-    id: row.id, created_at: row.created_at, started_at: row.started_at, finished_at: row.finished_at,
+    id: row.id, media: mediaOf(row), created_at: row.created_at, started_at: row.started_at, finished_at: row.finished_at,
     status: row.status, queue_position: row.status === "queued" ? positions?.get(row.id) ?? null : null,
     server_starting: row.status === "queued" && !!starting?.has(endpointOf(env, row)),
     progress: row.progress, stage: row.stage, step: row.step, steps: row.steps, error: row.error,
@@ -388,7 +446,7 @@ export async function remove(request, env, id) {
 
 /** Everything a request may have in the bucket. */
 export const filesOf = (r) => [r.upload_key, r.upload_key_2, r.upload_key_video, r.video_key, ...jobFiles(r.runpod_job_id)].filter(Boolean);
-const jobFiles = (jobId) => (jobId ? [`${jobId}/video.mp4`, `${jobId}/preview.png`] : []);
+const jobFiles = (jobId) => (jobId ? [`${jobId}/video.mp4`, `${jobId}/preview.png`, `images/${jobId}/image.png`] : []);
 
 /** Deletes finished requests' files and prompt, and hides them. What is left of the row (settings,
  * price, dates) is erased two days later by the cron (deleted_at). */
@@ -403,15 +461,20 @@ async function purge(env, rows, t) {
   }
 }
 
-/** GET /api/requests/:id/video: the mp4, to its owner only. */
+/** GET /api/requests/:id/video (or /image): the mp4 or png, to its owner only. ?inline=1: to show
+ * it in the page rather than download it. */
 export async function video(request, env, id) {
   const row = await ownRequest(request, env, id);
-  if (row.status !== "completed" || !row.video_key) fail(404, "This video isn't ready.");
+  const media = mediaOf(row);
+  if (row.status !== "completed" || !row.video_key) fail(404, `This ${media} isn't ready.`);
   const obj = await env.BUCKET.get(row.video_key);
-  if (!obj) fail(404, "This video is no longer stored.");
+  if (!obj) fail(404, `This ${media} is no longer stored.`);
+  const [type, ext] = media === "image" ? ["image/png", "png"] : ["video/mp4", "mp4"];
+  const inline = new URL(request.url).searchParams.get("inline") === "1";
   return new Response(obj.body, {
-    headers: { "content-type": "video/mp4", "content-length": String(obj.size),
-               "content-disposition": `attachment; filename="natural_${row.id}.mp4"`, "cache-control": "private, max-age=3600" },
+    headers: { "content-type": type, "content-length": String(obj.size),
+               "content-disposition": `${inline ? "inline" : "attachment"}; filename="natural_${row.id}.${ext}"`,
+               "cache-control": "private, max-age=3600" },
   });
 }
 
@@ -447,7 +510,7 @@ export async function cron(env) {
     "SELECT * FROM requests WHERE status = 'queued' AND runpod_job_id IS NULL AND created_at < ? LIMIT 40",
   ).bind(t - 10 * 60e3).all();
   for (const r of unsent)
-    await save(env, r, { status: "failed", finished_at: t, error: "We couldn't start this video. Please try again." });
+    await save(env, r, { status: "failed", finished_at: t, error: `We couldn't start this ${mediaOf(r)}. Please try again.` });
 
   // Images uploaded but never used, after a day.
   const { results: old } = await env.DB.prepare("SELECT id, key FROM uploads WHERE used = 0 AND created_at < ? LIMIT 100")
@@ -456,7 +519,7 @@ export async function cron(env) {
     await env.BUCKET.delete(old.map((u) => u.key));
     await env.DB.batch(old.map((u) => env.DB.prepare("DELETE FROM uploads WHERE id = ?").bind(u.id)));
   }
-  // Finished requests, 24 hours after they finished (keepMs): video, image and request removed.
+  // Finished requests, 24 hours after they finished (keepMs): video or image, uploads and request removed.
   const { results: expired } = await env.DB.prepare(
     `SELECT * FROM requests WHERE status IN ('completed', 'failed', 'cancelled') AND deleted_at IS NULL
      AND finished_at < ? ORDER BY finished_at LIMIT 50`,
