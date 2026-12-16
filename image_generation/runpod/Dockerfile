@@ -27,5 +27,8 @@ RUN python -c "import torch, diffusers, transformers, peft, gguf, runpod; print(
 WORKDIR /app
 COPY infer.py download_models.py /app/
 COPY runpod/handler.py /app/runpod/handler.py
+# With the repo root as build context the COPYs above silently take the video worker's files of the
+# same names: fail the build instead.
+RUN grep -q "Wan 2.2" /app/infer.py || { echo "Wrong build context: set it to image_generation, not the repo root"; exit 1; }
 
 CMD ["python", "-u", "/app/runpod/handler.py"]

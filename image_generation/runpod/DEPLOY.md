@@ -32,7 +32,7 @@ Workers can only use a volume in their own datacenter. The video endpoints' volu
 
 ## 2. Build the image
 
-**From GitHub (what the video endpoints use):** RunPod → Serverless → New Endpoint → GitHub repo, Dockerfile path **`image_generation/runpod/Dockerfile`**, build context **`image_generation`**. RunPod builds the image itself.
+**From GitHub (what the video endpoints use):** RunPod → Serverless → New Endpoint → GitHub repo, Dockerfile path **`image_generation/runpod/Dockerfile`**, build context **`image_generation`**. RunPod builds the image itself. With the repo root as build context the build used to succeed with the *video* worker's `infer.py` and `handler.py` (same names), and the worker then failed with `argument --precision: invalid choice: 'q8' (choose from 'nf4', …)`; the Dockerfile now fails the build instead. RunPod rebuilds only when a GitHub release is created, not on a push.
 
 **Or with Docker**, on a machine with Docker (not Colab), from `image_generation/`:
 
