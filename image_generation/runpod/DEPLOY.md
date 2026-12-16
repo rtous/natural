@@ -27,7 +27,7 @@ Workers can only use a volume in their own datacenter. The video endpoints' volu
    python download_models.py --models-dir /workspace/image_generation/models --precision q8
    ```
    This gets the text encoder, VAE and configs (12 GB), the q8 transformer (15.4 GB) and the turbo LoRA (1.2 GB). For `PRECISION=fp16` add `--precision q8 fp16` (+28.6 GB).
-3. Put the LoRAs in `/workspace/image_generation/loras/`, at least the default `T2V_14B_LOW.safetensors`: upload it with the pod's Jupyter or `runpodctl send`, or `gdown <id>` from a Drive link shared with "anyone with the link".
+3. Put the LoRAs in `/workspace/image_generation/loras/`: the endpoint's (`LORAS`, by default `T2V_14B_LOW.safetensors`): upload it with the pod's Jupyter or `runpodctl send`, or `gdown <id>` from a Drive link shared with "anyone with the link".
 4. Stop the pod; the volume keeps the files.
 
 ## 2. Build the image
@@ -55,7 +55,7 @@ Recommended settings, following the video endpoints' choices ([`ENDPOINT.md`](..
 | Network volume | the one from step 1 | without it the worker fails at start with `Missing in /runpod-volume/image_generation/models/...` |
 | Container disk | 10 GB | |
 | Idle timeout | 300 s | as for video; review with real traffic |
-| Initialization timeout | 1200 s | the worker loads the models before reporting ready |
+| Initialization timeout | 1200 s | the worker loads the models and LoRAs before reporting ready (measured below) |
 | Execution timeout | 300 s | expected: seconds per turbo4 image, under a minute at full (not measured yet) |
 | FlashBoot | on | |
 | Max workers | 1 while testing | |
@@ -68,23 +68,24 @@ Environment variables:
 | `PRECISION` | `q8` | `q8`, `q4` or `fp16`; its file must be on the volume. fp16 has never been run |
 | `DTYPE` | `bf16` | computation dtype |
 | `MODELS_DIR` | `/runpod-volume/image_generation/models` | where the weights are |
-| `LORA_DIR` | `/runpod-volume/image_generation/loras` | where LoRA names in requests are looked up |
+| `LORA_DIR` | `/runpod-volume/image_generation/loras` | where the files of `LORAS` are |
+| `LORAS` | `T2V_14B_LOW.safetensors:1.0` | the LoRAs of every image, `name[:strength]`, comma-separated. Requests can't change them |
 | `VOLUME` | `/runpod-volume` | the two defaults above are under it |
-| `PRELOAD` | `1` | load the models at worker start rather than on the first job |
+| `PRELOAD` | `1` | load the models and LoRAs at worker start rather than on the first job |
 | `BUCKET_ENDPOINT_URL`, `BUCKET_ACCESS_KEY_ID`, `BUCKET_SECRET_ACCESS_KEY`, `BUCKET_NAME` | unset | the same R2 bucket and keys as the video endpoints work: images go under `images/<job id>/` |
 | `BUCKET_PREFIX` | `images` | the folder in the bucket |
 | `MAX_PIXELS`, `MAX_ASPECT`, `MAX_STEPS` | 1280×720, 3, 50 | per-job limits ([README](README.md#limits)) |
 
 - **No downloads in the worker:** a missing model file fails at start with the path it expected, instead of downloading 27 GB at every cold start.
-- **A missing default LoRA** doesn't stop the worker: requests that use it fail with a message saying so; `"lora": []` works.
+- **The LoRAs load before the worker is ready**, with the turbo LoRA: loading one onto the GGUF transformer takes minutes (`T2V_14B_LOW` 136–156 s on an A40, the turbo LoRA 26–41 s; not disk-bound), far too long inside a job. A missing LoRA file fails the worker at start. LoRAs an image doesn't use (the turbo LoRA with `full`) are switched off, not unloaded.
 
 ## 4. Test it
 
-Paste [`test_input.json`](test_input.json) in the endpoint's Requests tab (full quality, medium, with the default LoRA). In the worker log, check:
+Paste [`test_input.json`](test_input.json) in the endpoint's Requests tab (full quality, medium). In the worker log, check:
 
 - `GPU: NVIDIA A40, … GPU_TYPE=big, precision=q8, dtype=bf16`;
 - `Text encoder (bf16) loaded in N s`, `Models loaded in N s`, `Worker ready in N s` (the cold start);
-- `Loaded LoRA T2V_14B_LOW …` and `LoRAs: T2V_14B_LOW=1`;
+- `Loaded LoRA T2V_14B_LOW …` and `Loaded LoRA turbo …` before `Worker ready`, and `LoRAs: T2V_14B_LOW=1` in the job;
 - `Generated in N s`, and the image link opens.
 
 Then the same with `"quality": "turbo4"` and with `"size": "large"`, to get the timings for pricing.
@@ -99,4 +100,15 @@ cd /tmp && GPU_TYPE=t4 MODELS_DIR=/content/natural/image_generation/models LORA_
 ## Status
 
 - **Tested (Colab T4, 2026-12-16):** `handler.py` end to end in the RunPod SDK's local test mode, `GPU_TYPE=t4`, models read offline, base64 output.
-- **Not tested yet:** the Docker image, a RunPod worker, `GPU_TYPE=big`, `PRECISION=q8` / `fp16`, the bucket upload, timings on an A40.
+- **Tested (A40 pod, 2026-12-16):** `handler.py` with `GPU_TYPE=big`, `PRECISION=q8`, the models and LoRA on the network volume (`VOLUME=/workspace`), offline, base64 output. The pod had PyTorch 2.15 / CUDA 13.2 with this Dockerfile's other versions, not the image itself.
+
+  | | time |
+  |---|---|
+  | worker ready (models 155 s, then the LoRAs 195 s) | 358 s |
+  | full, medium (832×480, 30 steps) | 54 s |
+  | full, large (1280×720) | 99 s |
+  | turbo4, medium | 4–5 s |
+  | turbo4, large | 8 s |
+
+  25.5 GB on the GPU. Whichever LoRA is loaded first takes ~150 s (attaching LoRA layers to the GGUF transformer), the next one ~40 s; reading the files takes seconds. Switching between `full` and `turbo4` costs nothing. Same images as when the LoRAs were loaded per job.
+- **Not tested yet:** the Docker image, a RunPod worker, `PRECISION=fp16`, the bucket upload.

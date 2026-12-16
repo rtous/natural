@@ -1,7 +1,6 @@
 {
   "input": {
     "prompt": "A photorealistic portrait of a young woman with freckles standing in a sunlit park, natural light, shallow depth of field, 35mm photo",
-    "lora": ["T2V_14B_LOW.safetensors:1.0"],
     "quality": "full",
     "size": "medium",
     "aspect_ratio": "landscape",

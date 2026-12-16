@@ -5,23 +5,23 @@ generates. See runpod/README.md (the API) and runpod/DEPLOY.md (deployment).
 Job input (JSON), all keys optional except prompt:
 {
   "prompt": "A red fox in the snow at dawn, photo",
-  "lora": ["T2V_14B_LOW.safetensors:1.0"],   # the default when absent; [] for none. Names are looked
-                                             # up in LORA_DIR
   "quality": "full",                         # or "turbo4"
   "size": "medium", "aspect_ratio": "portrait", "seed": 42, ...
 }
 Any other infer.py option can be given by its long name with '_' (e.g. "steps": 40, "cfg": 5,
-"negative_prompt": "..."). The GPU type and the model-load options (precision, dtype) are set per
-worker with environment variables instead.
+"negative_prompt": "..."). The GPU type, the model-load options (precision, dtype) and the LoRAs
+are set per worker with environment variables instead: every image uses the LoRAs of LORAS.
 
 Output: {"image": <URL or base64 png>, "encoding": "url"|"base64", "meta": {...settings and timing...}}
 
 Environment variables (defaults in brackets):
   VOLUME [/runpod-volume]                        network volume mount point
   MODELS_DIR [$VOLUME/image_generation/models]   where download_models.py put the weights
-  LORA_DIR [$VOLUME/image_generation/loras]      where LoRA names in "lora" are looked up
+  LORA_DIR [$VOLUME/image_generation/loras]      where the LoRA files of LORAS are
+  LORAS [T2V_14B_LOW.safetensors:1.0]            the LoRAs of every image, name[:strength], comma-separated;
+                                                 loaded with the turbo LoRA before the worker is ready
   GPU_TYPE [big], PRECISION [q8], DTYPE [bf16]   model-load options (see infer.py)
-  PRELOAD [1]                                    load the models at worker start, not on the first job
+  PRELOAD [1]                                    load the models and LoRAs at worker start, not on the first job
   BUCKET_ENDPOINT_URL, BUCKET_ACCESS_KEY_ID, BUCKET_SECRET_ACCESS_KEY, BUCKET_NAME
                                                  if set, images are uploaded and returned as URLs
   BUCKET_PREFIX [images]                         folder in the bucket: <prefix>/<job id>/image.png
@@ -50,7 +50,11 @@ import infer as ir  # noqa: E402
 import runpod  # noqa: E402
 
 # Keys handled by the handler itself, or fixed per worker.
-RESERVED = set(ir.PIPELINE_OPTIONS) | {"output"}
+RESERVED = set(ir.PIPELINE_OPTIONS) | {"output", "lora", "no_lora"}
+
+# The LoRAs of every image. Loading one takes minutes, so they are all loaded (with the turbo LoRA)
+# before the worker reports ready, and requests can't change them.
+LORAS = [s.strip() for s in os.environ.get("LORAS", ",".join(ir.DEFAULT_LORAS)).split(",") if s.strip()]
 
 MAX_PIXELS = int(os.environ.get("MAX_PIXELS", 1280 * 720))
 MAX_ASPECT = float(os.environ.get("MAX_ASPECT", 3.0))
@@ -81,6 +85,7 @@ def get_generator():
         gen = ir.Generator(WORKER_ARGS, offline=True)  # a missing file fails instead of downloading 30 GB
         gen.encode([" "])  # loads the text encoder (kept on a big GPU)
         gen.load()
+        gen.preload_loras(LORAS, turbo=True)  # a missing LoRA file fails here, at worker start
         print(f"Worker ready in {time.time() - t0:.0f}s")
         GEN = gen
     return GEN
@@ -109,13 +114,7 @@ def build_args(job_input, workdir):
         setattr(args, k, v)
     for k in ir.PIPELINE_OPTIONS:  # fixed per worker
         setattr(args, k, getattr(WORKER_ARGS, k))
-    if "lora" in job_input:  # absent: the default LoRA (infer.DEFAULT_LORAS); []: none
-        loras = job_input["lora"] or []
-        args.lora = [loras] if isinstance(loras, str) else list(loras)
-        args.no_lora = not args.lora
-        for spec in args.lora:  # file names in LORA_DIR only, not paths on the worker
-            if not isinstance(spec, str) or "/" in spec or "\\" in spec or spec.startswith("."):
-                raise ValueError(f"lora {spec!r}: give a file name from the endpoint's LoRA folder")
+    args.lora, args.no_lora = list(LORAS), not LORAS  # fixed per worker
     if not isinstance(args.prompt, str) or not args.prompt.strip():
         raise ValueError("'prompt' is required")
     args.output = os.path.join(workdir, "image.png")

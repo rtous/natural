@@ -220,6 +220,7 @@ class Generator:
         self.embeds = {}  # cleaned prompt text -> embeddings (on the CPU)
         self.pipe = None
         self.loras = {}  # adapter name -> path, loaded in the transformer
+        self.keep_loras = False  # True: LoRAs an image doesn't use are switched off, not unloaded
         self.on_step = None  # on_step(step_done, steps): progress callback, set by the RunPod handler
         print(f"GPU: {torch.cuda.get_device_name(0)}, {torch.cuda.mem_get_info()[1] / 1024**3:.1f} GB VRAM, "
               f"GPU_TYPE={gpu_type()}, precision={args.precision}, dtype={args.dtype}")
@@ -304,31 +305,54 @@ class Generator:
 
     # --- LoRAs
 
-    def _apply_loras(self, args):
-        """Load the LoRAs this image needs (adapters stay loaded while later images use them) and
-        set their strengths; unload the others."""
+    def _wanted_loras(self, specs, turbo, turbo_strength=1.0):
+        """{adapter name: (path, strength)} for these LoRA specs, plus the turbo LoRA if `turbo`."""
         want = {}
-        if QUALITIES[args.quality]["turbo"]:
-            want["turbo"] = (file_path(TURBO_REPO, TURBO_FILE, offline=self.offline), args.turbo_strength)
-        for spec in args.lora:
+        if turbo:
+            want["turbo"] = (file_path(TURBO_REPO, TURBO_FILE, offline=self.offline), turbo_strength)
+        for spec in specs:
             path, strength = parse_lora(spec)
             name = re.sub(r"\W", "_", os.path.splitext(os.path.basename(path))[0])
             if name in want and want[name][0] != path:
                 name += f"_{len(want)}"
             want[name] = (path, want[name][1] + strength if name in want else strength)
-        stale = [n for n in self.loras if n not in want or self.loras[n] != want[n][0]]
-        if stale:
-            self.pipe.delete_adapters(stale)
-            for n in stale:
-                del self.loras[n]
+        return want
+
+    def _load_loras(self, want):
+        """Load the adapters of `want` that aren't loaded yet. Loading is slow (minutes for a LoRA
+        applied to the GGUF transformer), switching adapters on and off is not."""
         for name, (path, _) in want.items():
             if name not in self.loras:
                 t0 = time.time()
                 self.pipe.load_lora_weights(path, adapter_name=name)
                 self.loras[name] = path
                 print(f"Loaded LoRA {name} ({os.path.basename(path)}) in {time.time() - t0:.0f}s")
+
+    def preload_loras(self, specs, turbo=True):
+        """Load these LoRAs (and the turbo LoRA) now, and keep every loaded LoRA from then on: one
+        an image doesn't use is switched off, not unloaded. For the RunPod worker, so that no job
+        waits for a LoRA to load."""
+        self.load()
+        self.keep_loras = True
+        self._load_loras(self._wanted_loras(specs, turbo))
+
+    def _apply_loras(self, args):
+        """Load the LoRAs this image needs (adapters stay loaded while later images use them) and
+        set their strengths; unload the others, or with keep_loras only switch them off."""
+        want = self._wanted_loras(args.lora, QUALITIES[args.quality]["turbo"], args.turbo_strength)
+        # An adapter name now meaning another file is always replaced.
+        stale = [n for n in self.loras if (n in want and self.loras[n] != want[n][0])
+                 or (n not in want and not self.keep_loras)]
+        if stale:
+            self.pipe.delete_adapters(stale)
+            for n in stale:
+                del self.loras[n]
+        self._load_loras(want)
         if want:
+            self.pipe.enable_lora()
             self.pipe.set_adapters(list(want), [s for _, s in want.values()])
+        elif self.loras:
+            self.pipe.disable_lora()
         print("LoRAs: " + (", ".join(f"{n}={s:g}" for n, (_, s) in want.items()) or "none"))
 
     # --- one image

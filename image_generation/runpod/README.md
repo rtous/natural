@@ -60,11 +60,10 @@ These keys are the [generation options](../README.md#generation-options) of the 
 | `steps` | 30 | only with `full` |
 | `size` | `"medium"` | `"large"` (720p, 1280×720) or `"medium"` (480p, 832×480) |
 | `aspect_ratio` | `"landscape"` | `"landscape"`, `"portrait"`, `"square"` |
-| `lora` | `["T2V_14B_LOW.safetensors:1.0"]` | LoRA file names on the endpoint's volume, with optional `:strength`; replaces the default. `[]` for none |
 | `seed` | 42 | same request + same seed = same image |
 | `height`, `width` | from `size` and `aspect_ratio` | exact dimensions instead (both, multiples of 16) |
 
-Tuning keys (`cfg`, `flow_shift`, `turbo_strength`) are accepted too. The machine settings (GPU type, precision, dtype) are fixed per endpoint. Unknown keys are refused, and so are LoRA names with a path.
+Tuning keys (`cfg`, `flow_shift`, `turbo_strength`) are accepted too. The machine settings (GPU type, precision, dtype) and the LoRAs are fixed per endpoint: every image uses the endpoint's LoRAs (`LORAS`, by default `T2V_14B_LOW.safetensors` at 1.0), and a request with `lora` is refused. Unknown keys are refused too.
 
 ## Limits
 
@@ -87,7 +86,7 @@ While a job runs, `/status/<job id>` returns its latest progress as `output`, wi
 | `stage` | `progress` | when |
 |---|---|---|
 | `loading` | 0 | the worker is loading the models (only when they weren't preloaded) |
-| `preparing` | 0 | encoding the prompt, loading LoRAs |
+| `preparing` | 0 | encoding the prompt |
 | `sampling` | 0.05 → 0.90 | one equal part per step, with `step` (done) and `steps` |
 | `decoding` | 0.90 | sampling done: VAE decode |
 | `uploading` | 0.95 | sending the image to the bucket |
@@ -103,5 +102,5 @@ Updates are sent in the background and one can overtake another, so **keep the h
 
 - `encoding` is `"base64"`, or `"url"` when the endpoint uploads results to a bucket (links valid 7 days), under `images/<job id>/image.png`.
 - `meta` has every setting used; `seconds` is the generation time and `worker_seconds` adds encoding the prompt and returning the result.
-- **On failure:** `{"error": "..."}`, e.g. for a bad option or a missing LoRA.
+- **On failure:** `{"error": "..."}`, e.g. for a bad option.
 - A base64 PNG is ~1.33× the file: ~0.7 MB at medium, ~1.5 MB at large.
