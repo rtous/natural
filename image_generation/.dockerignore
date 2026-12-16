@@ -1,0 +1,9 @@
+# Build context is image_generation/: keep the weights, LoRAs and outputs out of the image.
+models/
+loras/
+outputs/
+jobs/
+**/__pycache__/
+*.png
+*.safetensors
+*.gguf

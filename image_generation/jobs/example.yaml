@@ -1,0 +1,24 @@
+# Example batch: python run_batch.py jobs/example.yaml   (add --dry-run to just list the jobs)
+# Copy this file, edit the prompts, and run it.
+name: example
+
+defaults:              # applied to every job; any infer.py option works here
+  size: medium         # large: 720p
+  # quality: turbo4    # 4 steps, ~13x faster than full (the default, 30 steps)
+  # lora: [T2V_14B_LOW.safetensors:1.0]   # the default; [] = no LoRA
+
+jobs:
+  - name: fox
+    prompt: "A red fox sitting in fresh snow at dawn, soft golden light, wildlife photo"
+    aspect_ratio: portrait
+
+  - name: street
+    prompt: "A rainy street in Tokyo at night, neon reflections on wet asphalt, people with umbrellas, cinematic photo"
+
+  # Same prompt, with and without the LoRA, two seeds -> 4 jobs (portrait_sweep__lora-..._seed-...)
+  - name: portrait_sweep
+    prompt: "A photorealistic portrait of a young woman with freckles standing in a sunlit park, natural light, 35mm photo"
+    quality: turbo4
+    sweep:
+      lora: [[], [T2V_14B_LOW.safetensors:1.0]]
+      seed: [1, 2]

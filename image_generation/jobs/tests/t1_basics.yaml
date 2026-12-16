@@ -1,0 +1,13 @@
+# First test of the image tools on a Colab T4 (2026-12-16): full vs turbo4, with and without the LoRA, and 720p.
+name: t1_basics
+defaults:
+  prompt: "A photorealistic portrait of a young woman with freckles standing in a sunlit park, natural light, shallow depth of field, 35mm photo"
+jobs:
+  - name: full_lora                     # should match the first experiment (seed 42, same settings)
+  - name: turbo4
+    quality: turbo4
+    sweep:
+      lora: [[], [T2V_14B_LOW.safetensors:1.0]]
+  - name: turbo4_large_lora
+    quality: turbo4
+    size: large
