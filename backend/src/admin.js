@@ -61,7 +61,7 @@ export async function stats(request, env) {
   const since = Date.parse(first);
 
   // Only live payments: the Stripe sandbox's are no money.
-  const [users, signups, requests, money, sales, latest] = (await env.DB.batch([
+  const [users, signups, requests, money, sales, latest, errorCounts, errors, purchases] = (await env.DB.batch([
     env.DB.prepare(`SELECT COUNT(*) AS total, COUNT(verified_at) AS verified, COALESCE(SUM(credit_cents), 0) AS credit_cents FROM users`),
     env.DB.prepare(`SELECT ${day("created_at")} AS day, COUNT(*) AS n FROM users WHERE created_at >= ? GROUP BY 1`).bind(since),
     env.DB.prepare(`${GROUPED("1")} UNION ALL SELECT day, status, kind, quality, size, n, cents, run_ms FROM request_stats`),
@@ -73,6 +73,15 @@ export async function stats(request, env) {
                       (SELECT COALESCE(SUM(amount_cents), 0) FROM credit_purchases p
                        WHERE p.user_id = u.id AND p.status = 'paid' AND p.livemode = 1) AS bought_cents
                     FROM users u ORDER BY u.created_at DESC LIMIT 20`),
+    // The error log (errors.js): counts by source, and the latest 100.
+    env.DB.prepare(`SELECT source, SUM(CASE WHEN last_at >= ? THEN count ELSE 0 END) AS day,
+                      SUM(CASE WHEN last_at >= ? THEN count ELSE 0 END) AS week, SUM(count) AS total
+                    FROM error_log GROUP BY source`).bind(t - DAY_MS, t - 7 * DAY_MS),
+    env.DB.prepare(`SELECT e.id, e.source, e.message, e.details, e.count, e.created_at, e.last_at, u.name, u.email
+                    FROM error_log e LEFT JOIN users u ON u.id = e.user_id ORDER BY e.last_at DESC LIMIT 100`),
+    // Sandbox ones too: a test purchase is how the Stripe setup is checked.
+    env.DB.prepare(`SELECT p.id, p.pack, p.amount_cents, p.status, p.livemode, p.created_at, p.paid_at, u.name, u.email
+                    FROM credit_purchases p LEFT JOIN users u ON u.id = p.user_id ORDER BY p.created_at DESC LIMIT 30`),
   ])).map((r) => r.results);
 
   const days = new Map();
@@ -98,5 +107,10 @@ export async function stats(request, env) {
     sales: money[0],
     days: [...days].map(([d, v]) => ({ day: d, ...v })),
     latest_users: latest.map((u) => ({ ...u, verified: !!u.verified })),
+    errors: {
+      by_source: Object.fromEntries(errorCounts.map(({ source, ...n }) => [source, n])),
+      latest: errors.map((e) => ({ ...e, details: e.details ? JSON.parse(e.details) : null })),
+    },
+    purchases: purchases.map((p) => ({ ...p, livemode: !!p.livemode })),
   });
 }

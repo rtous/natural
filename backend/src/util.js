@@ -1,15 +1,16 @@
 // Small helpers shared by the routes.
 
 export class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, { logged = false } = {}) {
     super(message);
     this.status = status;
+    this.logged = logged; // already in the error log (errors.js)
   }
 }
 
 /** Stops the request with an error the user can read (the pages show `error` as it is). */
-export function fail(status, message) {
-  throw new HttpError(status, message);
+export function fail(status, message, opts) {
+  throw new HttpError(status, message, opts);
 }
 
 export function json(data, status = 200, headers = {}) {

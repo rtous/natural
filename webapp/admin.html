@@ -42,6 +42,7 @@
     </div>
 
     <div id="dash" hidden>
+      <div class="alert alert-danger dash-alert" id="pay-alert" role="alert" hidden></div>
       <div class="stats" id="tiles"></div>
 
       <h2 class="dash-title">Last 30 days</h2>
@@ -53,6 +54,20 @@
 
       <h2 class="dash-title">Requests by type</h2>
       <div class="dash-charts" id="breakdown"></div>
+
+      <div class="row-between dash-title">
+        <h2 id="errors-title">Errors</h2>
+        <div class="segmented" id="error-filter" role="radiogroup" aria-labelledby="errors-title"></div>
+      </div>
+      <p class="small muted dash-note">What went wrong for users, with the technical reason they weren't shown. The same error
+        within 10 minutes counts on one row. Kept 90 days.</p>
+      <div class="table-wrap"><table id="errors"></table></div>
+
+      <h2 class="dash-title">Recent purchases</h2>
+      <p class="small muted dash-note">Sandbox ones included. A purchase stays pending until Stripe confirms it; most pending ones
+        are users who left Stripe's page. Every hour the server asks Stripe about those over 15 minutes old: one that was paid
+        means the webhook didn't arrive. It goes into Errors, and the credit is added.</p>
+      <div class="table-wrap"><table id="purchases"></table></div>
 
       <h2 class="dash-title">Latest sign-ups</h2>
       <div class="table-wrap"><table id="users"></table></div>

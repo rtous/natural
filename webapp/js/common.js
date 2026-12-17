@@ -177,3 +177,22 @@ const Pending = {
   load() { return JSON.parse(sessionStorage.getItem(this.KEY) || "null"); },
   clear() { sessionStorage.removeItem(this.KEY); },
 };
+
+// Errors in this site's own scripts go to the admin page's error log (backend/src/errors.js).
+// Others' (browser extensions, injected scripts) are left out.
+(() => {
+  let sent = 0;
+  const report = (message, where) => {
+    if (sent++ < 5) API.reportError(`${message}${where ? ` (${where})` : ""}`, "script");
+  };
+  window.addEventListener("error", (e) => {
+    if (!e.filename?.startsWith(location.origin)) return;
+    report(e.message, `${e.filename.slice(location.origin.length)}:${e.lineno}:${e.colno}`);
+  });
+  window.addEventListener("unhandledrejection", (e) => {
+    const r = e.reason;
+    const stack = String(r?.stack || "");
+    if (stack && !stack.includes(location.origin)) return;
+    report(`Unhandled: ${r?.message || r}`, stack.split("\n").find((l) => l.includes(location.origin))?.trim());
+  });
+})();

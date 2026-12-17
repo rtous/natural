@@ -11,7 +11,7 @@ The webapp's backend: one **Cloudflare Worker** serving the pages ([`../webapp`]
 | video and image requests | `src/requests.js` · D1 `requests` (`media`: video or image) |
 | RunPod: jobs, status, progress, cancel | `src/runpod.js` |
 | videos | written to R2 by the endpoint (`<job id>/video.mp4`), streamed to their owner only |
-| admin dashboard | `src/admin.js` · D1 `users.is_admin`, `request_stats` |
+| admin dashboard | `src/admin.js`, `src/errors.js` · D1 `users.is_admin`, `request_stats`, `error_log` |
 | routes | `src/index.js` · schema: `migrations/` · settings: `wrangler.jsonc` |
 
 ## Images
@@ -138,6 +138,27 @@ npx wrangler d1 execute natural --remote --command "UPDATE users SET is_admin = 
 ```
 
 Requests' rows are erased about three days after they finish, so the cron first adds them to daily totals without user or prompt (`request_stats`, migration 0007; `archiveRequests`). The dashboard adds both. Payments made in Stripe's sandbox aren't counted.
+
+### Error log
+
+`src/errors.js`, table `error_log` (migration 0013). The dashboard's *Errors* section shows what went wrong for users, with the technical reason they weren't shown, and who it happened to. `logError(env, source, message, {user_id, ...details})` writes it there and to the Worker's log. The same error again within 10 minutes (same source, message and user) adds to `count` on the same row. The cron erases rows after 90 days. Sources:
+
+- **payment:**
+  - Stripe refused to create a Checkout session (its message: wrong key, Managed Payments, tax code…).
+  - `STRIPE_SECRET_KEY` isn't set.
+  - The webhook got a bad signature (a wrong `STRIPE_WEBHOOK_SECRET` puts every real event here).
+  - The webhook named an unknown session.
+  - A user paid after deleting their account (refund it).
+  - A bank payment failed.
+  - A page came back from Stripe as paid but the credit hadn't changed 16 s later.
+  - Any 5xx on `/api/credit/*` or `/api/stripe/*`.
+  - **Missing webhooks:** every hour the cron asks Stripe about purchases still pending after 15 minutes (`reconcile` in `src/stripe.js`, `credit_purchases.checked_at`). One that Stripe says is paid means its webhook never came: it is logged and credited then. A red banner at the top of the dashboard counts the last 7 days' payment errors.
+- **generation:** the RunPod error behind each failed request, a job that couldn't be sent, and one RunPod lost.
+- **email:** a confirmation or reset email that couldn't be sent, or the daily email limit reached.
+- **server:** crashes, and the other 5xx answers users got.
+- **browser:** errors in the site's own scripts, and the server out of reach (`POST /api/errors`, from `js/api.js` `reportError` and `js/common.js`). Anyone can send these, so at most 100 an hour are kept.
+
+The *Recent purchases* table lists the last 30 Checkout sessions, sandbox ones included, with their status.
 
 ## Not done yet
 

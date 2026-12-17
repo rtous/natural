@@ -1,5 +1,6 @@
 // A fake RunPod serverless API for local tests (node test/fake-runpod.mjs [port]), and a fake
-// Stripe API (POST /v1/checkout/sessions only) at the same address.
+// Stripe API (creating and reading Checkout sessions) at the same address. POST /_sessions/:id/pay marks
+// one paid (as if the buyer paid, without a webhook); POST /_stripe_fail makes the next session fail.
 // Three endpoints, as the real ones: "ref2va" refuses jobs without an image, "fl2va" takes 0 to 2,
 // "image" takes a prompt only and finishes with a base64 "image".
 // /run downloads the images (as the real worker does), then the job goes IN_QUEUE (1 s),
@@ -12,6 +13,7 @@ const port = Number(process.argv[2] || 8790);
 const jobs = new Map();
 const sessions = [];
 let n = 0;
+let stripeFail = false;
 
 function state(job) {
   if (job.cancelled) return { status: "CANCELLED" };
@@ -43,8 +45,24 @@ const server = http.createServer(async (req, res) => {
   for await (const c of req) body += c;
   if (req.url === "/_jobs") return send(200, [...jobs.values()]);
   if (req.url === "/_sessions") return send(200, sessions);
+  if (req.url === "/_stripe_fail" && req.method === "POST") { stripeFail = true; return send(200, {}); }
+  let s;
+  if (req.method === "POST" && (s = req.url.match(/^\/_sessions\/(\w+)\/pay$/))) {
+    sessions.find((x) => x.id === s[1]).payment_status = "paid";
+    return send(200, {});
+  }
+  if (req.url.startsWith("/v1/") && req.headers.authorization !== "Bearer sk_test_fake") return send(401, { error: { message: "Invalid API Key" } });
+  if (req.method === "GET" && (s = req.url.match(/^\/v1\/checkout\/sessions\/(\w+)$/))) {
+    const found = sessions.find((x) => x.id === s[1]);
+    if (!found) return send(404, { error: { message: `No such checkout.session: '${s[1]}'` } });
+    return send(200, { id: found.id, object: "checkout.session", status: found.payment_status === "paid" ? "complete" : "open",
+                       payment_status: found.payment_status || "unpaid", livemode: false });
+  }
   if (req.url === "/v1/checkout/sessions" && req.method === "POST") {
-    if (req.headers.authorization !== "Bearer sk_test_fake") return send(401, { error: { message: "Invalid API Key" } });
+    if (stripeFail) {
+      stripeFail = false;
+      return send(400, { error: { message: "Managed Payments isn't enabled on this account." } });
+    }
     const params = Object.fromEntries(new URLSearchParams(body));
     const id = `cs_test_${sessions.length + 1}`;
     sessions.push({ id, params });

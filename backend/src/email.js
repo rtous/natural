@@ -1,6 +1,7 @@
 // Emails with a link: confirming an address, and resetting a password. Sent with Cloudflare Email
 // Sending (the EMAIL binding in wrangler.jsonc; README.md, Email).
 
+import { logAndFail } from "./errors.js";
 import { fail, now, origin, sha256Hex, sign, toBase64Url } from "./util.js";
 
 const FROM = { name: "Mandy Videos", email: "no-reply@mandyvideos.com" };
@@ -51,8 +52,8 @@ export async function sendLink(env, request, user, kind) {
   if (n >= MAX_PER_USER) fail(429, "We've sent you several emails today. Please check your spam folder, or write to support@mandyvideos.com.");
   const all = await env.DB.prepare("SELECT COUNT(*) AS n FROM email_tokens WHERE created_at > ?").bind(t - 24 * HOUR).first("n");
   if (all >= (Number(env.MAX_EMAILS_PER_DAY) || MAX_PER_DAY)) {
-    console.error(`Email limit reached: ${all} in 24 h (MAX_EMAILS_PER_DAY)`);
-    fail(503, "We can't send emails right now. Please try again later.");
+    await logAndFail(env, 503, "We can't send emails right now. Please try again later.", "email",
+      `Email limit reached: ${all} in 24 h (MAX_EMAILS_PER_DAY)`, { user_id: user.id, kind });
   }
 
   const k = KINDS[kind];
@@ -67,10 +68,10 @@ export async function sendLink(env, request, user, kind) {
     await env.EMAIL.send({ to: user.email, from: FROM, replyTo: REPLY_TO, subject: k.subject,
                            html: html(k, link), text: `${k.intro}\n\n${k.button}: ${link}\n\n${k.note}\n` });
   } catch (e) {
-    console.error(`Email (${kind}) to user ${user.id}: ${e.code || ""} ${e.message || e}`);
     // It doesn't count: the user can try again at once.
     await env.DB.prepare("DELETE FROM email_tokens WHERE token_hash = ?").bind(hash).run();
-    fail(502, "We couldn't send the email. Please check the address, or try again in a few minutes.");
+    await logAndFail(env, 502, "We couldn't send the email. Please check the address, or try again in a few minutes.",
+      "email", `Sending the ${kind} email failed: ${e.code || ""} ${e.message || e}`.replace(/  +/g, " "), { user_id: user.id, kind });
   }
 }
 

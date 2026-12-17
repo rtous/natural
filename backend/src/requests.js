@@ -4,6 +4,8 @@
 
 import { archiveRequests } from "./admin.js";
 import { requireUser } from "./auth.js";
+import { logError, pruneErrors } from "./errors.js";
+import { reconcile } from "./stripe.js";
 import { charge, imagePriceCents, priceCents, tier } from "./credit.js";
 import { ACTIVE, applyJob, cancelJob, endpointFor, endpointOf, jobsInProgress, mediaOf, refreshFromRunpod, runJob, save } from "./runpod.js";
 import { fail, json, newId, now, origin, readJson, sign, verify } from "./util.js";
@@ -355,7 +357,7 @@ async function insertAndRun(env, request, row, endpoint, makeJob, ups) {
     const jobId = await runJob(env, endpoint, await makeJob(), webhook);
     await save(env, row, { runpod_job_id: jobId, checked_at: now() });
   } catch (e) {
-    console.error(`Request ${row.id}: ${e.stack || e}`);
+    await logError(env, "generation", `Couldn't send the job to RunPod: ${e.message || e}`, { user_id: row.user_id, request: row.id, endpoint });
     await save(env, row, { status: "failed", finished_at: now(), error: `We couldn't start this ${mediaOf(row)}. Please try again.` });
   }
 }
@@ -573,8 +575,10 @@ export async function cron(env) {
   const { results: unsent } = await env.DB.prepare(
     "SELECT * FROM requests WHERE status = 'queued' AND runpod_job_id IS NULL AND created_at < ? LIMIT 40",
   ).bind(t - 10 * 60e3).all();
-  for (const r of unsent)
+  for (const r of unsent) {
+    await logError(env, "generation", "Created but never sent to RunPod (the Worker stopped in between)", { user_id: r.user_id, request: r.id });
     await save(env, r, { status: "failed", finished_at: t, error: `We couldn't start this ${mediaOf(r)}. Please try again.` });
+  }
 
   // Images uploaded but never used, after a day.
   const { results: old } = await env.DB.prepare("SELECT id, key FROM uploads WHERE used = 0 AND created_at < ? LIMIT 100")
@@ -594,4 +598,6 @@ export async function cron(env) {
   // Kept at least a day: they are counted to limit how many emails are sent (email.js).
   await env.DB.prepare("DELETE FROM email_tokens WHERE expires_at < ? AND created_at < ?").bind(t, t - 86400e3).run();
   await archiveRequests(env, t - 2 * 86400e3);
+  await pruneErrors(env, t);
+  await reconcile(env).catch((e) => logError(env, "payment", `The pending purchases check failed: ${e.message || e}`));
 }

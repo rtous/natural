@@ -2,7 +2,8 @@
 
 import { deleteAccount } from "./account.js";
 import { stats as adminStats } from "./admin.js";
-import { confirm, forgot, me, resend, reset, signIn, signOut, signUp } from "./auth.js";
+import { confirm, forgot, me, resend, reset, sessionUser, signIn, signOut, signUp } from "./auth.js";
+import { browserError, logError } from "./errors.js";
 import { add as libraryAdd, image as libraryImage, list as libraryList, remove as libraryRemove, rename as libraryRename } from "./library.js";
 import { cancel, create, cron, file, list, remove, upload, video, webhook } from "./requests.js";
 import { checkout as creditCheckout, packs as creditPacks, webhook as stripeWebhook } from "./stripe.js";
@@ -37,6 +38,7 @@ const ROUTES = [
   ["GET", `/api/library/${ID}/(image|thumb)`, libraryImage],
   ["POST", "/api/stripe/webhook", stripeWebhook],
   ["GET", "/api/admin/stats", adminStats],
+  ["POST", "/api/errors", browserError],
 ].map(([method, path, fn]) => [method, new RegExp(`^${path}$`), fn]);
 
 export default {
@@ -52,8 +54,16 @@ export default {
       }
       return json({ error: pathFound ? "Method not allowed." : "Not found." }, pathFound ? 405 : 404);
     } catch (e) {
-      if (e instanceof HttpError) return json({ error: e.message }, e.status);
-      console.error(`${request.method} ${pathname}: ${e.stack || e}`);
+      const known = e instanceof HttpError;
+      // Into the admin's error log: crashes, and the 5xx a user was shown (busy, email or payment
+      // service down...), unless the code that failed logged it already with more detail.
+      if (!known || (e.status >= 500 && !e.logged)) {
+        const user = await sessionUser(request, env).catch(() => null);
+        const source = /^\/api\/(credit|stripe)\//.test(pathname) ? "payment" : "server";
+        await logError(env, source, known ? e.message : String(e.stack || e).slice(0, 1000),
+          { user_id: user?.id ?? null, route: `${request.method} ${pathname}`, status: known ? e.status : 500 });
+      }
+      if (known) return json({ error: e.message }, e.status);
       return json({ error: "Something went wrong on our side. Please try again." }, 500);
     }
   },

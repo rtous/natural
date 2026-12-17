@@ -20,6 +20,8 @@
  *                                                  (admin: true, only for admins: shows the Admin button)
  *   deleteAccount(password)                     DELETE /api/account      (the account and everything in it, for good)
  *   adminStats()                    -> numbers  GET /api/admin/stats   (admins only; backend/src/admin.js)
+ *   reportError(message, kind)                  POST /api/errors   (to the admin page's error log; best effort, never throws.
+ *                                                  kind: "script" | "network" | "payment")
  *   creditPacks()                   -> { enabled, test_mode, packs }   GET /api/credit/packs
  *   buyCredit(pack, back)                       POST /api/credit/checkout   (goes to Stripe Checkout; back "image":
  *                                                  comes back to new-image.html, else to new.html)
@@ -99,7 +101,9 @@ const API = (() => {
     let res;
     try {
       res = await fetch(path, opts);
-    } catch {
+    } catch (e) {
+      // Sent when the connection is back, if it was the user's; reaching it means it was ours.
+      reportError(`Couldn't reach ${method} ${path.split("?")[0]}: ${e.message || e}`, "network");
       throw new Error("Can't reach the server. Please check your connection and try again.");
     }
     const data = await res.json().catch(() => ({}));
@@ -110,6 +114,14 @@ const API = (() => {
     }
     if (!res.ok) throw new Error(data.error || `Server error (${res.status}). Please try again.`);
     return data;
+  }
+
+  function reportError(message, kind) {
+    try {
+      const body = JSON.stringify({ message: String(message).slice(0, 500), kind, page: here().slice(0, 200) });
+      fetch("/api/errors", { method: "POST", headers: { "content-type": "application/json" }, body,
+                             credentials: "same-origin", keepalive: true }).catch(() => {});
+    } catch { /* never */ }
   }
 
   function dataUrlToBlob(dataUrl) {
@@ -194,6 +206,7 @@ const API = (() => {
     },
 
     refreshUser,
+    reportError,
 
     // Credit packs and buying one with Stripe Checkout: the browser goes to Stripe's page, and
     // comes back to new.html?credit=paid (or =cancelled). The credit is added by Stripe's webhook.

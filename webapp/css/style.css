@@ -511,6 +511,11 @@ html.age-gate body > *:not(.age-overlay) { filter: blur(14px); pointer-events: n
 .share-bar { height: 6px; margin-top: 4px; background: var(--surface); border-radius: 3px; overflow: hidden; }
 .share-bar span { display: block; height: 100%; background: var(--text); border-radius: 3px; }
 .dash-table { margin-top: 12px; }
+.dash-alert { margin: 0 0 16px; }
+.dash-title > h2 { margin: 0; }
+.dash-note { margin: -4px 0 12px; max-width: 760px; }
+.table-wrap td.wrap { white-space: normal; min-width: 280px; overflow-wrap: anywhere; }
+.table-wrap td .small { display: block; margin-top: 2px; }
 .dash-table summary { cursor: pointer; margin-bottom: 8px; }
 .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
 .table-wrap table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }

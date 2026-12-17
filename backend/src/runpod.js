@@ -4,6 +4,7 @@
 // endpoint), FAILED (`error`), CANCELLED, TIMED_OUT. See runpod/README.md and image_generation/runpod/README.md.
 
 import { refund } from "./credit.js";
+import { logError } from "./errors.js";
 import { fromBase64, now } from "./util.js";
 
 export const ACTIVE = new Set(["queued", "running"]);
@@ -64,9 +65,11 @@ export async function refreshFromRunpod(env, row) {
   // RunPod forgets finished jobs after a while; if it doesn't know one we think is active, and
   // the webhook never came, give up on it after an hour.
   const patch = { checked_at: now() };
-  if (r.status === 404 && now() - row.created_at > 3600e3)
+  if (r.status === 404 && now() - row.created_at > 3600e3) {
+    await logError(env, "generation", "RunPod no longer knows the job, and its webhook never came",
+      { user_id: row.user_id, request: row.id, job: row.runpod_job_id, endpoint: endpointOf(env, row) });
     Object.assign(patch, { status: "failed", error: `Something went wrong and this ${mediaOf(row)} couldn't be generated. Please try again.`, finished_at: now() });
-  else if (!r.ok) console.error(`RunPod /status ${row.runpod_job_id} answered ${r.status}: ${r.text.slice(0, 300)}`);
+  } else if (!r.ok) console.error(`RunPod /status ${row.runpod_job_id} answered ${r.status}: ${r.text.slice(0, 300)}`);
   return save(env, row, patch);
 }
 
@@ -96,9 +99,9 @@ async function patchFromJob(env, row, job) {
     }
     case "COMPLETED": {
       const out = job.output || {};
-      if (out.error) return { ...failed(row, out.error), started_at: startedAt };
+      if (out.error) return { ...(await failed(env, row, out.error)), started_at: startedAt };
       const videoKey = await storeResult(env, row, job, out);
-      if (!videoKey) return failed(row, `The ${mediaOf(row)} was made but isn't in the bucket.`);
+      if (!videoKey) return failed(env, row, `The ${mediaOf(row)} was made but isn't in the bucket.`);
       const meta = out.meta || {};
       if (row.media === "image") {
         return {
@@ -118,22 +121,23 @@ async function patchFromJob(env, row, job) {
     case "CANCELLED":
       return { status: "cancelled", finished_at: t };
     case "TIMED_OUT":
-      return { ...failed(row, "Execution timed out."), started_at: startedAt };
+      return { ...(await failed(env, row, "Execution timed out.")), started_at: startedAt };
     case "FAILED":
-      return { ...failed(row, job.error), started_at: startedAt };
+      return { ...(await failed(env, row, job.error)), started_at: startedAt };
     default:
       return {};
   }
 }
 
-function failed(row, error) {
+async function failed(env, row, error) {
   const raw = rawError(error);
-  console.error(`Request ${row.id} failed (job ${row.runpod_job_id}): ${raw}`);
+  await logError(env, "generation", raw, { user_id: row.user_id, request: row.id, job: row.runpod_job_id,
+    endpoint: endpointOf(env, row), media: mediaOf(row) });
   return { status: "failed", finished_at: now(), stage: null, error: userError(raw, mediaOf(row)) };
 }
 
-/** What the user is told. The real error goes to the log only (`npx wrangler tail`, or the Worker's
- * logs in Cloudflare): it's technical, and says how the Service works. */
+/** What the user is told. The real error goes to the logs only (the admin page's error log, and
+ * `npx wrangler tail` or the Worker's logs in Cloudflare): it's technical, and says how the Service works. */
 function userError(raw, media = "video") {
   if (media === "image") {
     if (/out of memory|OutOfMemory|timed? ?out/i.test(raw)) return "This image was too demanding to generate. Please try again, or a smaller size or lower quality.";

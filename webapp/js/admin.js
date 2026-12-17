@@ -17,6 +17,15 @@
     size: { title: "Size", labels: { small: "Small", medium: "Medium", large: "Large" } },
   };
 
+  const SOURCES = { payment: "Payments", generation: "Generation", email: "Email", server: "Server", browser: "Browser" };
+  const PURCHASE_STATUS = { paid: ["s-completed", "Paid"], pending: ["s-queued", "Pending"], failed: ["s-failed", "Failed"],
+                            expired: ["s-cancelled", "Expired"] };
+  // Details worth showing under an error, in this order (errors.js and its callers name them).
+  const DETAILS = { route: "Route", status: "Status", session: "Stripe session", pack: "Pack", request: "Request", job: "Job",
+                    endpoint: "Endpoint", media: "Media", kind: "Kind", page: "Page", agent: "Browser" };
+  let errorFilter = "all";
+  let last = null;
+
   const tile = (label, value, ...notes) =>
     `<div class="card stat"><div class="small muted">${label}</div><div class="stat-value">${value}</div>` +
     notes.map((n) => `<div class="small muted">${n}</div>`).join("") + "</div>";
@@ -62,10 +71,53 @@
       }).join("") + "</div>").join("");
   }
 
-  const table = (head, rows) => `<thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead>
-    <tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody>`;
+  // classes: a class for each column's cells, or none.
+  const table = (head, rows, classes = []) => `<thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td${classes[i] ? ` class="${classes[i]}"` : ""}>${c}</td>`).join("")}</tr>`).join("")}</tbody>`;
+
+  const who = (r) => (r.email ? `${UI.esc(r.name || "")}<span class="small muted">${UI.esc(r.email)}</span>` : '<span class="muted">–</span>');
+  const when = (t) => `<span title="${new Date(t).toLocaleString()}">${UI.ago(t)}</span>`;
+
+  function payAlert({ by_source }) {
+    const p = by_source.payment || { day: 0, week: 0 };
+    $("pay-alert").hidden = !p.week;
+    $("pay-alert").innerHTML = `<div class="alert-icon">⚠</div><div><b>${num(p.week)} payment problem${p.week === 1 ? "" : "s"} in the last 7 days</b>
+      (${num(p.day)} in the last 24 h). They may mean something in the Stripe setup is wrong: see Errors below, under Payments.</div>`;
+  }
+
+  function errorFilters({ by_source }) {
+    const all = Object.values(by_source).reduce((t, n) => t + n.total, 0);
+    const opts = [["all", "All", all], ...Object.entries(SOURCES).filter(([k]) => by_source[k]).map(([k, l]) => [k, l, by_source[k].total])];
+    if (!opts.some(([k]) => k === errorFilter)) errorFilter = "all";
+    $("error-filter").innerHTML = opts.map(([k, label, n]) =>
+      `<label><input type="radio" name="error-filter" value="${k}"${k === errorFilter ? " checked" : ""}><span>${label} <small>${num(n)}</small></span></label>`).join("");
+  }
+
+  function errorRows({ latest }) {
+    const rows = latest.filter((e) => errorFilter === "all" || e.source === errorFilter);
+    if (!rows.length) return '<tbody><tr><td class="muted">No errors.</td></tr></tbody>';
+    return table(["When", "Where", "User", "Error"], rows.map((e) => {
+      const d = e.details || {};
+      const extra = Object.entries(DETAILS).filter(([k]) => d[k] != null && d[k] !== "")
+        .map(([k, label]) => `${label}: ${UI.esc(String(d[k]))}`).join(" · ");
+      const times = e.count > 1 ? `<span class="small muted">×${num(e.count)}, first ${UI.ago(e.created_at)}</span>` : "";
+      const fromPage = d.from === "browser" && e.source !== "browser" ? '<span class="small muted">seen by the page</span>' : "";
+      return [when(e.last_at) + times, (SOURCES[e.source] || UI.esc(e.source)) + fromPage,
+              who(e), `${UI.esc(e.message)}${extra ? `<span class="small muted">${extra}</span>` : ""}`];
+    }), ["", "", "", "wrap"]);
+  }
+
+  function purchaseRows(purchases) {
+    if (!purchases.length) return '<tbody><tr><td class="muted">No purchases yet.</td></tr></tbody>';
+    return table(["Started", "User", "Pack", "Mode", "Status", "Paid"], purchases.map((p) => {
+      const [cls, label] = PURCHASE_STATUS[p.status] || ["", UI.esc(p.status)];
+      return [when(p.created_at), who(p), UI.money(p.amount_cents), p.livemode ? "Live" : '<span class="muted">Sandbox</span>',
+              `<span class="status ${cls}">${label}</span>`, p.paid_at ? when(p.paid_at) : '<span class="muted">–</span>'];
+    }));
+  }
 
   function render(s) {
+    last = s;
     $("tiles").innerHTML = tiles(s);
     $("charts").innerHTML = SERIES.map((x) => chart(x, s.days)).join("");
     $("breakdown").innerHTML = breakdown(s.requests.by, s.requests.total);
@@ -74,6 +126,10 @@
     $("users").innerHTML = table(["Name", "Email", "Joined", "Email confirmed", "Credit", "Bought"],
       s.latest_users.map((u) => [UI.esc(u.name), UI.esc(u.email), UI.ago(u.created_at), u.verified ? "Yes" : "No",
                                  UI.money(u.credit_cents), UI.money(u.bought_cents)]));
+    payAlert(s.errors);
+    errorFilters(s.errors);
+    $("errors").innerHTML = errorRows(s.errors);
+    $("purchases").innerHTML = purchaseRows(s.purchases);
     $("updated").textContent = `Updated at ${new Date(s.generated_at).toLocaleTimeString()}. Days are in UTC.`;
     $("dash").hidden = false;
   }
@@ -88,6 +144,11 @@
   $("charts").addEventListener("pointerout", (e) => {
     const out = e.target.closest(".dash-chart")?.querySelector("[data-readout]");
     if (out) out.textContent = out.dataset.default;
+  });
+
+  $("error-filter").addEventListener("change", (e) => {
+    errorFilter = e.target.value;
+    if (last) $("errors").innerHTML = errorRows(last.errors);
   });
 
   async function load() {

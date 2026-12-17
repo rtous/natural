@@ -846,6 +846,78 @@ await check("admin dashboard: the numbers, without sandbox payments", async () =
   assert.equal(live.days.reduce((n, d) => n + d.sales_cents, 0), 1000);
 });
 
+// ---------------------------------------------------------------------------- the error log (errors.js)
+
+const errorsOf = async (source) => (await c("GET", "/api/admin/stats")).data.errors.latest.filter((e) => !source || e.source === source);
+
+await check("error log: Stripe refusing a Checkout session is logged with its reason, for the user", async () => {
+  await fetch(FAKE + "/_stripe_fail", { method: "POST" });
+  const r = await b("POST", "/api/credit/checkout", { pack: "p10" });
+  assert.equal(r.status, 502);
+  assert.ok(!/Managed Payments/.test(r.data.error)); // the user isn't told the technical reason
+  const [e] = await errorsOf("payment");
+  assert.match(e.message, /Checkout session failed: .*Managed Payments isn't enabled/);
+  assert.equal(e.email, "o" + email);
+  assert.equal(e.details.pack, "p10");
+  assert.equal((await errorsOf()).filter((x) => /Managed Payments/.test(x.message)).length, 1); // not logged twice
+});
+
+await check("error log: bad webhook signatures, failed generations, and repeats counted on one row", async () => {
+  const msg = (e) => /bad or old signature/.test(e.message);
+  const count = async () => (await errorsOf("payment")).filter(msg).reduce((n, e) => n + e.count, 0);
+  const before = await count(); // from the webhook test above
+  assert.ok(before >= 3);
+  await stripeEvent("checkout.session.completed", { id: "cs_x", payment_status: "paid" }, { secret: "whsec_wrong" });
+  assert.equal(await count(), before + 1);
+  assert.equal((await errorsOf("payment")).filter(msg).length, 1); // one row for the repeats
+  const g = await errorsOf("generation");
+  assert.ok(g.some((e) => /ValueError: output 4096x32/.test(e.message) && e.details.request && e.email), JSON.stringify(g));
+});
+
+await check("error log: a purchase paid in Stripe whose webhook never came is found by the cron, and credited", async () => {
+  const r = await b("POST", "/api/credit/checkout", { pack: "p10" });
+  assert.equal(r.status, 200);
+  const id = r.data.url.split("/").pop();
+  await fetch(`${FAKE}/_sessions/${id}/pay`, { method: "POST" });
+  const before = await credit(b);
+  await fetch(`${BASE}/__scheduled?cron=*/5+*+*+*+*`);
+  assert.equal(await credit(b), before); // too recent to ask Stripe yet
+  sql(`UPDATE credit_purchases SET created_at = created_at - 20 * 60000 WHERE id = '${id}'`);
+  assert.equal((await fetch(`${BASE}/__scheduled?cron=*/5+*+*+*+*`)).status, 200);
+  for (let i = 0; i < 50 && (await credit(b)) === before; i++) await sleep(100); // the cron goes on after answering
+  assert.equal(await credit(b), before + 1000);
+  assert.equal(sql(`SELECT status FROM credit_purchases WHERE id = '${id}'`)[0].status, "paid");
+  const e = (await errorsOf("payment")).find((x) => x.details?.session === id);
+  assert.match(e.message, /webhook never came/);
+  const s = (await c("GET", "/api/admin/stats")).data;
+  const p = s.purchases.find((x) => x.id === id);
+  assert.equal(p.status, "paid");
+  assert.equal(p.email, "o" + email);
+  assert.ok(s.errors.by_source.payment.week >= 3);
+});
+
+await check("error log: pages report their errors, signed in or not; a page's payment trouble is a payment error", async () => {
+  assert.equal((await b("POST", "/api/errors", { message: "Back from Stripe as paid, but no credit", kind: "payment", page: "new.html" })).status, 200);
+  const [p] = await errorsOf("payment");
+  assert.equal(p.message, "Back from Stripe as paid, but no credit");
+  assert.equal(p.email, "o" + email);
+  assert.equal(p.details.from, "browser");
+  assert.equal((await client()("POST", "/api/errors", { message: "x is not a function (/js/new.js:1:2)", kind: "script" })).status, 200);
+  const [s] = await errorsOf("browser");
+  assert.match(s.message, /x is not a function/);
+  assert.equal(s.email, null);
+  assert.equal((await client()("POST", "/api/errors", "nope", { "content-type": "text/plain" })).status, 415);
+});
+
+await check("error log: admins only, and erased after 90 days by the cron", async () => {
+  assert.equal((await b("GET", "/api/admin/stats")).status, 403);
+  sql("UPDATE error_log SET last_at = last_at - 91 * 86400000 WHERE source = 'browser'");
+  await fetch(`${BASE}/__scheduled?cron=*/5+*+*+*+*`);
+  for (let i = 0; i < 50 && (await errorsOf("browser")).length; i++) await sleep(100);
+  assert.equal((await errorsOf("browser")).length, 0);
+  assert.ok((await errorsOf("payment")).length > 0);
+});
+
 await check("admin dashboard: totals stay the same when old requests are erased", async () => {
   const get = async () => { const { requests, days } = (await c("GET", "/api/admin/stats")).data; return { requests, days }; };
   const cron = async () => assert.equal((await fetch(`${BASE}/__scheduled?cron=*/5+*+*+*+*`)).status, 200);

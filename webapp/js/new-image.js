@@ -282,7 +282,10 @@
       let tries = 0;
       const poll = setInterval(async () => {
         await API.refreshUser();
-        if (++tries >= 8 || API.currentUser()?.credit_cents !== start) clearInterval(poll);
+        const changed = API.currentUser()?.credit_cents !== start;
+        if (++tries >= 8 || changed) clearInterval(poll);
+        // Stripe's webhook should have come by now: maybe it isn't set up right (the admin page shows it).
+        if (tries >= 8 && !changed) API.reportError("Back from Stripe as paid, but the credit hadn't changed 16 s later", "payment");
       }, 2000);
     } else if (creditParam === "cancelled") {
       UI.toast("Payment cancelled. Nothing was charged.");
