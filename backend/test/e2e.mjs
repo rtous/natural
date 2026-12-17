@@ -290,11 +290,12 @@ await check("request validation", async () => {
   await bad({}, { name: "x", width: 1, height: 1, thumb: "javascript:alert(1)" });
   await bad({ frames: 39 });
   await bad({ frames: 200 });
-  await bad({ quality: "full", size: "large", frames: 73 });
+  // Full / large up to 243 is allowed, being tried (requests.js, maxFrames).
   await bad({ quality: "full", size: "medium", frames: 243 });
   await bad({ quality: "turbo4", size: "large", frames: 243 });
   await bad({ quality: "turbo4", size: "large", frames: 124 });
-  await bad({ quality: "full", size: undefined, aspect_ratio: "image", height: 1344, width: 768, frames: 124 });
+  // An explicit 1344×768 is priced and limited as Large: Fast, so 124 is too long.
+  await bad({ quality: "turbo4", size: undefined, aspect_ratio: "image", height: 1344, width: 768, frames: 124 });
   // b can't use a's upload
   const r = await b("POST", "/api/requests", { upload_id: up, ...form() });
   assert.equal(r.status, 400);

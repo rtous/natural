@@ -31,7 +31,9 @@ function maxFrames(quality, size, withVideo) {
   // what is known to fit (Medium, 243 frames); not measured.
   if (withVideo && size === "medium") return quality === "full" ? 73 : 124;
   // Full / small at 243 is being tried: same memory as Fast, ~6-10 min expected (900 s timeout).
-  if (quality === "full") return size === "large" ? 56 : size === "small" && !withVideo ? 243 : 124;
+  // Full / large up to 243 too, for the owner to try (2026-12-17): it took 518 s at 56 frames, and
+  // Fast / large ran out of memory at 124, so long ones may time out or run out of memory (refunded).
+  if (quality === "full") return size === "large" ? 243 : size === "small" && !withVideo ? 243 : 124;
   return size === "large" ? 73 : 243; // large at 124 ran out of memory on 48 GB (2026-12-11)
 }
 // A queued job starts within this on a server that is up (measured: 0-30 s); see startingEndpoints.

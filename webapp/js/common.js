@@ -20,7 +20,8 @@ const UI = {
     // A reference video takes memory and time too (estimated, not measured).
     if (withVideo && tier === "medium") return quality === "full" ? 73 : 124;
     // Full / small at 243 is being tried: same memory as Fast, ~6-10 min expected (900 s timeout).
-    if (quality === "full") return tier === "large" ? 56 : tier === "small" && !withVideo ? 243 : 124;
+    // Full / large up to 243 too, being tried (2026-12-17): may time out or run out of memory.
+    if (quality === "full") return tier === "large" ? 243 : tier === "small" && !withVideo ? 243 : 124;
     return tier === "large" ? 73 : 243; // large at 124 ran out of memory on 48 GB (2026-12-11)
   },
   lengthLabel(frames) {
