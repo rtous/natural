@@ -24,7 +24,8 @@ function state(job) {
   }
   if (/fail oom/.test(p)) return { status: "FAILED", error: "OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB" };
   if (/fail/.test(p)) return { status: "FAILED", error: "ValueError: output 4096x32 is more elongated than 3:1" };
-  if (job.endpoint === "image") {
+  // A still from the video model (a Max image): answered like the image endpoint.
+  if (job.endpoint === "image" || job.input.still_frame != null) {
     return { status: "COMPLETED", executionTime: 3000,
              output: { encoding: "base64", image: Buffer.from("fake png for " + job.id).toString("base64"),
                        meta: { width: 832, height: 480, seconds: 4.1 } } };

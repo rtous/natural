@@ -1,4 +1,4 @@
-// The "New image" form: a prompt, a quality (Full, paid; Minimum, free), a size and a shape. Simpler
+// The "New image" form: a prompt, a quality (Max and Medium, paid; Low, free), a size and a shape. Simpler
 // than the video form (js/new.js), whose credit, email and sign-up handling it follows.
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -18,9 +18,12 @@
   let example = 0;
 
   const val = (name) => form.querySelector(`input[name="${name}"]:checked`).value;
+  let sizeBeforeMax = null; // the size chosen before picking Max, to give it back
 
   function state() {
-    return { prompt: prompt.value.trim(), quality: val("quality"), size: val("size"), aspect_ratio: val("aspect") };
+    const quality = val("quality");
+    // Max is always Large (the backend does the same).
+    return { prompt: prompt.value.trim(), quality, size: quality === "max" ? "large" : val("size"), aspect_ratio: val("aspect") };
   }
 
   const priceCents = (s) => Math.round(Pricing.imagePrice(s.quality) * 100);
@@ -36,17 +39,29 @@
 
     form.querySelectorAll("[data-price]").forEach((el) => (el.textContent = priceLabel(el.dataset.price)));
     form.querySelectorAll("[data-size]").forEach((el) => {
-      const [w, h] = UI.IMAGE_DIMS[el.dataset.size][s.aspect_ratio];
+      const [w, h] = UI.imageDims(s.quality, el.dataset.size, s.aspect_ratio);
       el.textContent = `${w}×${h}`;
     });
     $("free-note").hidden = s.quality !== "turbo4";
+    // Max: Large only. The user's own size choice comes back with another quality.
+    const max = s.quality === "max";
+    const sizeInput = (v) => form.querySelector(`input[name="size"][value="${v}"]`);
+    if (max && sizeBeforeMax === null) {
+      sizeBeforeMax = val("size");
+      sizeInput("large").checked = true;
+    } else if (!max && sizeBeforeMax !== null) {
+      sizeInput(sizeBeforeMax).checked = true;
+      sizeBeforeMax = null;
+    }
+    sizeInput("medium").disabled = max;
+    $("max-size-note").hidden = !max;
 
-    const [w, h] = UI.IMAGE_DIMS[s.size][s.aspect_ratio];
+    const [w, h] = UI.imageDims(s.quality, s.size, s.aspect_ratio);
     $("sum-dims").textContent = `${UI.SIZE[s.size]} · ${UI.SHAPE[s.aspect_ratio]} · ${w}×${h}`;
     $("sum-quality").textContent = UI.IMAGE_QUALITY[s.quality].label;
     $("sum-time").textContent = UI.IMAGE_QUALITY[s.quality].wait;
 
-    // Credit: shown at the top for signed-in users; a Full image's price comes out of it.
+    // Credit: shown at the top for signed-in users; a Medium or Max image's price comes out of it.
     $("credit").hidden = !user;
     if (user) $("credit-amount").textContent = UI.money(user.credit_cents);
     // "=== false": a user cached before this existed doesn't say.
@@ -181,7 +196,7 @@
       return;
     }
     if (!hasCredit(s, user)) {
-      UI.toast(`This image costs ${priceLabel(s.quality)} and you have ${UI.money(user.credit_cents)}. Add credit, or use Minimum quality for free.`, "error");
+      UI.toast(`This image costs ${priceLabel(s.quality)} and you have ${UI.money(user.credit_cents)}. Add credit, or use Low quality for free.`, "error");
       openCredit();
       return;
     }

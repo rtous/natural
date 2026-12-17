@@ -12,9 +12,9 @@ const PRICES = {
 };
 const FRAMES = [22, 56, 73, 124, 243];
 
-// Images, by quality, whatever the size (the owner's decision, 2026-12-17): Minimum (turbo4) is free,
-// Full $0.99. As webapp/js/pricing.js, IMAGE_PRICES.
-const IMAGE_PRICES = { turbo4: 0, full: 99 };
+// Images, by quality, whatever the size (the owner's decisions, 2026-12-17): Low (turbo4) is free,
+// Medium (full) $0.99, Max (the video model, src/requests.js imageJob) $1.99. As webapp/js/pricing.js, IMAGE_PRICES.
+const IMAGE_PRICES = { turbo4: 0, full: 99, max: 199 };
 
 /** An image's price in cents. */
 export const imagePriceCents = (input) => IMAGE_PRICES[input.quality];

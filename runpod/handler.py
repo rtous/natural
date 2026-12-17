@@ -20,6 +20,9 @@ offload, dtype, attention) are set per worker with environment variables instead
 
 Output: {"video": <URL or base64 mp4>, "preview": <URL or base64 png>, "encoding": "url"|"base64",
          "meta": {...settings and timing...}}
+With "still_frame": N (0 the first frame, -1 the last), a still image instead, as the image
+endpoint's (image_generation/runpod): {"image": <URL or base64 png>, "encoding", "meta"}; the
+frame at full size, uploaded as <job id>/image.png. The video itself isn't uploaded then.
 
 Environment variables (defaults in brackets):
   VOLUME [/runpod-volume]                      network volume mount point
@@ -237,9 +240,13 @@ def handler(job):
         meta = ir.generate(pipe, args)
         base = os.path.splitext(args.output)[0]
         report("uploading", UPLOAD_START)
+        meta = {k: v for k, v in meta.items() if k not in ("image", "video", "audio", "output")}
+        if args.still_frame is not None:
+            image, encoding = deliver(base + ".still.png", job.get("id", "local"), "image.png")
+            meta["worker_seconds"] = round(time.time() - t0, 1)
+            return {"image": image, "encoding": encoding, "meta": meta}
         video, encoding = deliver(args.output, job.get("id", "local"), "video.mp4")
         preview = deliver(base + ".png", job.get("id", "local"), "preview.png")[0] if os.path.exists(base + ".png") else None
-        meta = {k: v for k, v in meta.items() if k not in ("image", "video", "audio", "output")}
         meta["worker_seconds"] = round(time.time() - t0, 1)
         return {"video": video, "preview": preview, "encoding": encoding, "meta": meta}
     except Exception as e:

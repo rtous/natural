@@ -149,6 +149,9 @@ def build_parser():
     p.add_argument("--frames", type=int, default=22,
                    help="Snapped up to 17k+5: 22 (~0.9 s, minimum), 39, 56 (~2.3 s), ... at 24 fps")
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--still-frame", type=int, default=None,
+                   help="Also save this frame, at full size, as <output>.still.png (0 the first, -1 the "
+                        "last): a still image made with the video model. The RunPod worker then returns it")
     p.add_argument("--ref-short-edge", type=int, default=None,
                    help="Reference images are resized to this short edge (GPU_TYPE t4: 512, big/huge 1024; "
                         "DiffSynth default 2048 OOMs on a T4)")
@@ -649,9 +652,19 @@ def save_preview(video, path, n=3, width=320):
     sheet.save(path)
 
 
-def write_outputs(video, audio, output):
+def save_still(video, path, index):
+    """One frame at full size: index 0 is the first, -1 the last (clamped to the video's length)."""
+    n = len(video)
+    i = max(-n, min(int(index), n - 1))
+    video[i].save(path)
+
+
+def write_outputs(video, audio, output, still_frame=None):
     from diffsynth.utils.data.audio_video import write_video_audio
     base = os.path.splitext(output)[0]
+    if still_frame is not None:
+        save_still(video, base + ".still.png", still_frame)
+        print(f"Saved frame {still_frame} as {base}.still.png")
     try:
         write_video_audio(video=video, audio=audio, output_path=output, fps=24, audio_sample_rate=32000)
     except Exception:
@@ -703,7 +716,7 @@ def generate(pipe, args):
     )
     seconds = time.time() - t0
     print(f"Generated in {seconds:.0f}s")
-    write_outputs(video, audio, args.output)
+    write_outputs(video, audio, args.output, args.still_frame)
 
     meta = {k: v for k, v in vars(args).items() if k != "from_latents"}
     meta.update(steps_used=steps, frames_used=num_frames, seconds=round(seconds, 1),
@@ -720,7 +733,7 @@ def main():
     pipe = load_models(args)
     if args.from_latents:
         video, audio = decode_latents(pipe, torch.load(args.from_latents), args)
-        write_outputs(video, audio, args.output)
+        write_outputs(video, audio, args.output, args.still_frame)
         return
     if not args.prompt:
         raise SystemExit("--prompt is required (unless --from-latents)")

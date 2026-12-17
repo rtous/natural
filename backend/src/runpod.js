@@ -136,7 +136,7 @@ function failed(row, error) {
  * logs in Cloudflare): it's technical, and says how the Service works. */
 function userError(raw, media = "video") {
   if (media === "image") {
-    if (/out of memory|OutOfMemory|timed? ?out/i.test(raw)) return "This image was too demanding to generate. Please try the Medium size.";
+    if (/out of memory|OutOfMemory|timed? ?out/i.test(raw)) return "This image was too demanding to generate. Please try again, or a smaller size or lower quality.";
     return "Something went wrong and this image couldn't be generated. Please try again.";
   }
   if (/out of memory|OutOfMemory/i.test(raw)) return "This video was too demanding to generate. Please try a shorter length or a smaller size.";
@@ -156,7 +156,8 @@ function rawError(error) {
 }
 
 /** Where the result (mp4 or png) is in the bucket. The endpoints upload it, the video one as
- * <job id>/video.mp4 and the image one as images/<job id>/image.png, and return a presigned link;
+ * <job id>/video.mp4 (or <job id>/image.png, a Max image: requests.js, imageJob) and the image one as
+ * images/<job id>/image.png, and return a presigned link;
  * without a bucket they return base64, which is stored here. */
 async function storeResult(env, row, job, out) {
   const image = row.media === "image";
@@ -167,7 +168,7 @@ async function storeResult(env, row, job, out) {
     await env.BUCKET.put(key, fromBase64(data), { httpMetadata: { contentType: image ? "image/png" : "video/mp4" } });
     return key;
   }
-  let candidates = [image ? `images/${job.id}/image.png` : `${job.id}/video.mp4`];
+  let candidates = image ? [`images/${job.id}/image.png`, `${job.id}/image.png`] : [`${job.id}/video.mp4`];
   try {
     const parts = new URL(data).pathname.split("/").filter(Boolean).map(decodeURIComponent);
     // Path-style links start with the bucket's name, virtual-hosted ones don't.

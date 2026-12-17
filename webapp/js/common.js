@@ -33,16 +33,23 @@ const UI = {
   SIZE: { small: "Small", medium: "Medium", large: "Large", reference: "Image's own size" },
 
   // Images (new-image.html): their own qualities and sizes. Times once a server is up, measured on
-  // the endpoint's A40 (image_generation/runpod/DEPLOY.md): Full 54 s at Medium, 99 s at Large;
-  // Minimum 4 to 8 s.
+  // the image endpoint's A40 (image_generation/runpod/DEPLOY.md): Medium 54 s at Medium size, 99 s at
+  // Large; Low 4 to 8 s. Max is a 1 s Full / Large video (backend/src/requests.js, imageJob): not yet
+  // measured, an estimate.
   IMAGE_QUALITY: {
-    full: { label: "Full", wait: "About 1 to 2 min" },
-    turbo4: { label: "Minimum", wait: "A few seconds" },
+    max: { label: "Max", wait: "About 3 to 5 min" },
+    full: { label: "Medium", wait: "About 1 to 2 min" },
+    turbo4: { label: "Low", wait: "A few seconds" },
   },
   /** [width, height] of an image, as image_generation/infer.py's SIZES. */
   IMAGE_DIMS: {
     medium: { landscape: [832, 480], portrait: [480, 832], square: [640, 640] },
     large: { landscape: [1280, 720], portrait: [720, 1280], square: [960, 960] },
+  },
+  /** Max images: the video model's Large size (infer.py at the repo root, SIZES). */
+  IMAGE_DIMS_MAX: { landscape: [1344, 768], portrait: [768, 1344], square: [768, 768] },
+  imageDims(quality, size, aspect) {
+    return (quality === "max" ? UI.IMAGE_DIMS_MAX : UI.IMAGE_DIMS[size])?.[aspect];
   },
   SHAPE: { landscape: "Landscape", portrait: "Portrait", square: "Square", image: "As the image", video: "As the video" },
 

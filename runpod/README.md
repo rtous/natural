@@ -69,6 +69,7 @@ These keys are the [generation options](../README.md#generation-options) of the 
 | `pad_fill` | `"black"` | colour of the padding borders, or `"blur"`; the borders show in the video |
 | `lora` | `["lora1.safetensors:1.0"]` | a list of LoRA file names on the endpoint, with optional `:strength`; replaces the default. `[]` for none |
 | `seed` | 42 | same request + same seed = same video |
+| `still_frame` | none | a still image instead of the video: this frame (0 the first, -1 the last) at full size, returned as `{"image", "encoding", "meta"}` and uploaded as `<job id>/image.png`; the video isn't uploaded. Used by the backend's `IMAGE_ENGINE` `video` |
 | `height`, `width` | from `size` and `aspect_ratio` | exact dimensions instead (both, multiples of 32) |
 
 **Tuning keys** such as `ref_short_edge`, `cfg` or `flow_shift` are accepted too, but are meant for whoever runs the endpoint: see [`docs/CONFIGURATION.md`](../docs/CONFIGURATION.md). The machine settings (mode, GPU type, weights precision) are fixed per endpoint and can't be sent in a request. Unknown keys are refused.

@@ -190,6 +190,54 @@
     dz.addEventListener("drop", (e) => loadFile(n, e.dataTransfer.files[0]));
   });
 
+  // ---------------------------------------------------------------- the user's own generated images
+  // A finished image from new-image.html, fetched and then taken as if it were a file the user chose:
+  // it's uploaded with the video like any other (an image is deleted 24 h after it's made, its copy isn't).
+  const mineDialog = $("mine-dialog");
+  let mineSlot = 0;
+  const isImage = (r) => r.media === "image" && r.status === "completed";
+  const imageName = (r) => {
+    const p = (r.input.prompt || "").trim();
+    return p ? `Your image: ${p.length > 60 ? p.slice(0, 60) + "…" : p}` : "Your image";
+  };
+
+  async function loadMine(n, r) {
+    try {
+      const res = await fetch(API.imageUrl(r, true), { credentials: "same-origin" });
+      if (!res.ok) throw new Error();
+      const blob = await res.blob();
+      loadFile(n, new File([blob], imageName(r), { type: blob.type || "image/png" }));
+    } catch {
+      UI.toast("Couldn't load that image. It may have been deleted.", "error");
+    }
+  }
+
+  async function openMine(n) {
+    mineSlot = n;
+    const list = $("mine-list");
+    list.innerHTML = '<span class="muted small">Loading…</span>';
+    mineDialog.showModal();
+    let mine;
+    try {
+      mine = (await API.listRequests()).filter(isImage);
+    } catch (err) {
+      list.innerHTML = `<span class="muted small">${UI.esc(err.message || "Couldn't load your images.")}</span>`;
+      return;
+    }
+    list.innerHTML = mine.length
+      ? mine.map((r) => `<button type="button" class="mine-item" data-id="${UI.esc(r.id)}" title="${UI.esc(r.input.prompt || "")}">` +
+          `<img src="${API.imageUrl(r, true)}" alt="" loading="lazy"><span>${UI.esc(r.input.prompt || "")}</span></button>`).join("")
+      : '<span class="muted small">You have no images yet. <a href="new-image.html">Make one</a>, then come back here.</span>';
+    list.onclick = (e) => {
+      const b = e.target.closest(".mine-item");
+      if (!b) return;
+      mineDialog.close();
+      loadMine(mineSlot, mine.find((r) => r.id === b.dataset.id));
+    };
+  }
+  $("mine-close").addEventListener("click", () => mineDialog.close());
+  slots.forEach((slot, n) => slot.querySelector('[data-act="mine"]').addEventListener("click", () => openMine(n)));
+
   // ---------------------------------------------------------------- video
   async function loadVideo(file) {
     if (!file) return;
@@ -336,6 +384,7 @@
       slot.querySelector(".slot-title").textContent = TEXT[use].slots[n];
       slot.querySelector(".dz-empty").hidden = !!i;
       slot.querySelector(".dz-filled").hidden = !i;
+      slot.querySelector('[data-act="mine"]').hidden = !!i || !API.currentUser();
       if (!i) return;
       const img = slot.querySelector("img");
       if (img.src !== i.url) img.src = i.url;
@@ -656,6 +705,17 @@
     if (pending.videoLost) UI.toast("Your reference video was too big to keep here. Please add it again.");
     if (editing && API.currentUser()) UI.toast(API.currentUser().verified === false
       ? "Your video is saved here. Confirm your email, then press Generate." : "You're signed in. Press Generate to send your video.", "ok");
+  }
+
+  // From the requests page's "Make a video" on an image: that image, as the first reference.
+  const fromImage = new URLSearchParams(location.search).get("image");
+  if (fromImage && API.currentUser()) {
+    API.listRequests().then((rs) => {
+      const r = rs.find((x) => x.id === fromImage && isImage(x));
+      if (!r) return UI.toast("That image is no longer available.", "error");
+      form.querySelector('input[name="use"][value="reference"]').checked = true;
+      loadMine(0, r);
+    }).catch((err) => UI.toast(err.message || "Couldn't load your image.", "error"));
   }
 
   $("start-over").addEventListener("click", () => {

@@ -31,7 +31,7 @@
  *   cancelRequest(id)     -> request   POST   /api/requests/:id/cancel
  *   deleteRequest(id)                  DELETE /api/requests/:id
  *   videoUrl(request)     -> url       GET    /api/requests/:id/video
- *   createImage(input)    -> request   POST   /api/requests {media: "image", input}   (prompt only; free at Minimum quality)
+ *   createImage(input)    -> request   POST   /api/requests {media: "image", input}   (prompt only; free at Low quality)
  *   imageUrl(request, inline) -> url   GET    /api/requests/:id/image[?inline=1]
  *
  * A request:
@@ -59,7 +59,7 @@
  *     reference_video: { name, width, height, seconds, thumb } | null,
  *     payment: { amount, cents, method },          // what was taken from the credit
  *     output: { width, height, frames, seconds } } // when completed (an image's: width, height)
- *   An image's input: { prompt, quality: "full" | "turbo4", size: "medium" | "large",
+ *   An image's input: { prompt, quality: "max" | "full" | "turbo4" (Max, Medium, Low), size: "medium" | "large" (Max: always large),
  *                       aspect_ratio: "landscape" | "portrait" | "square", seed }; no images, no frames.
  */
 const API = (() => {

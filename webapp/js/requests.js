@@ -67,10 +67,10 @@
   function chips(r) {
     const i = r.input;
     if (r.media === "image") {
-      const [w, h] = r.output ? [r.output.width, r.output.height] : UI.IMAGE_DIMS[i.size]?.[i.aspect_ratio] || [];
+      const [w, h] = r.output ? [r.output.width, r.output.height] : UI.imageDims(i.quality, i.size, i.aspect_ratio) || [];
       return [
         `<span class="chip">Image</span>`,
-        `<span class="chip ${i.quality === "full" ? "chip-strong" : ""}">${UI.IMAGE_QUALITY[i.quality]?.label || i.quality}</span>`,
+        `<span class="chip ${i.quality !== "turbo4" ? "chip-strong" : ""}">${UI.IMAGE_QUALITY[i.quality]?.label || i.quality}</span>`,
         `<span class="chip">${UI.SIZE[i.size]}${w ? ` · ${w}×${h}` : ""}</span>`,
         `<span class="chip">${UI.SHAPE[i.aspect_ratio]}</span>`,
       ].join("");
@@ -91,6 +91,8 @@
   function actions(r) {
     const a = [];
     if (r.status === "completed") a.push(`<button class="btn btn-primary btn-sm" data-act="download">⬇ Download</button>`);
+    if (r.status === "completed" && r.media === "image")
+      a.push(`<a class="btn btn-ghost btn-sm" href="new.html?image=${encodeURIComponent(r.id)}" title="A new video with this image as its reference">🎬 Make a video</a>`);
     if (r.status === "queued" || r.status === "running") a.push(`<button class="btn btn-ghost btn-sm danger" data-act="cancel">Cancel</button>`);
     if (["completed", "failed", "cancelled"].includes(r.status)) a.push(`<button class="btn btn-ghost btn-sm" data-act="delete" title="Remove from the list">Remove</button>`);
     return a.join("");

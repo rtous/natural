@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import { isThrowaway, plainAddress } from "../src/email.js";
-import { tagFiles } from "../src/requests.js";
+import { imageJob, tagFiles } from "../src/requests.js";
 
 const BASE = process.argv[2] || "http://localhost:8787";
 const FAKE = process.argv[3] || "http://127.0.0.1:8790";
@@ -649,7 +649,8 @@ await check("guided prompts: every guide writes a complete prompt, naming only t
       if (files.use === "reference") for (const n of names("Subject")) assert.ok(text.split("summary:")[0].includes(`<Subject ${n}> is`), `${g.id} ${n}`);
     }
   }
-  assert.equal(seen.size, 11);
+  assert.equal(seen.size, 10); // every guide but "face", switched off (off: true in webapp/js/guides.js)
+  assert.ok(!seen.has("face") && Guides.find("face") === null, "a guide that is off is neither offered nor accepted");
   const sounds = (audio) => Guides.build("text", { scene: "a", action: "b" }, { images: 0, frames: 22, audio });
   assert.match(sounds("Waves, no music"), /overall_soundscape: Waves, no music\.\n\nnon_diegetic_music: N\/A$/);
   assert.match(sounds(""), /overall_soundscape: The natural sounds of the scene\.\n\nnon_diegetic_music: N\/A$/);
@@ -955,6 +956,33 @@ await check("images: Full costs $0.99 at any size, goes to the image endpoint, a
   assert.ok(inBucket(row.video_key), row.video_key);
   assert.equal((await i("DELETE", `/api/requests/${r.data.id}`)).status, 200);
   assert.ok(!inBucket(row.video_key));
+});
+
+await check("images: Max costs $1.99, is always Large, and is a frame of a 1 s Full video on FL2VA", async () => {
+  const i = client(), to = "max" + email;
+  await i("POST", "/api/auth/signup", { name: "Max", email: to, password: "12345678" });
+  setCredit(to, 250);
+  const r = await i("POST", "/api/requests", { media: "image",
+    input: { prompt: "image max", quality: "max", size: "medium", aspect_ratio: "portrait" } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.payment.cents, 199);
+  assert.deepEqual([r.data.input.quality, r.data.input.size], ["max", "large"]);
+  assert.equal((await i("GET", "/api/auth/me")).data.credit_cents, 51);
+  const job = await jobFor("image max");
+  assert.equal(job.endpoint, "fl2va");
+  assert.deepEqual({ ...job.input, seed: 0 }, { prompt: "image max", quality: "full", size: "large", aspect_ratio: "portrait",
+                                                 seed: 0, frames: 22, still_frame: 0 });
+  const { r: done } = await until(i, r.data.id, (x) => x.status === "completed");
+  assert.equal(done.media, "image");
+  const png = await i("GET", `/api/requests/${r.data.id}/image?inline=1`);
+  assert.equal(png.status, 200);
+  assert.equal(png.headers.get("content-type"), "image/png");
+  // Which frame: IMAGE_STILL_FRAME.
+  const env = { RUNPOD_IMAGE_ENDPOINT_ID: "img", RUNPOD_FL2VA_ENDPOINT_ID: "fl" };
+  const max = { prompt: "p", quality: "max", size: "large", aspect_ratio: "square", seed: 1 };
+  assert.equal(imageJob({ ...env, IMAGE_STILL_FRAME: "-1" }, max).job.still_frame, -1);
+  assert.equal(imageJob({ ...env, IMAGE_STILL_FRAME: "x" }, max).job.still_frame, 0);
+  assert.equal(imageJob(env, { ...max, quality: "full" }).endpoint, "img");
 });
 
 await check("images: Minimum is free, needs a confirmed email, and is limited per day", async () => {

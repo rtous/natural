@@ -226,11 +226,26 @@ function checkReference(r) {
 
 // ---------------------------------------------------------------------------- images
 
-const IMAGE_QUALITIES = ["turbo4", "full"]; // the form's Minimum and Full
+const IMAGE_QUALITIES = ["turbo4", "full", "max"]; // the form's Low, Medium and Max
 const IMAGE_SIZES = ["medium", "large"];    // 480p and 720p (image_generation/infer.py, SIZES)
 
+/** Which model makes an image, by its quality, and what its endpoint is sent:
+ *   turbo4 (Low) and full (Medium): image_generation/ (Wan 2.2 T2V-A14B), on RUNPOD_IMAGE_ENDPOINT_ID.
+ *   max (Max): a frame of a 1 s video (22 frames, the fewest it makes) by the video model (MiniMax H3)
+ *       at Full quality and the Large size, on the FL2VA endpoint, as images are prompt-only. The
+ *       worker returns frame IMAGE_STILL_FRAME (default 0, the first; -1 the last) as a png.
+ * Both answer {image, encoding, meta}, so the rest (result, progress, refunds) is the same. */
+export function imageJob(env, input) {
+  if (input.quality === "max") {
+    const still = Number(env.IMAGE_STILL_FRAME ?? 0);
+    return { endpoint: env.RUNPOD_FL2VA_ENDPOINT_ID,
+             job: { ...input, quality: "full", size: "large", frames: DEFAULT_FRAMES, still_frame: Number.isInteger(still) ? still : 0 } };
+  }
+  return { endpoint: env.RUNPOD_IMAGE_ENDPOINT_ID, job: { ...input } };
+}
+
 /** POST /api/requests {media: "image", input: {prompt, quality, size, aspect_ratio}}: queues an image.
- * Free ones (Minimum quality) need a confirmed email, and are limited per day (MAX_FREE_IMAGES_PER_DAY),
+ * Max is always Large (its size is ignored). Free ones (Low quality) need a confirmed email, and are limited per day (MAX_FREE_IMAGES_PER_DAY),
  * since they cost GPU time and nothing else limits them. */
 async function createImage(request, env, user, body) {
   const i = body.input;
@@ -241,8 +256,8 @@ async function createImage(request, env, user, body) {
   if (!IMAGE_QUALITIES.includes(i.quality)) fail(400, "Unknown quality.");
   if (!IMAGE_SIZES.includes(i.size)) fail(400, "Unknown size.");
   if (!["landscape", "portrait", "square"].includes(i.aspect_ratio)) fail(400, "Unknown shape.");
-  const input = { prompt, quality: i.quality, size: i.size, aspect_ratio: i.aspect_ratio, seed: newSeed() };
-  const endpoint = env.RUNPOD_IMAGE_ENDPOINT_ID;
+  const input = { prompt, quality: i.quality, size: i.quality === "max" ? "large" : i.size, aspect_ratio: i.aspect_ratio, seed: newSeed() };
+  const { endpoint, job } = imageJob(env, input);
   if (!endpoint) fail(503, "Images aren't available yet.");
 
   const cents = imagePriceCents(input);
@@ -253,12 +268,12 @@ async function createImage(request, env, user, body) {
        AND COALESCE(json_extract(payment, '$.cents'), 0) = 0`,
     ).bind(user.id, now() - 86400e3).first("n");
     if (today >= limit(env, "MAX_FREE_IMAGES_PER_DAY", 50))
-      fail(429, "You've made a lot of free images today. Please try again tomorrow, or use Full quality.");
+      fail(429, "You've made a lot of free images today. Please try again tomorrow, or use Medium or Max quality.");
   }
   await checkBusy(env);
   await charge(env, user.id, cents, "image");
   const row = newRow(user, { media: "image", input, cents, endpoint, imageUse: null, references: [] });
-  await insertAndRun(env, request, row, endpoint, () => ({ ...input }), []);
+  await insertAndRun(env, request, row, endpoint, () => job, []);
   return json(await toApi(env, row));
 }
 
@@ -446,7 +461,7 @@ export async function remove(request, env, id) {
 
 /** Everything a request may have in the bucket. */
 export const filesOf = (r) => [r.upload_key, r.upload_key_2, r.upload_key_video, r.video_key, ...jobFiles(r.runpod_job_id)].filter(Boolean);
-const jobFiles = (jobId) => (jobId ? [`${jobId}/video.mp4`, `${jobId}/preview.png`, `images/${jobId}/image.png`] : []);
+const jobFiles = (jobId) => (jobId ? [`${jobId}/video.mp4`, `${jobId}/preview.png`, `images/${jobId}/image.png`, `${jobId}/image.png`] : []);
 
 /** Deletes finished requests' files and prompt, and hides them. What is left of the row (settings,
  * price, dates) is erased two days later by the cron (deleted_at). */

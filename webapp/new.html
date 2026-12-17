@@ -90,6 +90,7 @@
                   </div>
                 </div>
               </label>
+              <button type="button" class="link-btn small slot-mine" data-act="mine" hidden>Use one of my images</button>
             </div>
             <div class="slot" data-slot="1">
               <div class="slot-title"></div>
@@ -110,6 +111,7 @@
                   </div>
                 </div>
               </label>
+              <button type="button" class="link-btn small slot-mine" data-act="mine" hidden>Use one of my images</button>
             </div>
           </div>
           <div class="slot slot-video" id="video-slot">
@@ -360,6 +362,13 @@
       <a href="acceptable-use.html">Acceptable use</a>
     </nav>
   </footer>
+
+  <dialog id="mine-dialog" class="dialog dialog-wide" aria-labelledby="mine-title">
+    <h2 id="mine-title">Your images</h2>
+    <p class="muted small">Images you made with <a href="new-image.html">New image</a>. They're kept for 24 hours after they're made.</p>
+    <div class="mine-list" id="mine-list"></div>
+    <div class="dialog-actions"><button type="button" class="btn btn-ghost" id="mine-close">Cancel</button></div>
+  </dialog>
 
   <dialog id="credit-dialog" class="dialog">
     <h2>Add credit</h2>

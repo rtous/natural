@@ -35,7 +35,7 @@
       <p class="muted">Describe your image. Your request joins the queue and you can follow it in <a href="requests.html">My requests</a>.</p>
       <div class="credit-bar" id="credit" hidden>
         <span class="muted">Your credit</span> <b id="credit-amount"></b>
-        <span class="muted small">· Full quality images are paid from it; Minimum quality is free</span>
+        <span class="muted small">· Medium and Max quality images are paid from it; Low quality is free</span>
         <button type="button" class="btn btn-ghost btn-sm" id="credit-add">Add credit</button>
       </div>
       <div class="hint warn small" id="verify" hidden>
@@ -77,21 +77,29 @@
         <!-- 2. Quality -->
         <section class="card">
           <h2><span class="step">2</span> Quality</h2>
-          <div class="option-grid two" id="quality">
+          <div class="option-grid" id="quality">
+            <label class="option">
+              <input type="radio" name="quality" value="max">
+              <div class="option-body">
+                <div class="option-title">Max</div>
+                <div class="option-dims" data-price="max"></div>
+                <div class="muted small">Our best model, always at the Large size. A few minutes once it starts.</div>
+              </div>
+            </label>
             <label class="option">
               <input type="radio" name="quality" value="full" checked>
               <div class="option-body">
-                <div class="option-title">Full <span class="tag">Default</span></div>
+                <div class="option-title">Medium <span class="tag">Default</span></div>
                 <div class="option-dims" data-price="full"></div>
-                <div class="muted small">The best result, with the finest detail. About a minute once it starts.</div>
+                <div class="muted small">Fine detail. About a minute once it starts.</div>
               </div>
             </label>
             <label class="option">
               <input type="radio" name="quality" value="turbo4">
               <div class="option-body">
-                <div class="option-title">Minimum</div>
+                <div class="option-title">Low</div>
                 <div class="option-dims" data-price="turbo4"></div>
-                <div class="muted small">Ready in seconds, a bit smoother and less detailed. Good for trying out prompts.</div>
+                <div class="muted small">Ready in seconds, smoother and less detailed. Good for trying out prompts.</div>
               </div>
             </label>
           </div>
@@ -119,6 +127,7 @@
               </div>
             </label>
           </div>
+          <p class="muted small" id="max-size-note" hidden>Max images are always Large.</p>
           <div class="sub-label">Shape</div>
           <div class="segmented" id="aspect">
             <label><input type="radio" name="aspect" value="landscape" checked><span><i class="shape shape-l"></i>Landscape<small>~16:9</small></span></label>

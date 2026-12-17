@@ -40,6 +40,9 @@
     "RUNPOD_ENDPOINT_ID": "0di12rar1vbhkb",       // natural (Ref2VA)
     "RUNPOD_FL2VA_ENDPOINT_ID": "2ghsvz0htk7qyj", // natural2 (FL2VA)
     "RUNPOD_IMAGE_ENDPOINT_ID": "pcfj0fkmttggk6", // images (image_generation/runpod; empty: images are refused)
+    // Max quality images are a frame of a 1 s video on the FL2VA endpoint (src/requests.js, imageJob):
+    // which frame, 0 the first, -1 the last.
+    "IMAGE_STILL_FRAME": "0",
     "RUNPOD_API_BASE": "https://api.runpod.ai/v2",
     "MAX_QUEUE": "30"                             // queued + running videos, all users together
   }

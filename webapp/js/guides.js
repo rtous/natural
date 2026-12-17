@@ -83,6 +83,7 @@ globalThis.Guides = (() => {
     },
     {
       id: "face", title: "Image 1 with the face of image 2", desc: "The scene, pose and clothes of the first image, with the person of the second.",
+      off: true, // hidden for now; remove this line to offer it again
       when: refs(2, false), full: true,
       fields: [{ id: "scene", label: "What is in image 1?", hint: "The scene that is kept: pose, clothes and background.", placeholder: "a painted portrait of a seated woman in a dark dress, with folded hands, in front of a landscape" },
         { ...WHO, id: "who2", label: "Who is in image 2?", hint: "The face and hair to use.", placeholder: "a young woman with short black hair, a fringe, green eyes and freckles" },
@@ -194,12 +195,12 @@ globalThis.Guides = (() => {
     },
   ];
 
-  const find = (id) => LIST.find((g) => g.id === id) || null;
+  const find = (id) => LIST.find((g) => g.id === id && !g.off) || null;
 
   return {
     MAX_FIELD,
     /** The guides for the files given: { use, images, video }. */
-    available: (files) => LIST.filter((g) => g.when(files)),
+    available: (files) => LIST.filter((g) => !g.off && g.when(files)),
     /** A field's label, which can depend on how many images there are. */
     label: (field, images) => (images > 1 && field.labelTwo) || field.label,
     find,
