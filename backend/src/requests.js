@@ -156,6 +156,11 @@ function checkInput(i, imageUse, images, withVideo) {
   if (!guide && prompt.length > 2000) fail(400, "The prompt is too long (2000 characters at most).");
   const audio = String(i.audio_prompt || "").trim();
   if (audio.length > 500) fail(400, "The audio prompt is too long (500 characters at most).");
+  // The camera and technical texts (the form fills them in; editable): added to the prompt in create().
+  const camera = String(i.camera_prompt || "").trim();
+  const technical = String(i.technical_prompt || "").trim();
+  if (camera.length > 500) fail(400, "The camera prompt is too long (500 characters at most).");
+  if (technical.length > 1000) fail(400, "The technical prompt is too long (1000 characters at most).");
   if (!["turbo4", "turbo8", "full"].includes(i.quality)) fail(400, "Unknown quality.");
   if (!["landscape", "portrait", "square", "image", "video"].includes(i.aspect_ratio)) fail(400, "Unknown shape.");
   if (!withImages && i.aspect_ratio === "image") fail(400, "Without an image, please choose the video's shape.");
@@ -165,6 +170,8 @@ function checkInput(i, imageUse, images, withVideo) {
   const input = { prompt, quality: i.quality, aspect_ratio: i.aspect_ratio, seed: newSeed() };
   if (guide) input.guide = guide;
   if (audio) input.audio_prompt = audio;
+  if (camera) input.camera_prompt = camera;
+  if (technical) input.technical_prompt = technical;
   if (imageUse === "reference" && withImages) input.match_composition = i.match_composition !== false; // Ref2VA only
   const frames = i.frames == null ? DEFAULT_FRAMES : Number(i.frames);
   if (!FRAMES.includes(frames)) fail(400, "Unknown video length.");
@@ -351,11 +358,12 @@ export async function create(request, env) {
   await charge(env, user.id, cents);
   const row = newRow(user, { media: "video", input, cents, endpoint, imageUse, references, imageUps, videoUp, refVideo });
   await insertAndRun(env, request, row, endpoint, async () => {
-    const { audio_prompt, guide, ...job } = input; // the endpoint takes one prompt
+    const { audio_prompt, camera_prompt, technical_prompt, guide, ...job } = input; // the endpoint takes one prompt
     const tag = (text) => tagFiles(text, imageUps.length, !!videoUp);
+    const look = Guides.look(camera_prompt, technical_prompt);
     job.prompt = guide
-      ? Guides.build(guide.task, guide.fields, { images: imageUps.length, frames: input.frames, audio: audio_prompt }, tag)
-      : tag(fullPrompt(input.prompt, audio_prompt));
+      ? Guides.build(guide.task, guide.fields, { images: imageUps.length, frames: input.frames, audio: audio_prompt, look }, tag)
+      : tag(fullPrompt(fullPrompt(input.prompt, look), audio_prompt));
     if (job.aspect_ratio === "video") {
       Object.assign(job, dimsLike(job.size, refVideo.video));
       delete job.aspect_ratio;
@@ -472,7 +480,7 @@ async function purge(env, rows, t) {
     for (const key of [r.upload_key, r.upload_key_2, r.upload_key_video])
       if (key) await env.DB.prepare("DELETE FROM uploads WHERE key = ?").bind(key).run();
     await save(env, r, { deleted_at: t, video_key: null, upload_key: null, upload_key_2: null, upload_key_video: null,
-      reference: "[]", reference_video: null, input: JSON.stringify({ ...JSON.parse(r.input), prompt: "", audio_prompt: undefined, guide: undefined }), error: null });
+      reference: "[]", reference_video: null, input: JSON.stringify({ ...JSON.parse(r.input), prompt: "", audio_prompt: undefined, camera_prompt: undefined, technical_prompt: undefined, guide: undefined }), error: null });
   }
 }
 

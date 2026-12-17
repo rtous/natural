@@ -24,6 +24,13 @@
  *   buyCredit(pack, back)                       POST /api/credit/checkout   (goes to Stripe Checkout; back "image":
  *                                                  comes back to new-image.html, else to new.html)
  *
+ * The library: the site's reference images, the same for everyone; admins manage them (backend/src/library.js).
+ *   listLibrary()         -> { max, images: [{ id, name, width, height, created_at }] }   GET /api/library   (no sign-in needed)
+ *   addToLibrary({name, image, thumb}) -> image   POST /api/library   (admins; image, thumb: JPEG blobs, made small by js/library.js)
+ *   renameInLibrary(id, name) -> image             PATCH /api/library/:id   (admins)
+ *   deleteFromLibrary(id)                          DELETE /api/library/:id  (admins)
+ *   libraryUrl(id, "image" | "thumb") -> url       GET /api/library/:id/image|thumb   (no sign-in needed)
+ *
  * Every request belongs to a (free) account: it's where its progress and video are.
  *   createRequest(form)   -> request   PUT /api/uploads (each image, and the reference video), then POST /api/requests
  *                                             (its price is taken from the account's credit)
@@ -47,6 +54,8 @@
  *     input: {                  // what is sent to the RunPod endpoint as "input" (Ref2VA with
  *                              // reference images; FL2VA with a first/last frame, or no images)
  *       prompt, audio_prompt, quality,
+ *       camera_prompt, technical_prompt,   // the form's Camera and Technical texts (filled in, editable): the backend
+ *                              // adds them after the prompt, or to a guided prompt's description of the shot
  *       guide: { task, fields },   // a guided prompt (js/guides.js), instead of the user's own: the backend
  *                              // writes what the model gets, and `prompt` is its summary to show
  *       seed,                  // random, from the backend
@@ -76,7 +85,9 @@ const API = (() => {
 
   async function call(method, path, body) {
     const opts = { method, headers: {}, credentials: "same-origin" };
-    if (body instanceof Blob) {
+    if (body instanceof FormData) {
+      opts.body = body; // the browser sets the type, with its boundary
+    } else if (body instanceof Blob) {
       opts.body = body;
       opts.headers["content-type"] = body.type;
     } else if (body !== undefined) {
@@ -208,6 +219,30 @@ const API = (() => {
 
     async createImage(input) {
       return call("POST", "/api/requests", { media: "image", input });
+    },
+
+    async listLibrary() {
+      return call("GET", "/api/library");
+    },
+
+    async addToLibrary({ name, image, thumb }) {
+      const form = new FormData();
+      form.append("name", name);
+      form.append("image", image, "image.jpg");
+      form.append("thumb", thumb, "thumb.jpg");
+      return call("POST", "/api/library", form);
+    },
+
+    async renameInLibrary(id, name) {
+      return call("PATCH", `/api/library/${encodeURIComponent(id)}`, { name });
+    },
+
+    async deleteFromLibrary(id) {
+      await call("DELETE", `/api/library/${encodeURIComponent(id)}`);
+    },
+
+    libraryUrl(id, which = "image") {
+      return `/api/library/${encodeURIComponent(id)}/${which}`;
     },
 
     async adminStats() {

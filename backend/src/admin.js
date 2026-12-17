@@ -46,7 +46,7 @@ export async function archiveRequests(env, t) {
 export const archiveUserRequests = (env, userId) =>
   env.DB.prepare(ADD_TO_STATS("user_id = ? AND status NOT IN ('queued', 'running')")).bind(userId);
 
-async function requireAdmin(request, env) {
+export async function requireAdmin(request, env) {
   const user = await requireUser(request, env);
   if (!user.is_admin) fail(403, "This page is only for administrators.");
   return user;

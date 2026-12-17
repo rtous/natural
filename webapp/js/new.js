@@ -4,6 +4,10 @@
   const form = $("form");
   const prompt = $("prompt");
   const audioPrompt = $("audio-prompt"); // music and sounds: the backend adds it after the prompt
+  // The camera and technical texts, filled in (new.html) and editable: the backend adds them to the
+  // prompt, or to a guided prompt's description of the shot (js/guides.js, build).
+  const cameraPrompt = $("camera-prompt");
+  const technicalPrompt = $("technical-prompt");
 
   // A reference video, besides the images: { name, width, height, seconds, dataUrl, thumb, url }, made
   // small in the browser (js/video.js). Not used with a first or last frame.
@@ -49,6 +53,7 @@
       example: 'The scene comes to life: a light breeze moves the hair and the clothes, the camera slowly moves closer, and the light gets warmer.',
     },
     none: {
+      use: "No images or video: the video is made from your prompt alone, so describe everything in it.",
       prompt: "Describe the whole scene: who or what is in it, the place, what happens and the camera.",
       placeholder: 'A red fox walks through a snowy forest at dawn, stops and looks at the camera. The camera follows it at ground level.',
       example: 'A small wooden boat drifts on a misty lake at sunrise, seen from the shore. The camera slowly moves toward it as the fog clears.',
@@ -95,6 +100,8 @@
     const s = {
       prompt: prompt.value.trim(),
       audio_prompt: audioPrompt.value.trim(),
+      camera_prompt: cameraPrompt.value.trim(),
+      technical_prompt: technicalPrompt.value.trim(),
       quality: val("quality"),
       size: val("size"),
       aspect_ratio: aspect,
@@ -236,7 +243,73 @@
     };
   }
   $("mine-close").addEventListener("click", () => mineDialog.close());
+
+  // ---------------------------------------------------------------- the site's library (library.html)
+  // Open to everyone, signed in or not. A library image goes in as a file the user chose: the same
+  // checks, and it's uploaded with the request like any other, so deleting it from the library later
+  // changes nothing here.
+  const libraryDialog = $("library-dialog");
+  let librarySlot = 0;
+
+  async function fromLibrary(n, item) {
+    const res = await fetch(API.libraryUrl(item.id));
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't load that image.");
+    const blob = await res.blob();
+    loadFile(n, new File([blob], item.name, { type: blob.type || "image/jpeg" }));
+  }
+
+  async function openLibrary(n) {
+    librarySlot = n;
+    const list = $("library-list");
+    list.innerHTML = '<span class="muted small">Loading…</span>';
+    libraryDialog.showModal();
+    let items;
+    try {
+      items = (await API.listLibrary()).images;
+    } catch (err) {
+      list.innerHTML = `<span class="field-error">${UI.esc(err.message)}</span>`;
+      return;
+    }
+    list.innerHTML = items.length
+      ? items.map((i) => `<button type="button" class="mine-item" data-id="${UI.esc(i.id)}" title="${UI.esc(i.name)}">` +
+          `<img src="${API.libraryUrl(i.id, "thumb")}" alt="" loading="lazy"><span>${UI.esc(i.name)}</span></button>`).join("")
+      : '<span class="muted small">The library is empty for now.</span>';
+    list.onclick = async (e) => {
+      const b = e.target.closest(".mine-item");
+      if (!b || b.classList.contains("busy")) return;
+      b.classList.add("busy");
+      try {
+        await fromLibrary(librarySlot, items.find((i) => i.id === b.dataset.id));
+        libraryDialog.close();
+      } catch (err) {
+        UI.toast(err.message, "error");
+      }
+      b.classList.remove("busy");
+    };
+  }
+  $("library-close").addEventListener("click", () => libraryDialog.close());
+  slots.forEach((slot, n) => slot.querySelector('[data-act="library"]').addEventListener("click", () => openLibrary(n)));
   slots.forEach((slot, n) => slot.querySelector('[data-act="mine"]').addEventListener("click", () => openMine(n)));
+
+  // "Prompt only": the files are set aside, not deleted, and come back with the other tabs. Meanwhile
+  // the form is as with no files at all, so nothing else needs to know about this tab.
+  let setAside = null;
+  $("use").addEventListener("change", () => {
+    if (val("use") === "none") {
+      if (images.some(Boolean) || video || preparing) {
+        setAside = { images: [...images], video };
+        images.fill(null);
+        video = null;
+        preparing = null; // a video being made small is dropped
+      }
+    } else if (setAside) {
+      if (!images.some(Boolean) && !video) {
+        setAside.images.forEach((i, n) => (images[n] = i));
+        video = setAside.video;
+      }
+      setAside = null;
+    }
+  });
 
   // ---------------------------------------------------------------- video
   async function loadVideo(file) {
@@ -294,7 +367,7 @@
     el.querySelector("button").addEventListener("click", () => insertAtCursor(el.dataset.insert === "video" ? "video 1" : `image ${Number(el.dataset.insert) + 1}`)));
   const textFor = (s) => TEXT[!s.withVideo ? s.imageUse || "none" : !s.refImages ? "video" : images[1] ? "swap2" : "swap"];
   $("example").addEventListener("click", () => { prompt.value = textFor(state()).example; render(); });
-  audioPrompt.addEventListener("input", () => render());
+  [audioPrompt, cameraPrompt, technicalPrompt].forEach((t) => t.addEventListener("input", () => render()));
 
   $("guides").addEventListener("change", (e) => {
     guides.chosen[filesKey(filesOf(state()))] = e.target.value; // then the form's "change" renders
@@ -337,7 +410,7 @@
     $("guide-full").hidden = !(guide?.full && s.quality !== "full");
     const ready = guide && !Guides.problem(guide.id, guides.fields, files);
     $("guide-preview").hidden = !ready;
-    if (ready) $("guide-preview").querySelector("pre").textContent = Guides.build(guide.id, guides.fields, { images: files.images, frames: s.frames, audio: s.audio_prompt });
+    if (ready) $("guide-preview").querySelector("pre").textContent = Guides.build(guide.id, guides.fields, { images: files.images, frames: s.frames, audio: s.audio_prompt, look: Guides.look(s.camera_prompt, s.technical_prompt) });
   }
   prompt.addEventListener("input", () => { $("err-prompt").hidden = true; render(); });
 
@@ -379,12 +452,15 @@
     // images
     const use = val("use");
     $("use-desc").textContent = TEXT[use].use;
+    $("slots").hidden = use === "none";
     slots.forEach((slot, n) => {
+      if (use === "none") return;
       const i = images[n];
       slot.querySelector(".slot-title").textContent = TEXT[use].slots[n];
       slot.querySelector(".dz-empty").hidden = !!i;
       slot.querySelector(".dz-filled").hidden = !i;
       slot.querySelector('[data-act="mine"]').hidden = !!i || !API.currentUser();
+      slot.querySelector(".slot-links").hidden = !!i;
       if (!i) return;
       const img = slot.querySelector("img");
       if (img.src !== i.url) img.src = i.url;
@@ -671,7 +747,7 @@
   function snapshot() {
     const radios = {};
     form.querySelectorAll("input[type=radio]:checked").forEach((r) => (radios[r.name] = r.value));
-    return { prompt: prompt.value, guides, audio: audioPrompt.value, radios, images: images.map((i) => i && { ...i, url: undefined }), video: video && { ...video, url: undefined } };
+    return { prompt: prompt.value, guides, audio: audioPrompt.value, camera: cameraPrompt.value, technical: technicalPrompt.value, radios, images: images.map((i) => i && { ...i, url: undefined }), video: video && { ...video, url: undefined } };
   }
 
   function keepForm() {
@@ -687,6 +763,8 @@
     prompt.value = ui.prompt;
     Object.assign(guides, ui.guides);
     if (ui.audio != null) audioPrompt.value = ui.audio;
+    if (ui.camera != null) cameraPrompt.value = ui.camera;
+    if (ui.technical != null) technicalPrompt.value = ui.technical;
     for (const [name, value] of Object.entries(ui.radios)) {
       const r = form.querySelector(`input[name="${name}"][value="${value}"]`);
       if (r) r.checked = true;
@@ -705,6 +783,18 @@
     if (pending.videoLost) UI.toast("Your reference video was too big to keep here. Please add it again.");
     if (editing && API.currentUser()) UI.toast(API.currentUser().verified === false
       ? "Your video is saved here. Confirm your email, then press Generate." : "You're signed in. Press Generate to send your video.", "ok");
+  }
+
+  // "Use" on the library page: that image as a reference, in the first free slot.
+  const libraryParam = new URLSearchParams(location.search).get("library");
+  if (libraryParam) {
+    history.replaceState(null, "", location.pathname);
+    API.listLibrary().then(({ images: items }) => {
+      const item = items.find((i) => i.id === libraryParam);
+      if (!item) return UI.toast("That image isn't in the library any more.", "error");
+      form.querySelector('input[name="use"][value="reference"]').checked = true;
+      return fromLibrary(images[0] && !images[1] ? 1 : 0, item);
+    }).catch((err) => UI.toast(err.message, "error"));
   }
 
   // From the requests page's "Make a video" on an image: that image, as the first reference.

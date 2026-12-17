@@ -125,6 +125,10 @@ Two emails, each with a link, sent with **Cloudflare Email Sending** (binding `E
 
 A video that finishes although it was cancelled is deleted when its webhook comes.
 
+## Library of reference images
+
+`src/library.js`, table `library` (migration 0012): one library for the whole site, up to 500 images. Anyone can list it and get its images (`GET /api/library`, `/api/library/:id/image|thumb`), without signing in; only admins (`is_admin`) add (`POST`, multipart JPEG + preview, made small by the page and checked here), rename (`PATCH`) and delete (`DELETE`). Files are `library/<id>.jpg` and `library/<id>_t.jpg` in the bucket. An admin's images stay when the admin's account is deleted (`added_by` becomes null). Requests don't point to it: the form uploads a picked image as any other.
+
 ## Admin dashboard
 
 `/admin` (`webapp/admin.html`, numbers from `GET /api/admin/stats` in `src/admin.js`): users, requests, credit sold and spent, the last 30 days, and the latest 20 sign-ups. Only for users with `is_admin = 1`, who get an *Admin* link in the top bar; the API refuses everyone else. Nothing in the app sets that column. To make an account an admin (or 0 to undo it):

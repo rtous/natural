@@ -220,13 +220,23 @@ globalThis.Guides = (() => {
     /** Only the guide's own fields, trimmed. */
     pick: (id, fields) => Object.fromEntries(find(id).fields.map((x) => [x.id, clean(fields[x.id])]).filter(([, t]) => t)),
 
-    /** The prompt for the model. ctx: { images, frames, audio }; tag: turns the "image 1" that users
+    /** The prompt for the model. ctx: { images, frames, audio, look }; look: the form's camera and
+     * technical texts, added to the description of the shot. tag: turns the "image 1" that users
      * write into the model's names (backend's tagFiles). */
-    build(id, fields, { images, frames, audio = "" }, tag = (t) => t) {
+    build(id, fields, { images, frames, audio = "", look = "" }, tag = (t) => t) {
       const g = find(id);
       const f = Object.fromEntries(g.fields.map((x) => [x.id, tag(clean(fields[x.id]))]));
-      return g.base ? basePrompt(...g.base(f, { images, frames }), tag(audio)) : refPrompt(g.build(f, { images, frames }), tag(audio));
+      const add = (description) => join(description, sentence(tag(look)));
+      if (g.base) {
+        const [first, description] = g.base(f, { images, frames });
+        return basePrompt(first, add(description), tag(audio));
+      }
+      const p = g.build(f, { images, frames });
+      return refPrompt({ ...p, description: add(p.description) }, tag(audio));
     },
+
+    /** The camera and technical texts as one, for build()'s `look`. */
+    look: (camera, technical) => join(sentence(camera), sentence(technical)),
 
     /** In the user's words, to show with the request. */
     describe: (id, fields) => `${find(id).title}: ${find(id).fields.map((x) => phrase(fields[x.id])).filter(Boolean).join(" · ")}`,

@@ -133,6 +133,8 @@
               <dt>Requested</dt><dd>${created}</dd>
               ${r.payment ? `<dt>Paid</dt><dd>${!r.payment.cents ? "Free" : `${Pricing.fmt(r.payment.amount)}${r.payment.method === "credit" ? " from your credit" : ""}${r.payment.refunded ? " · refunded" : ""}`}</dd>` : ""}
               ${r.references.map((x, n) => `<dt>${r.image_use === "frames" ? ["First frame", "Last frame"][n] : `Image ${n + 1}`}</dt><dd>${UI.esc(x.name)} · ${x.width}×${x.height}</dd>`).join("")}
+              ${r.input.camera_prompt ? `<dt>Camera</dt><dd>${UI.esc(r.input.camera_prompt)}</dd>` : ""}
+              ${r.input.technical_prompt ? `<dt>Technical</dt><dd>${UI.esc(r.input.technical_prompt)}</dd>` : ""}
               ${r.input.audio_prompt ? `<dt>Audio</dt><dd>${UI.esc(r.input.audio_prompt)}</dd>` : ""}
               ${r.reference_video ? `<dt>Video 1</dt><dd>${UI.esc(r.reference_video.name)} · ${r.reference_video.seconds} s</dd>` : ""}
               ${r.output ? `<dt>Result</dt><dd>${r.output.width}×${r.output.height}${r.media === "image" ? " · PNG" : ` · ${r.output.frames} frames · ${r.output.seconds} s`}</dd>` : ""}

@@ -13,6 +13,7 @@ A web interface for requesting videos from the Ref2VA and FL2VA endpoints. Its b
 | `requests.html` | **My requests** (signed in), videos and images together: status (queued, generating, ready, failed, cancelled), progress and queue position; download, cancel, remove. |
 | `account.html` | **Account settings** (signed in), from the avatar and name in the top bar: name, email and credit, and deleting the account, which asks for the password ([`backend/README.md`](../backend/README.md#deleting-an-account)). |
 | `admin.html` | **Admin dashboard**, only for admins ([`backend/README.md`](../backend/README.md#admin-dashboard)). |
+| `library.html` | **Library** of reference images, linked from the Admin page: admins add (images or a ZIP, `js/zip.js`), rename and delete them (`js/library.js`). Everyone, signed in or not, picks from it in New video: *Choose from the library* in each image slot, or *Use* here (`new.html?library=<id>`). A picked image is uploaded with the request like a chosen file, so deleting it from the library changes no video. |
 | `signup.html`, `signin.html` | Accounts. They go back to where the user came from (`?next=`). |
 
 **Balanced quality is hidden** (2026-12-12): the form offers Fast and Full. To bring it back, delete `hidden` from its option in `new.html`; prices, limits and the backend still support it.

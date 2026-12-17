@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import { isThrowaway, plainAddress } from "../src/email.js";
 import { imageJob, tagFiles } from "../src/requests.js";
+import { jpegSize } from "../src/library.js";
 
 const BASE = process.argv[2] || "http://localhost:8787";
 const FAKE = process.argv[3] || "http://127.0.0.1:8790";
@@ -18,7 +19,7 @@ function client() {
   return async (method, path, body, headers = {}) => {
     const h = { ...headers, ...(cookie ? { cookie } : {}) };
     let b = body;
-    if (body !== undefined && !(body instanceof Uint8Array)) { b = JSON.stringify(body); h["content-type"] ??= "application/json"; }
+    if (body !== undefined && !(body instanceof Uint8Array) && !(body instanceof FormData)) { b = JSON.stringify(body); h["content-type"] ??= "application/json"; }
     const res = await fetch(BASE + path, { method, headers: h, body: b, redirect: "manual" });
     const set = res.headers.get("set-cookie");
     if (set) cookie = set.split(";")[0].endsWith("=") ? "" : set.split(";")[0];
@@ -627,6 +628,29 @@ await check("file names in the prompt: \"image 1\" becomes the model's tag, only
   assert.equal((await jobFor("tags: from <Picture 1> to <Picture 2>")).endpoint, "fl2va");
 });
 
+await check("camera and technical texts: added to the prompt, and to a guided prompt's shot", async () => {
+  const c = client(), to = "look" + email;
+  await c("POST", "/api/auth/signup", { name: "Look", email: to, password: "12345678" });
+  setCredit(to, 1000);
+  const look = { camera_prompt: "Eye-level camera angle", technical_prompt: "Shot on a Sony A7R V." };
+  const own = await c("POST", "/api/requests", { input: { prompt: "look own", quality: "turbo4", size: "small",
+    aspect_ratio: "landscape", frames: 22, audio_prompt: "Waves.", ...look } });
+  assert.equal(own.status, 200, JSON.stringify(own.data));
+  assert.equal(own.data.input.camera_prompt, "Eye-level camera angle");
+  assert.equal((await jobFor("look own. Eye-level camera angle. Shot on a Sony A7R V. Waves."))?.endpoint, "fl2va");
+  const guided = await c("POST", "/api/requests", { input: { quality: "turbo4", size: "small", aspect_ratio: "landscape", frames: 22,
+    guide: { task: "text", fields: { scene: "a quiet look street", action: "a cat walks." } }, ...look } });
+  assert.equal(guided.status, 200, JSON.stringify(guided.data));
+  const jobs = await (await fetch(FAKE + "/_jobs")).json();
+  const text = jobs.find((j) => j.input.prompt.includes("a quiet look street")).input.prompt;
+  assert.match(text, /integrated_multimodal_description: \[Shot 1\] .*a cat walks\. Eye-level camera angle\. Shot on a Sony A7R V\./);
+  const long = await c("POST", "/api/requests", { input: { prompt: "x", quality: "turbo4", size: "small", aspect_ratio: "landscape",
+    frames: 22, technical_prompt: "x".repeat(1001) } });
+  assert.equal(long.status, 400);
+  // Finished, so they don't count in the next tests' queues.
+  for (const r of [own, guided]) await until(c, r.data.id, (x) => x.status === "completed");
+});
+
 await check("guided prompts: every guide writes a complete prompt, naming only the files given", async () => {
   const { Guides } = globalThis; // set by src/requests.js
   const seen = new Set();
@@ -1013,6 +1037,91 @@ await check("images: Minimum is free, needs a confirmed email, and is limited pe
   assert.equal(f.status, 200);
   const { r: failed } = await until(i, f.data.id, (x) => x.status === "failed");
   assert.match(failed.error, /this image couldn't be generated/);
+});
+
+// ---------------------------------------------------------------------------- the library
+
+/** A JPEG's first bytes, enough for its size to be read (library.js, jpegSize). */
+const jpegOf = (w, h) => new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, ...Array(14).fill(0),
+  0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, ...Array(9).fill(1), ...Array(200).fill(7), 0xff, 0xd9]);
+function libForm({ w = 768, h = 1024, tw = 360, th = 480, name = "cat.png", image } = {}) {
+  const f = new FormData();
+  f.append("name", name);
+  f.append("image", new Blob([image ?? jpegOf(w, h)], { type: "image/jpeg" }), "image.jpg");
+  f.append("thumb", new Blob([jpegOf(tw, th)], { type: "image/jpeg" }), "thumb.jpg");
+  return f;
+}
+async function libAdmin(name) {
+  const a = client();
+  await a("POST", "/api/auth/signup", { name, email: name + email, password: "12345678" });
+  sql(`UPDATE users SET is_admin = 1 WHERE email = '${name}${email}'`);
+  return a;
+}
+
+await check("library: JPEG size is read from the file", async () => {
+  assert.deepEqual(jpegSize(jpegOf(1024, 2048)), { width: 1024, height: 2048 });
+  assert.equal(jpegSize(new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...Array(20).fill(0)])), null);
+  assert.equal(jpegSize(JPEG), null); // no frame header
+});
+
+await check("library: one for everyone; admins add, rename and delete; others only see it", async () => {
+  const a = await libAdmin("libadmin"), b = await libAdmin("libadmin2"), u = client(), anon = client();
+  await u("POST", "/api/auth/signup", { name: "User", email: "libuser" + email, password: "12345678" });
+  assert.deepEqual((await anon("GET", "/api/library")).data, { max: 500, images: [] });
+
+  // Users, signed in or not, can't change it.
+  assert.equal((await anon("POST", "/api/library", libForm())).status, 401);
+  assert.equal((await u("POST", "/api/library", libForm())).status, 403);
+
+  const r = await a("POST", "/api/library", libForm());
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual([r.data.name, r.data.width, r.data.height], ["cat.png", 768, 1024]);
+  assert.match(r.data.id, /^li_/);
+  assert.ok(inBucket(`library/${r.data.id}.jpg`) && inBucket(`library/${r.data.id}_t.jpg`));
+  // Everyone sees it and gets its files.
+  for (const c of [a, b, u, anon]) {
+    assert.deepEqual((await c("GET", "/api/library")).data.images, [r.data]);
+    const img = await c("GET", `/api/library/${r.data.id}/image`);
+    assert.equal(img.status, 200);
+    assert.equal(img.headers.get("content-type"), "image/jpeg");
+    assert.equal((await c("GET", `/api/library/${r.data.id}/thumb`)).status, 200);
+  }
+  // Renaming: admins only, any admin.
+  assert.equal((await u("PATCH", `/api/library/${r.data.id}`, { name: "Hacked" })).status, 403);
+  assert.equal((await b("PATCH", `/api/library/${r.data.id}`, { name: " " })).status, 400);
+  const renamed = await b("PATCH", `/api/library/${r.data.id}`, { name: "  Woman in a red dress " });
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.data.name, "Woman in a red dress");
+  assert.equal((await anon("GET", "/api/library")).data.images[0].name, "Woman in a red dress");
+  // Deleting: admins only, any admin.
+  assert.equal((await u("DELETE", `/api/library/${r.data.id}`)).status, 403);
+  assert.equal((await b("DELETE", `/api/library/${r.data.id}`)).status, 200);
+  assert.deepEqual((await u("GET", "/api/library")).data.images, []);
+  assert.equal((await u("GET", `/api/library/${r.data.id}/image`)).status, 404);
+  assert.ok(!inBucket(`library/${r.data.id}.jpg`) && !inBucket(`library/${r.data.id}_t.jpg`));
+});
+
+await check("library: only small JPEGs are stored", async () => {
+  const a = await libAdmin("libsize");
+  const add = async (o) => (await a("POST", "/api/library", libForm(o))).status;
+  assert.equal(await add({ w: 1024, h: 2048 }), 200);                    // the largest allowed
+  assert.equal(await add({ w: 1025, h: 1100 }), 400);                    // short edge over 1024
+  assert.equal(await add({ w: 800, h: 2049 }), 400);                     // long edge over 2048
+  assert.equal(await add({ tw: 481, th: 300 }), 400);                    // a preview that isn't one
+  assert.equal(await add({ image: new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...Array(50).fill(0)]) }), 415); // a PNG
+  assert.equal(await add({ image: new Uint8Array(5 * 1024 * 1024) }), 413);
+  assert.equal((await a("POST", "/api/library", { name: "x" })).status, 415);
+  const long = (await a("POST", "/api/library", libForm({ name: "n".repeat(500) }))).data;
+  assert.equal(long.name.length, 200);
+  assert.equal((await a("GET", "/api/library")).data.images.length, 2);
+});
+
+await check("library: an admin's images stay when the admin's account is deleted", async () => {
+  const a = await libAdmin("libgone");
+  const { id } = (await a("POST", "/api/library", libForm())).data;
+  assert.equal((await a("DELETE", "/api/account", { password: "12345678" })).status, 200);
+  assert.ok(inBucket(`library/${id}.jpg`));
+  assert.deepEqual(sql(`SELECT added_by FROM library WHERE id = '${id}'`), [{ added_by: null }]);
 });
 
 await check("sign out", async () => {

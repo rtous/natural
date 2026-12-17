@@ -64,13 +64,14 @@
         <!-- 1. Images -->
         <section class="card" id="images">
           <h2><span class="step">1</span> Images and video <span class="tag">Optional</span></h2>
-          <p class="muted small">Add images or a video to guide the result, or nothing to make it from your prompt alone. How should they be used?</p>
+          <p class="muted small">Make your video from your prompt alone, or add images or a video to guide the result.</p>
           <div class="segmented" id="use">
+            <label><input type="radio" name="use" value="none"><span>Prompt only</span></label>
             <label><input type="radio" name="use" value="reference" checked><span>References</span></label>
             <label><input type="radio" name="use" value="frames"><span>First and last frame</span></label>
           </div>
           <p class="muted small" id="use-desc"></p>
-          <div class="slots">
+          <div class="slots" id="slots">
             <div class="slot" data-slot="0">
               <div class="slot-title"></div>
               <label class="dropzone">
@@ -90,7 +91,10 @@
                   </div>
                 </div>
               </label>
-              <button type="button" class="link-btn small slot-mine" data-act="mine" hidden>Use one of my images</button>
+              <div class="slot-links">
+                <button type="button" class="link-btn small" data-act="library">Choose from the library</button>
+                <button type="button" class="link-btn small slot-mine" data-act="mine" hidden>Use one of my images</button>
+              </div>
             </div>
             <div class="slot" data-slot="1">
               <div class="slot-title"></div>
@@ -111,7 +115,10 @@
                   </div>
                 </div>
               </label>
-              <button type="button" class="link-btn small slot-mine" data-act="mine" hidden>Use one of my images</button>
+              <div class="slot-links">
+                <button type="button" class="link-btn small" data-act="library">Choose from the library</button>
+                <button type="button" class="link-btn small slot-mine" data-act="mine" hidden>Use one of my images</button>
+              </div>
             </div>
           </div>
           <div class="slot slot-video" id="video-slot">
@@ -173,6 +180,14 @@
           <div class="hint warn small" id="prompt-hint" hidden></div>
           <div class="field-error" id="err-prompt" hidden>Please write a prompt.</div>
           </div>
+
+          <label class="field-label" for="camera-prompt">Camera <span class="muted small">Optional</span></label>
+          <p class="muted small">The camera angle and framing. It's added to your prompt.</p>
+          <textarea id="camera-prompt" rows="2" maxlength="500">Eye-level camera angle, medium close-up composition.</textarea>
+
+          <label class="field-label" for="technical-prompt">Technical <span class="muted small">Optional</span></label>
+          <p class="muted small">The look of the picture: realism, camera and lens. It's added to your prompt.</p>
+          <textarea id="technical-prompt" rows="4" maxlength="1000">An extremely photorealistic professional image. The image must look like an actual photograph taken with a professional camera, not a CGI render or AI-generated illustration. All people in the image with natural facial features, subtle skin imperfections, visible pores, realistic skin texture. Shot on a Sony A7R V with an 85mm f/1.4 portrait lens, aperture f/2.0, ISO 100.</textarea>
 
           <label class="field-label" for="audio-prompt">Audio <span class="muted small">Optional</span></label>
           <p class="muted small">The music and sounds. It's added to your prompt. What people say goes above, with what happens.</p>
@@ -368,6 +383,13 @@
     <p class="muted small">Images you made with <a href="new-image.html">New image</a>. They're kept for 24 hours after they're made.</p>
     <div class="mine-list" id="mine-list"></div>
     <div class="dialog-actions"><button type="button" class="btn btn-ghost" id="mine-close">Cancel</button></div>
+  </dialog>
+
+  <dialog id="library-dialog" class="dialog dialog-wide" aria-labelledby="library-title">
+    <h2 id="library-title">Library</h2>
+    <p class="muted small">Reference images ready to use in your videos.</p>
+    <div class="mine-list" id="library-list"></div>
+    <div class="dialog-actions"><button type="button" class="btn btn-ghost" id="library-close">Cancel</button></div>
   </dialog>
 
   <dialog id="credit-dialog" class="dialog">
