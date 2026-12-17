@@ -197,99 +197,12 @@
     dz.addEventListener("drop", (e) => loadFile(n, e.dataTransfer.files[0]));
   });
 
-  // ---------------------------------------------------------------- the user's own generated images
-  // A finished image from new-image.html, fetched and then taken as if it were a file the user chose:
-  // it's uploaded with the video like any other (an image is deleted 24 h after it's made, its copy isn't).
-  const mineDialog = $("mine-dialog");
-  let mineSlot = 0;
-  const isImage = (r) => r.media === "image" && r.status === "completed";
-  const imageName = (r) => {
-    const p = (r.input.prompt || "").trim();
-    return p ? `Your image: ${p.length > 60 ? p.slice(0, 60) + "…" : p}` : "Your image";
-  };
-
-  async function loadMine(n, r) {
-    try {
-      const res = await fetch(API.imageUrl(r, true), { credentials: "same-origin" });
-      if (!res.ok) throw new Error();
-      const blob = await res.blob();
-      loadFile(n, new File([blob], imageName(r), { type: blob.type || "image/png" }));
-    } catch {
-      UI.toast("Couldn't load that image. It may have been deleted.", "error");
-    }
-  }
-
-  async function openMine(n) {
-    mineSlot = n;
-    const list = $("mine-list");
-    list.innerHTML = '<span class="muted small">Loading…</span>';
-    mineDialog.showModal();
-    let mine;
-    try {
-      mine = (await API.listRequests()).filter(isImage);
-    } catch (err) {
-      list.innerHTML = `<span class="muted small">${UI.esc(err.message || "Couldn't load your images.")}</span>`;
-      return;
-    }
-    list.innerHTML = mine.length
-      ? mine.map((r) => `<button type="button" class="mine-item" data-id="${UI.esc(r.id)}" title="${UI.esc(r.input.prompt || "")}">` +
-          `<img src="${API.imageUrl(r, true)}" alt="" loading="lazy"><span>${UI.esc(r.input.prompt || "")}</span></button>`).join("")
-      : '<span class="muted small">You have no images yet. <a href="new-image.html">Make one</a>, then come back here.</span>';
-    list.onclick = (e) => {
-      const b = e.target.closest(".mine-item");
-      if (!b) return;
-      mineDialog.close();
-      loadMine(mineSlot, mine.find((r) => r.id === b.dataset.id));
-    };
-  }
-  $("mine-close").addEventListener("click", () => mineDialog.close());
-
-  // ---------------------------------------------------------------- the site's library (library.html)
-  // Open to everyone, signed in or not. A library image goes in as a file the user chose: the same
-  // checks, and it's uploaded with the request like any other, so deleting it from the library later
-  // changes nothing here.
-  const libraryDialog = $("library-dialog");
-  let librarySlot = 0;
-
-  async function fromLibrary(n, item) {
-    const res = await fetch(API.libraryUrl(item.id));
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't load that image.");
-    const blob = await res.blob();
-    loadFile(n, new File([blob], item.name, { type: blob.type || "image/jpeg" }));
-  }
-
-  async function openLibrary(n) {
-    librarySlot = n;
-    const list = $("library-list");
-    list.innerHTML = '<span class="muted small">Loading…</span>';
-    libraryDialog.showModal();
-    let items;
-    try {
-      items = (await API.listLibrary()).images;
-    } catch (err) {
-      list.innerHTML = `<span class="field-error">${UI.esc(err.message)}</span>`;
-      return;
-    }
-    list.innerHTML = items.length
-      ? items.map((i) => `<button type="button" class="mine-item" data-id="${UI.esc(i.id)}" title="${UI.esc(i.name)}">` +
-          `<img src="${API.libraryUrl(i.id, "thumb")}" alt="" loading="lazy"><span>${UI.esc(i.name)}</span></button>`).join("")
-      : '<span class="muted small">The library is empty for now.</span>';
-    list.onclick = async (e) => {
-      const b = e.target.closest(".mine-item");
-      if (!b || b.classList.contains("busy")) return;
-      b.classList.add("busy");
-      try {
-        await fromLibrary(librarySlot, items.find((i) => i.id === b.dataset.id));
-        libraryDialog.close();
-      } catch (err) {
-        UI.toast(err.message, "error");
-      }
-      b.classList.remove("busy");
-    };
-  }
-  $("library-close").addEventListener("click", () => libraryDialog.close());
-  slots.forEach((slot, n) => slot.querySelector('[data-act="library"]').addEventListener("click", () => openLibrary(n)));
-  slots.forEach((slot, n) => slot.querySelector('[data-act="mine"]').addEventListener("click", () => openMine(n)));
+  // ---------------------------------------------------------------- the library and the user's images
+  // js/refs.js: the picked image comes back as a file, taken as if the user had chosen it.
+  slots.forEach((slot, n) => {
+    slot.querySelector('[data-act="library"]').addEventListener("click", () => Refs.library((f) => loadFile(n, f)));
+    slot.querySelector('[data-act="mine"]').addEventListener("click", () => Refs.mine((f) => loadFile(n, f)));
+  });
 
   // "Prompt only": the files are set aside, not deleted, and come back with the other tabs. Meanwhile
   // the form is as with no files at all, so nothing else needs to know about this tab.
@@ -793,7 +706,8 @@
       const item = items.find((i) => i.id === libraryParam);
       if (!item) return UI.toast("That image isn't in the library any more.", "error");
       form.querySelector('input[name="use"][value="reference"]').checked = true;
-      return fromLibrary(images[0] && !images[1] ? 1 : 0, item);
+      const n = images[0] && !images[1] ? 1 : 0;
+      return Refs.libraryFile(item).then((f) => loadFile(n, f));
     }).catch((err) => UI.toast(err.message, "error"));
   }
 
@@ -801,10 +715,10 @@
   const fromImage = new URLSearchParams(location.search).get("image");
   if (fromImage && API.currentUser()) {
     API.listRequests().then((rs) => {
-      const r = rs.find((x) => x.id === fromImage && isImage(x));
+      const r = rs.find((x) => x.id === fromImage && Refs.isImage(x));
       if (!r) return UI.toast("That image is no longer available.", "error");
       form.querySelector('input[name="use"][value="reference"]').checked = true;
-      loadMine(0, r);
+      return Refs.mineFile(r).then((f) => loadFile(0, f));
     }).catch((err) => UI.toast(err.message || "Couldn't load your image.", "error"));
   }
 

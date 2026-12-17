@@ -1,4 +1,6 @@
-// The "New image" form: a prompt, a quality (Max and Medium, paid; Low, free), a size and a shape. Simpler
+// The "New image" form: from the prompt only or with up to two reference images, a prompt, a quality
+// (Max and Medium, paid; Low, free), a size and a shape. With references only Max is offered: the
+// backend sends them to the video model's references endpoint (Ref2VA). Simpler
 // than the video form (js/new.js), whose credit, email and sign-up handling it follows.
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -15,15 +17,28 @@
     "A lighthouse on a rocky coast at sunset, dramatic clouds, waves crashing, oil painting.",
     "A small robot watering plants in a sunny greenhouse, detailed 3D illustration, soft colors.",
   ];
+  const REF_EXAMPLES = [
+    "The person in image 1 sitting by the window of a cozy café, warm morning light, natural photo.",
+    "The person in image 1 walking on a beach at sunset, wearing the clothes of image 2, candid photo.",
+  ];
   let example = 0;
 
+  // Up to two reference images (Reference tab), each { name, width, height, dataUrl, thumb, url } (js/refs.js).
+  const refImages = [null, null];
+  const slots = [...form.querySelectorAll(".slot[data-slot]")];
+  let qualityBeforeRef = null; // the quality chosen before the Reference tab, to give it back
+
   const val = (name) => form.querySelector(`input[name="${name}"]:checked`).value;
-  let sizeBeforeMax = null; // the size chosen before picking Max, to give it back
 
   function state() {
-    const quality = val("quality");
+    const reference = val("mode") === "reference";
+    // "image 1" is always the first slot: a lone image in the second one moves there.
+    if (!refImages[0] && refImages[1]) refImages.reverse();
+    const quality = reference ? "max" : val("quality");
     // Max is always Large (the backend does the same).
-    return { prompt: prompt.value.trim(), quality, size: quality === "max" ? "large" : val("size"), aspect_ratio: val("aspect") };
+    // Every image is Large (the owner's decision, 2026-12-17; the backend does the same).
+    return { prompt: prompt.value.trim(), quality, size: "large", aspect_ratio: val("aspect"),
+             images: reference ? refImages.filter(Boolean) : [], reference };
   }
 
   const priceCents = (s) => Math.round(Pricing.imagePrice(s.quality) * 100);
@@ -33,31 +48,50 @@
   // ---------------------------------------------------------------- render
   function render() {
     const s = state();
+
+    // Images: the Reference tab shows the slots, and allows only Max (the quality before comes back after).
+    const qualityInput = (v) => form.querySelector(`input[name="quality"][value="${v}"]`);
+    if (s.reference && qualityBeforeRef === null) {
+      qualityBeforeRef = val("quality");
+      qualityInput("max").checked = true;
+    } else if (!s.reference && qualityBeforeRef !== null) {
+      qualityInput(qualityBeforeRef).checked = true;
+      qualityBeforeRef = null;
+    }
+    ["full", "turbo4"].forEach((q) => (qualityInput(q).disabled = s.reference));
+    $("ref-quality-note").hidden = !s.reference;
+    $("slots").hidden = !s.reference;
+    $("mode-desc").textContent = s.reference
+      ? "The image keeps who or what is in them and puts it in the scene you describe. Max quality only."
+      : "No images: the picture is made from your prompt alone.";
+    $("prompt-help").textContent = s.reference
+      ? "Say what to take from each image, calling them “image 1” and “image 2”, then describe the scene, the light and the style. In English if you can."
+      : "Describe the whole image: who or what is in it, the place, the light and the style. In English if you can.";
+    prompt.placeholder = s.reference ? REF_EXAMPLES[0] : EXAMPLES[0];
+    slots.forEach((slot, n) => {
+      const i = refImages[n];
+      slot.querySelector(".dz-empty").hidden = !!i;
+      slot.querySelector(".dz-filled").hidden = !i;
+      slot.querySelector(".slot-links").hidden = !!i;
+      slot.querySelector('[data-act="mine"]').hidden = !API.currentUser();
+      if (!i) return;
+      const img = slot.querySelector("img");
+      if (img.src !== i.url) img.src = i.url;
+      slot.querySelector(".dz-name").textContent = i.name;
+      slot.querySelector(".dz-meta").textContent = `“image ${n + 1}” · ${i.width}×${i.height} · ${Shapes.describe(i.width, i.height)}`;
+    });
     const user = API.currentUser();
     const n = prompt.value.length;
     $("prompt-count").textContent = `${n} character${n === 1 ? "" : "s"}`;
 
     form.querySelectorAll("[data-price]").forEach((el) => (el.textContent = priceLabel(el.dataset.price)));
-    form.querySelectorAll("[data-size]").forEach((el) => {
-      const [w, h] = UI.imageDims(s.quality, el.dataset.size, s.aspect_ratio);
-      el.textContent = `${w}×${h}`;
-    });
+
     $("free-note").hidden = s.quality !== "turbo4";
-    // Max: Large only. The user's own size choice comes back with another quality.
-    const max = s.quality === "max";
-    const sizeInput = (v) => form.querySelector(`input[name="size"][value="${v}"]`);
-    if (max && sizeBeforeMax === null) {
-      sizeBeforeMax = val("size");
-      sizeInput("large").checked = true;
-    } else if (!max && sizeBeforeMax !== null) {
-      sizeInput(sizeBeforeMax).checked = true;
-      sizeBeforeMax = null;
-    }
-    sizeInput("medium").disabled = max;
-    $("max-size-note").hidden = !max;
 
     const [w, h] = UI.imageDims(s.quality, s.size, s.aspect_ratio);
-    $("sum-dims").textContent = `${UI.SIZE[s.size]} · ${UI.SHAPE[s.aspect_ratio]} · ${w}×${h}`;
+    $("shape-dims").textContent = `Every image is Large: this one will be ${w}×${h}.`;
+    $("sum-dims").textContent = `${UI.SIZE[s.size]} · ${UI.SHAPE[s.aspect_ratio]} · ${w}×${h}` +
+      (s.images.length ? ` · ${s.images.length} reference${s.images.length > 1 ? "s" : ""}` : "");
     $("sum-quality").textContent = UI.IMAGE_QUALITY[s.quality].label;
     $("sum-time").textContent = UI.IMAGE_QUALITY[s.quality].wait;
 
@@ -82,11 +116,36 @@
 
   prompt.addEventListener("input", () => { $("err-prompt").hidden = true; render(); });
   $("example").addEventListener("click", () => {
-    prompt.value = EXAMPLES[example++ % EXAMPLES.length];
+    const list = val("mode") === "reference" ? REF_EXAMPLES : EXAMPLES;
+    prompt.value = list[example++ % list.length];
     $("err-prompt").hidden = true;
     render();
   });
   form.addEventListener("change", render);
+
+  // ---------------------------------------------------------------- reference images
+  async function loadFile(n, file) {
+    if (!file) return;
+    try {
+      refImages[n] = await Refs.prepare(file);
+      $("err-image").hidden = true;
+      render();
+    } catch (err) {
+      UI.toast(err.message, "error");
+    }
+  }
+  slots.forEach((slot, n) => {
+    const input = slot.querySelector("input[type=file]");
+    const dz = slot.querySelector(".dropzone");
+    input.addEventListener("change", () => { loadFile(n, input.files[0]); input.value = ""; });
+    slot.querySelector('[data-act="change"]').addEventListener("click", (e) => { e.preventDefault(); input.click(); });
+    slot.querySelector('[data-act="remove"]').addEventListener("click", (e) => { e.preventDefault(); refImages[n] = null; render(); });
+    slot.querySelector('[data-act="library"]').addEventListener("click", () => Refs.library((f) => loadFile(n, f)));
+    slot.querySelector('[data-act="mine"]').addEventListener("click", () => Refs.mine((f) => loadFile(n, f)));
+    ["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("drag"); }));
+    ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("drag"); }));
+    dz.addEventListener("drop", (e) => loadFile(n, e.dataTransfer.files[0]));
+  });
 
   // The credit can change elsewhere (a refund, another tab): api.js tells when it read a new one.
   window.addEventListener("naturalai:user", () => {
@@ -172,6 +231,11 @@
     e.preventDefault();
     const s = state();
     $("err-prompt").hidden = !!s.prompt;
+    $("err-image").hidden = !(s.reference && !s.images.length);
+    if (s.reference && !s.images.length) {
+      $("images").scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
     if (!s.prompt) {
       prompt.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
@@ -204,7 +268,8 @@
     btn.disabled = true;
     btn.textContent = "Sending…";
     try {
-      const r = await API.createImage(s);
+      const { images, reference, ...input } = s;
+      const r = await API.createImage(input, images);
       keepForm(); // the next image starts from this one: users try variations
       location.href = `requests.html?new=${encodeURIComponent(r.id)}`;
     } catch (err) {
@@ -218,7 +283,12 @@
   function keepForm() {
     const radios = {};
     form.querySelectorAll("input[type=radio]:checked").forEach((r) => (radios[r.name] = r.value));
-    try { Kept.save({ ui: { prompt: prompt.value, radios }, user: API.currentUser()?.email || null }); } catch { Kept.clear(); }
+    const user = API.currentUser()?.email || null;
+    const images = refImages.map((i) => i && { ...i, url: undefined });
+    // The browser keeps ~5 MB: without the images if they don't fit.
+    try { Kept.save({ ui: { prompt: prompt.value, radios, images }, user }); } catch {
+      try { Kept.save({ ui: { prompt: prompt.value, radios }, user }); } catch { Kept.clear(); }
+    }
   }
 
   const kept = Kept.load();
@@ -227,6 +297,7 @@
   if (kept?.user && kept.user !== API.currentUser()?.email) Kept.clear();
   else if (kept) {
     prompt.value = kept.ui.prompt || "";
+    (kept.ui.images || []).forEach((i, n) => (refImages[n] = i && { ...i, url: i.dataUrl }));
     for (const [name, value] of Object.entries(kept.ui.radios || {})) {
       const r = form.querySelector(`input[name="${name}"][value="${value}"]`);
       if (r) r.checked = true;

@@ -234,7 +234,6 @@ function checkReference(r) {
 // ---------------------------------------------------------------------------- images
 
 const IMAGE_QUALITIES = ["turbo4", "full", "max"]; // the form's Low, Medium and Max
-const IMAGE_SIZES = ["medium", "large"];    // 480p and 720p (image_generation/infer.py, SIZES)
 
 /** Which model makes an image, by its quality, and what its endpoint is sent:
  *   turbo4 (Low) and full (Medium): image_generation/ (Wan 2.2 T2V-A14B), on RUNPOD_IMAGE_ENDPOINT_ID.
@@ -242,17 +241,21 @@ const IMAGE_SIZES = ["medium", "large"];    // 480p and 720p (image_generation/i
  *       at Full quality and the Large size, on the FL2VA endpoint, as images are prompt-only. The
  *       worker returns frame IMAGE_STILL_FRAME (default 0, the first; -1 the last) as a png.
  * Both answer {image, encoding, meta}, so the rest (result, progress, refunds) is the same. */
-export function imageJob(env, input) {
+export function imageJob(env, input, references = 0) {
   if (input.quality === "max") {
     const still = Number(env.IMAGE_STILL_FRAME ?? 0);
-    return { endpoint: env.RUNPOD_FL2VA_ENDPOINT_ID,
-             job: { ...input, quality: "full", size: "large", frames: DEFAULT_FRAMES, still_frame: Number.isInteger(still) ? still : 0 } };
+    const job = { ...input, quality: "full", size: "large", frames: DEFAULT_FRAMES, still_frame: Number.isInteger(still) ? still : 0 };
+    // With reference images: Ref2VA, which keeps who or what is in them; the prompt names them
+    // "image 1" and "image 2" (tagFiles). Without: FL2VA, from the prompt alone.
+    if (references) return { endpoint: env.RUNPOD_ENDPOINT_ID, job: { ...job, prompt: tagFiles(job.prompt, references, false) } };
+    return { endpoint: env.RUNPOD_FL2VA_ENDPOINT_ID, job };
   }
   return { endpoint: env.RUNPOD_IMAGE_ENDPOINT_ID, job: { ...input } };
 }
 
-/** POST /api/requests {media: "image", input: {prompt, quality, size, aspect_ratio}}: queues an image.
- * Max is always Large (its size is ignored). Free ones (Low quality) need a confirmed email, and are limited per day (MAX_FREE_IMAGES_PER_DAY),
+/** POST /api/requests {media: "image", input: {prompt, quality, size, aspect_ratio}[, image_use: "reference",
+ * upload_ids, references]}: queues an image. Every image is Large (the size sent is ignored). Reference
+ * images (1 or 2, uploaded as a video's) only with Max. Free ones (Low quality) need a confirmed email, and are limited per day (MAX_FREE_IMAGES_PER_DAY),
  * since they cost GPU time and nothing else limits them. */
 async function createImage(request, env, user, body) {
   const i = body.input;
@@ -261,10 +264,13 @@ async function createImage(request, env, user, body) {
   if (!prompt) fail(400, "Please write a prompt.");
   if (prompt.length > 2000) fail(400, "The prompt is too long (2000 characters at most).");
   if (!IMAGE_QUALITIES.includes(i.quality)) fail(400, "Unknown quality.");
-  if (!IMAGE_SIZES.includes(i.size)) fail(400, "Unknown size.");
   if (!["landscape", "portrait", "square"].includes(i.aspect_ratio)) fail(400, "Unknown shape.");
-  const input = { prompt, quality: i.quality, size: i.quality === "max" ? "large" : i.size, aspect_ratio: i.aspect_ratio, seed: newSeed() };
-  const { endpoint, job } = imageJob(env, input);
+  // Every image is Large (the owner's decision, 2026-12-17): a size sent by an older page is ignored.
+  const input = { prompt, quality: i.quality, size: "large", aspect_ratio: i.aspect_ratio, seed: newSeed() };
+  const { uploadIds, references } = checkImages(body);
+  if (uploadIds.length && (body.image_use ?? "reference") !== "reference") fail(400, "Images can only be used as references.");
+  if (uploadIds.length && input.quality !== "max") fail(400, "Reference images need Max quality.");
+  const { endpoint, job } = imageJob(env, input, uploadIds.length);
   if (!endpoint) fail(503, "Images aren't available yet.");
 
   const cents = imagePriceCents(input);
@@ -278,9 +284,11 @@ async function createImage(request, env, user, body) {
       fail(429, "You've made a lot of free images today. Please try again tomorrow, or use Medium or Max quality.");
   }
   await checkBusy(env);
+  const ups = await takeUploads(env, user, uploadIds);
   await charge(env, user.id, cents, "image");
-  const row = newRow(user, { media: "image", input, cents, endpoint, imageUse: null, references: [] });
-  await insertAndRun(env, request, row, endpoint, () => job, []);
+  const row = newRow(user, { media: "image", input, cents, endpoint, imageUse: ups.length ? "reference" : null, references, imageUps: ups });
+  await insertAndRun(env, request, row, endpoint, async () => (ups.length
+    ? { ...job, images: await Promise.all(ups.map((up) => fileLink(env, request, up.key))) } : job), ups);
   return json(await toApi(env, row));
 }
 
@@ -325,6 +333,19 @@ async function insertAndRun(env, request, row, endpoint, makeJob, ups) {
   }
 }
 
+/** The user's unused uploads for these image ids (and the reference video's), checked: images first. */
+async function takeUploads(env, user, uploadIds, videoId = null) {
+  const ups = [];
+  for (const id of [...uploadIds, ...(videoId ? [videoId] : [])]) {
+    const up = await env.DB.prepare("SELECT * FROM uploads WHERE id = ? AND user_id = ?").bind(id, user.id).first();
+    if (up && (up.content_type === VIDEO_TYPE) !== (ups.length === uploadIds.length)) fail(400, "That file is of the wrong kind.");
+    if (!up) fail(400, "An upload was not found. Please choose the file again.");
+    if (up.used || ups.some((u) => u.id === up.id)) fail(400, "That upload was already used. Please choose the file again.");
+    ups.push(up);
+  }
+  return ups;
+}
+
 // ---------------------------------------------------------------------------- videos
 
 /** POST /api/requests {input, image_use, upload_ids, references, video_upload_id, reference_video}:
@@ -342,14 +363,7 @@ export async function create(request, env) {
 
   await checkBusy(env);
 
-  const ups = [];
-  for (const id of [...uploadIds, ...(refVideo ? [refVideo.uploadId] : [])]) {
-    const up = await env.DB.prepare("SELECT * FROM uploads WHERE id = ? AND user_id = ?").bind(id, user.id).first();
-    if (up && (up.content_type === VIDEO_TYPE) !== (ups.length === uploadIds.length)) fail(400, "That file is of the wrong kind.");
-    if (!up) fail(400, "An upload was not found. Please choose the file again.");
-    if (up.used || ups.some((u) => u.id === up.id)) fail(400, "That upload was already used. Please choose the file again.");
-    ups.push(up);
-  }
+  const ups = await takeUploads(env, user, uploadIds, refVideo?.uploadId);
   const imageUps = ups.slice(0, uploadIds.length);
   const videoUp = ups[uploadIds.length];
 

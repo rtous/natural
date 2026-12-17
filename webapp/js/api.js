@@ -38,7 +38,9 @@
  *   cancelRequest(id)     -> request   POST   /api/requests/:id/cancel
  *   deleteRequest(id)                  DELETE /api/requests/:id
  *   videoUrl(request)     -> url       GET    /api/requests/:id/video
- *   createImage(input)    -> request   POST   /api/requests {media: "image", input}   (prompt only; free at Low quality)
+ *   createImage(input, images) -> request   PUT /api/uploads (each reference image), then POST /api/requests
+ *                                             {media: "image", input[, image_use: "reference", upload_ids, references]}
+ *                                             (free at Low quality; references: Max only, on Ref2VA)
  *   imageUrl(request, inline) -> url   GET    /api/requests/:id/image[?inline=1]
  *
  * A request:
@@ -217,8 +219,11 @@ const API = (() => {
       return call("POST", "/api/requests", body);
     },
 
-    async createImage(input) {
-      return call("POST", "/api/requests", { media: "image", input });
+    async createImage(input, images = []) {
+      if (!images.length) return call("POST", "/api/requests", { media: "image", input });
+      const ups = await Promise.all(images.map((i) => call("PUT", "/api/uploads", dataUrlToBlob(i.dataUrl))));
+      return call("POST", "/api/requests", { media: "image", input, image_use: "reference", upload_ids: ups.map((u) => u.id),
+        references: images.map(({ name, width, height, thumb }) => ({ name, width, height, thumb })) });
     },
 
     async listLibrary() {

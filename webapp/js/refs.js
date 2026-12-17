@@ -1,0 +1,119 @@
+// Reference images for the New video and New image forms: preparing a chosen file, and picking one
+// from the site's library (library.html) or from the user's own generated images. The dialog is made
+// here, so a page only needs this script. A picked image becomes a File, taken as if the user had
+// chosen it: it's uploaded with the request like any other, so the request never depends on where
+// it came from (a library image deleted later, or a generated one deleted after 24 h).
+const Refs = (() => {
+  // ---------------------------------------------------------------- preparing a file
+  /** A JPEG copy whose long edge (or short edge, with edge "short") is at most `max` px. */
+  function scaled(img, max, q, edge = "long") {
+    const pick = edge === "short" ? Math.min : Math.max;
+    const k = Math.min(1, max / pick(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k);
+    c.height = Math.round(img.naturalHeight * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", q);
+  }
+
+  /** A chosen image as the forms keep it: { name, width, height, dataUrl, thumb, url }. dataUrl is
+   * what is sent: the endpoint resizes references to a 1024-px short edge, so more is wasted upload. */
+  function prepare(file) {
+    return new Promise((resolve, reject) => {
+      if (!file) return reject(new Error("No file."));
+      if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return reject(new Error("Please use a JPG, PNG or WebP image."));
+      if (file.size > 20 * 1024 * 1024) return reject(new Error("That image is over 20 MB."));
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => resolve({ name: file.name, width: img.naturalWidth, height: img.naturalHeight,
+        dataUrl: scaled(img, 1024, 0.9, "short"), thumb: scaled(img, 240, 0.8), url });
+      img.onerror = () => reject(new Error("Couldn't read that image."));
+      img.src = url;
+    });
+  }
+
+  // ---------------------------------------------------------------- where an image comes from
+  /** A finished image of the user's (new-image.html). */
+  const isImage = (r) => r.media === "image" && r.status === "completed";
+  function imageName(r) {
+    const p = (r.input.prompt || "").trim();
+    return p ? `Your image: ${p.length > 60 ? p.slice(0, 60) + "…" : p}` : "Your image";
+  }
+
+  async function asFile(url, name, fallbackType, gone) {
+    const res = await fetch(url, { credentials: "same-origin" });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || gone);
+    const blob = await res.blob();
+    return new File([blob], name, { type: blob.type || fallbackType });
+  }
+  const mineFile = (r) => asFile(API.imageUrl(r, true), imageName(r), "image/png", "Couldn't load that image. It may have been deleted.");
+  const libraryFile = (item) => asFile(API.libraryUrl(item.id), item.name, "image/jpeg", "Couldn't load that image.");
+
+  // ---------------------------------------------------------------- the dialog
+  let dialog = null;
+  function theDialog() {
+    if (dialog) return dialog;
+    dialog = document.createElement("dialog");
+    dialog.className = "dialog dialog-wide";
+    dialog.setAttribute("aria-labelledby", "refs-title");
+    dialog.innerHTML = '<h2 id="refs-title"></h2><p class="muted small" id="refs-note"></p><div class="mine-list" id="refs-list"></div>' +
+      '<div class="dialog-actions"><button type="button" class="btn btn-ghost" id="refs-close">Cancel</button></div>';
+    document.body.append(dialog);
+    dialog.querySelector("#refs-close").addEventListener("click", () => dialog.close());
+    return dialog;
+  }
+
+  /** Opens the dialog: load() -> items; each shown with thumb(item) and label(item); picking one
+   * calls toFile(item), then onFile(file) and closes. */
+  async function open({ title, note, empty, load, thumb, label, toFile }, onFile) {
+    const d = theDialog();
+    d.querySelector("#refs-title").textContent = title;
+    d.querySelector("#refs-note").innerHTML = note;
+    const list = d.querySelector("#refs-list");
+    list.innerHTML = '<span class="muted small">Loading…</span>';
+    list.onclick = null;
+    d.showModal();
+    let items;
+    try {
+      items = await load();
+    } catch (err) {
+      list.innerHTML = `<span class="field-error">${UI.esc(err.message || "Couldn't load the images.")}</span>`;
+      return;
+    }
+    list.innerHTML = items.length
+      ? items.map((x, i) => `<button type="button" class="mine-item" data-i="${i}" title="${UI.esc(label(x))}">` +
+          `<img src="${thumb(x)}" alt="" loading="lazy"><span>${UI.esc(label(x))}</span></button>`).join("")
+      : `<span class="muted small">${empty}</span>`;
+    list.onclick = async (e) => {
+      const b = e.target.closest(".mine-item");
+      if (!b || b.classList.contains("busy")) return;
+      b.classList.add("busy");
+      try {
+        const file = await toFile(items[Number(b.dataset.i)]);
+        d.close();
+        onFile(file);
+      } catch (err) {
+        UI.toast(err.message, "error");
+      }
+      b.classList.remove("busy");
+    };
+  }
+
+  /** The site's library: open to everyone. */
+  const library = (onFile) => open({
+    title: "Library", note: "Reference images ready to use.", empty: "The library is empty for now.",
+    load: async () => (await API.listLibrary()).images,
+    thumb: (i) => API.libraryUrl(i.id, "thumb"), label: (i) => i.name, toFile: libraryFile,
+  }, onFile);
+
+  /** The user's own finished images (signed in only). */
+  const mine = (onFile) => open({
+    title: "Your images",
+    note: 'Images you made with <a href="new-image.html">New image</a>. They\'re kept for 24 hours after they\'re made.',
+    empty: 'You have no images yet. <a href="new-image.html">Make one</a>, then come back here.',
+    load: async () => (await API.listRequests()).filter(isImage),
+    thumb: (r) => API.imageUrl(r, true), label: (r) => r.input.prompt || "", toFile: mineFile,
+  }, onFile);
+
+  return { prepare, scaled, isImage, imageName, mineFile, libraryFile, library, mine };
+})();

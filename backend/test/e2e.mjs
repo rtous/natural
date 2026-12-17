@@ -947,19 +947,21 @@ await check("a video that finishes after its account was deleted: its file is de
 
 // ---------------------------------------------------------------------------- images
 
-await check("images: Full costs $0.99 at any size, goes to the image endpoint, and is served as a png", async () => {
+await check("images: Medium costs $0.99, is always Large, goes to the image endpoint, and is served as a png", async () => {
   const i = client(), to = "img" + email;
   await i("POST", "/api/auth/signup", { name: "Img", email: to, password: "12345678" });
   setCredit(to, 150);
   const make = (over) => i("POST", "/api/requests", { media: "image",
     input: { prompt: "a red fox", quality: "full", size: "large", aspect_ratio: "landscape", ...over } });
-  const r = await make({ prompt: "image full large" });
+  const r = await make({ prompt: "image full large", size: "medium" }); // an older page's size: ignored
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.media, "image");
   assert.equal(r.data.payment.cents, 99);
+  assert.equal(r.data.input.size, "large");
   assert.equal((await i("GET", "/api/auth/me")).data.credit_cents, 51);
   const job = await jobFor("image full large");
   assert.equal(job.endpoint, "image");
+  assert.equal(job.input.size, "large");
   assert.deepEqual(Object.keys(job.input).sort(), ["aspect_ratio", "prompt", "quality", "seed", "size"]);
   const { r: done } = await until(i, r.data.id, (x) => x.status === "completed");
   assert.deepEqual(done.output, { width: 832, height: 480 });
@@ -972,8 +974,8 @@ await check("images: Full costs $0.99 at any size, goes to the image endpoint, a
   const poor = await make({ size: "medium" });
   assert.equal(poor.status, 402);
   assert.match(poor.data.error, /enough credit for this image/);
-  // Bad settings: video-only sizes and qualities are refused.
-  for (const over of [{ size: "small" }, { quality: "turbo8" }, { aspect_ratio: "image" }, { prompt: " " }])
+  // Bad settings: video-only qualities and shapes are refused.
+  for (const over of [{ quality: "turbo8" }, { aspect_ratio: "image" }, { prompt: " " }])
     assert.equal((await make(over)).status, 400, JSON.stringify(over));
   // Removing it deletes the png.
   const [row] = sql(`SELECT video_key FROM requests WHERE id = '${r.data.id}'`);
@@ -1007,6 +1009,38 @@ await check("images: Max costs $1.99, is always Large, and is a frame of a 1 s F
   assert.equal(imageJob({ ...env, IMAGE_STILL_FRAME: "-1" }, max).job.still_frame, -1);
   assert.equal(imageJob({ ...env, IMAGE_STILL_FRAME: "x" }, max).job.still_frame, 0);
   assert.equal(imageJob(env, { ...max, quality: "full" }).endpoint, "img");
+});
+
+await check("images: Max with reference images goes to Ref2VA, with the files and the prompt's tags", async () => {
+  const i = client(), to = "maxref" + email;
+  await i("POST", "/api/auth/signup", { name: "MaxRef", email: to, password: "12345678" });
+  setCredit(to, 500);
+  const make = async (over = {}, n = 2) => {
+    const upload_ids = [];
+    for (let k = 0; k < n; k++) upload_ids.push(await uploadOne(i));
+    return i("POST", "/api/requests", { media: "image", image_use: "reference", upload_ids, references: upload_ids.map(() => REF),
+      input: { prompt: "maxref: the woman in image 1 wearing the dress of image 2", quality: "max", size: "large", aspect_ratio: "square", ...over } });
+  };
+  const r = await make();
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.payment.cents, 199);
+  assert.equal(r.data.image_use, "reference");
+  assert.equal(r.data.references.length, 2);
+  const job = (await (await fetch(FAKE + "/_jobs")).json()).find((j) => j.input.prompt?.startsWith("maxref"));
+  assert.equal(job.endpoint, "ref2va");
+  assert.equal(job.input.prompt, "maxref: the woman in <Picture 1> wearing the dress of <Picture 2>");
+  assert.deepEqual([job.input.quality, job.input.size, job.input.frames, job.input.still_frame], ["full", "large", 22, 0]);
+  assert.equal(job.input.images.length, 2);
+  assert.ok(job.images.every((x) => x.status === 200), JSON.stringify(job.images)); // RunPod could download them
+  const { r: done } = await until(i, r.data.id, (x) => x.status === "completed");
+  assert.equal((await i("GET", `/api/requests/${done.id}/image?inline=1`)).headers.get("content-type"), "image/png");
+  // Only with Max, and only as references.
+  assert.equal((await make({ quality: "full" }, 1)).status, 400);
+  assert.match((await make({ quality: "turbo4" }, 1)).data.error, /Max quality/);
+  const frames = await i("POST", "/api/requests", { media: "image", image_use: "frames", upload_ids: [await uploadOne(i)], references: [REF],
+    input: { prompt: "x", quality: "max", size: "large", aspect_ratio: "square" } });
+  assert.equal(frames.status, 400);
+  // Without images, Max still goes to FL2VA (the test above).
 });
 
 await check("images: Minimum is free, needs a confirmed email, and is limited per day", async () => {

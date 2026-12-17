@@ -61,11 +61,73 @@
           </div>
         </div>
 
-        <!-- 1. Prompt -->
+        <!-- 1. Images -->
+        <section class="card" id="images">
+          <h2><span class="step">1</span> Images</h2>
+          <p class="muted small">Make your image from your prompt alone, or put the person, object or place of up to two images in a new picture.</p>
+          <div class="segmented" id="mode">
+            <label><input type="radio" name="mode" value="prompt" checked><span>Prompt only</span></label>
+            <label><input type="radio" name="mode" value="reference"><span>Reference</span></label>
+          </div>
+          <p class="muted small" id="mode-desc"></p>
+          <div class="slots" id="slots" hidden>
+            <div class="slot" data-slot="0">
+              <div class="slot-title">Image 1</div>
+              <label class="dropzone">
+                <input type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                <div class="dz-empty">
+                  <div class="dz-icon">⬆</div>
+                  <div><b>Drop an image</b> or <span class="link">browse</span></div>
+                  <div class="muted small">JPG, PNG or WebP, up to 20 MB</div>
+                </div>
+                <div class="dz-filled" hidden>
+                  <img alt="">
+                  <div class="dz-info">
+                    <div class="dz-name"></div>
+                    <div class="muted small dz-meta"></div>
+                    <button type="button" class="btn btn-ghost btn-sm" data-act="change">Change</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-act="remove">Remove</button>
+                  </div>
+                </div>
+              </label>
+              <div class="slot-links">
+                <button type="button" class="link-btn small" data-act="library">Choose from the library</button>
+                <button type="button" class="link-btn small slot-mine" data-act="mine" hidden>Use one of my images</button>
+              </div>
+            </div>
+            <div class="slot" data-slot="1">
+              <div class="slot-title">Image 2 (optional)</div>
+              <label class="dropzone">
+                <input type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                <div class="dz-empty">
+                  <div class="dz-icon">⬆</div>
+                  <div><b>Drop an image</b> or <span class="link">browse</span></div>
+                  <div class="muted small">JPG, PNG or WebP, up to 20 MB</div>
+                </div>
+                <div class="dz-filled" hidden>
+                  <img alt="">
+                  <div class="dz-info">
+                    <div class="dz-name"></div>
+                    <div class="muted small dz-meta"></div>
+                    <button type="button" class="btn btn-ghost btn-sm" data-act="change">Change</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-act="remove">Remove</button>
+                  </div>
+                </div>
+              </label>
+              <div class="slot-links">
+                <button type="button" class="link-btn small" data-act="library">Choose from the library</button>
+                <button type="button" class="link-btn small slot-mine" data-act="mine" hidden>Use one of my images</button>
+              </div>
+            </div>
+          </div>
+          <div class="field-error" id="err-image" hidden>Please add an image, or choose Prompt only.</div>
+        </section>
+
+        <!-- 2. Prompt -->
         <section class="card">
-          <h2><span class="step">1</span> Prompt</h2>
+          <h2><span class="step">2</span> Prompt</h2>
           <label class="field-label" for="prompt">Your prompt</label>
-          <p class="muted small">Describe the whole image: who or what is in it, the place, the light and the style. In English if you can.</p>
+          <p class="muted small" id="prompt-help">Describe the whole image: who or what is in it, the place, the light and the style. In English if you can.</p>
           <textarea id="prompt" rows="5" maxlength="2000" placeholder="A red fox sitting in fresh snow at dawn, soft golden light, wildlife photo."></textarea>
           <div class="row-between small">
             <button type="button" class="link-btn" id="example">Use an example</button>
@@ -76,7 +138,7 @@
 
         <!-- 2. Quality -->
         <section class="card">
-          <h2><span class="step">2</span> Quality</h2>
+          <h2><span class="step">3</span> Quality</h2>
           <div class="option-grid" id="quality">
             <label class="option">
               <input type="radio" name="quality" value="max">
@@ -103,32 +165,14 @@
               </div>
             </label>
           </div>
+          <p class="muted small" id="ref-quality-note" hidden>With reference images, only Max is available: it's the model that keeps what's in them.</p>
           <p class="muted small" id="free-note" hidden>Free images need a confirmed email, and you can make up to 50 a day.</p>
         </section>
 
-        <!-- 3. Size and shape -->
+        <!-- 4. Shape (every image is Large) -->
         <section class="card">
-          <h2><span class="step">3</span> Size</h2>
-          <div class="option-grid two" id="size">
-            <label class="option">
-              <input type="radio" name="size" value="medium" checked>
-              <div class="option-body">
-                <div class="option-title">Medium <span class="tag">Default</span></div>
-                <div class="option-dims" data-size="medium">—</div>
-                <div class="muted small">480p. Faster.</div>
-              </div>
-            </label>
-            <label class="option">
-              <input type="radio" name="size" value="large">
-              <div class="option-body">
-                <div class="option-title">Large</div>
-                <div class="option-dims" data-size="large">—</div>
-                <div class="muted small">720p. Sharper; takes about twice as long.</div>
-              </div>
-            </label>
-          </div>
-          <p class="muted small" id="max-size-note" hidden>Max images are always Large.</p>
-          <div class="sub-label">Shape</div>
+          <h2><span class="step">4</span> Shape</h2>
+          <p class="muted small" id="shape-dims"></p>
           <div class="segmented" id="aspect">
             <label><input type="radio" name="aspect" value="landscape" checked><span><i class="shape shape-l"></i>Landscape<small>~16:9</small></span></label>
             <label><input type="radio" name="aspect" value="portrait"><span><i class="shape shape-p"></i>Portrait<small>~9:16</small></span></label>
@@ -179,6 +223,7 @@
   <script src="js/pricing.js"></script>
   <script src="js/api.js"></script>
   <script src="js/common.js"></script>
+  <script src="js/refs.js"></script>
   <script src="js/new-image.js"></script>
 </body>
 </html>

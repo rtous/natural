@@ -66,8 +66,8 @@
           <h2><span class="step">1</span> Images and video <span class="tag">Optional</span></h2>
           <p class="muted small">Make your video from your prompt alone, or add images or a video to guide the result.</p>
           <div class="segmented" id="use">
-            <label><input type="radio" name="use" value="none"><span>Prompt only</span></label>
             <label><input type="radio" name="use" value="reference" checked><span>References</span></label>
+            <label><input type="radio" name="use" value="none"><span>Prompt only</span></label>
             <label><input type="radio" name="use" value="frames"><span>First and last frame</span></label>
           </div>
           <p class="muted small" id="use-desc"></p>
@@ -378,20 +378,6 @@
     </nav>
   </footer>
 
-  <dialog id="mine-dialog" class="dialog dialog-wide" aria-labelledby="mine-title">
-    <h2 id="mine-title">Your images</h2>
-    <p class="muted small">Images you made with <a href="new-image.html">New image</a>. They're kept for 24 hours after they're made.</p>
-    <div class="mine-list" id="mine-list"></div>
-    <div class="dialog-actions"><button type="button" class="btn btn-ghost" id="mine-close">Cancel</button></div>
-  </dialog>
-
-  <dialog id="library-dialog" class="dialog dialog-wide" aria-labelledby="library-title">
-    <h2 id="library-title">Library</h2>
-    <p class="muted small">Reference images ready to use in your videos.</p>
-    <div class="mine-list" id="library-list"></div>
-    <div class="dialog-actions"><button type="button" class="btn btn-ghost" id="library-close">Cancel</button></div>
-  </dialog>
-
   <dialog id="credit-dialog" class="dialog">
     <h2>Add credit</h2>
     <p class="muted small">Choose an amount. You'll pay on Stripe's secure page and come back here.</p>
@@ -407,6 +393,7 @@
   <script src="js/common.js"></script>
   <script src="js/video.js"></script>
   <script src="js/guides.js"></script>
+  <script src="js/refs.js"></script>
   <script src="js/new.js"></script>
 </body>
 </html>

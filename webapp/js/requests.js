@@ -73,6 +73,7 @@
         `<span class="chip ${i.quality !== "turbo4" ? "chip-strong" : ""}">${UI.IMAGE_QUALITY[i.quality]?.label || i.quality}</span>`,
         `<span class="chip">${UI.SIZE[i.size]}${w ? ` · ${w}×${h}` : ""}</span>`,
         `<span class="chip">${UI.SHAPE[i.aspect_ratio]}</span>`,
+        ...(r.references?.length ? [`<span class="chip">${r.references.length} reference${r.references.length > 1 ? "s" : ""}</span>`] : []),
       ].join("");
     }
     const d = r.output || Shapes.outputDims(i, i.aspect_ratio === "video" ? r.reference_video : r.references[0]);
