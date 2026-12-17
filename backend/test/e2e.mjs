@@ -290,12 +290,11 @@ await check("request validation", async () => {
   await bad({}, { name: "x", width: 1, height: 1, thumb: "javascript:alert(1)" });
   await bad({ frames: 39 });
   await bad({ frames: 200 });
-  // Full / large up to 243 is allowed, being tried (requests.js, maxFrames).
-  await bad({ quality: "full", size: "medium", frames: 243 });
-  await bad({ quality: "turbo4", size: "large", frames: 243 });
-  await bad({ quality: "turbo4", size: "large", frames: 124 });
-  // An explicit 1344×768 is priced and limited as Large: Fast, so 124 is too long.
-  await bad({ quality: "turbo4", size: undefined, aspect_ratio: "image", height: 1344, width: 768, frames: 124 });
+  // Full / large: up to 3 s (requests.js, maxFrames).
+  await bad({ quality: "full", size: "large", frames: 124 });
+  // Without a reference video, 10 s everywhere but Full / large.
+  // An explicit 1344×768 is priced and limited as Large: Full, 3 s at most.
+  await bad({ quality: "full", size: undefined, aspect_ratio: "image", height: 1344, width: 768, frames: 124 });
   // b can't use a's upload
   const r = await b("POST", "/api/requests", { upload_id: up, ...form() });
   assert.equal(r.status, 400);
@@ -706,7 +705,7 @@ await check("guided prompt: refused when it doesn't go with the files or is inco
   };
   await refused({ task: "replace", fields: { who: "a", old: "b" } }, 1, /doesn't go with these files/);
   await refused({ task: "nope", fields: {} }, 1, /doesn't go with these files/);
-  await refused({ task: "scene" }, 1, /Please describe/);
+  await refused({ task: "scene" }, 1, /Please fill in the guided prompt/);
   await refused({ task: "scene", fields: { who: "a", action: "  " } }, 1, /Please fill in “What happens\?”/);
   await refused({ task: "scene", fields: { who: "a".repeat(501), action: "b" } }, 1, /too long/);
 });
@@ -754,7 +753,7 @@ await check("reference video validation: nothing is charged", async () => {
   await refused(withVideo(v, 0, { aspect_ratio: "image" }));
   await refused(withVideo(v, 0, {}, { reference_video: { ...REF_VIDEO, seconds: 0.5 } }), /1 second/);
   await refused(withVideo(v, 0, { size: "medium", frames: 243 }), /with a reference video/);
-  await refused(withVideo(v, 0, { size: "medium", quality: "full", frames: 124 }));
+  await refused(withVideo(v, 0, { size: "medium", quality: "full", frames: 243 }));
   await refused(withVideo(v, 0, { size: "small", quality: "full", frames: 243 }));
   await refused(withVideo(v, 0, {}, { video_upload_id: await uploadOne(v) }), /wrong kind/); // an image as the video
   const mp4 = (await v("PUT", "/api/uploads", MP4, { "content-type": "video/mp4" })).data.id;
@@ -1042,6 +1041,41 @@ await check("images: Max with reference images goes to Ref2VA, with the files an
     input: { prompt: "x", quality: "max", size: "large", aspect_ratio: "square" } });
   assert.equal(frames.status, 400);
   // Without images, Max still goes to FL2VA (the test above).
+});
+
+await check("images: camera and technical texts, and guided prompts with reference images", async () => {
+  const i = client(), to = "imglook" + email;
+  await i("POST", "/api/auth/signup", { name: "ImgLook", email: to, password: "12345678" });
+  setCredit(to, 1000);
+  const look = { camera_prompt: "Eye-level camera angle", technical_prompt: "Shot on a Sony A7R V." };
+  const base = { quality: "full", size: "large", aspect_ratio: "landscape", ...look };
+  // Prompt only (Wan): added after the prompt; the endpoint gets only the keys it knows.
+  const own = await i("POST", "/api/requests", { media: "image", input: { prompt: "imglook own", ...base } });
+  assert.equal(own.status, 200, JSON.stringify(own.data));
+  assert.equal(own.data.input.camera_prompt, "Eye-level camera angle");
+  const ownJob = await jobFor("imglook own. Eye-level camera angle. Shot on a Sony A7R V.");
+  assert.equal(ownJob?.endpoint, "image");
+  assert.deepEqual(Object.keys(ownJob.input).sort(), ["aspect_ratio", "prompt", "quality", "seed", "size"]);
+  // A guide with one reference image (Max, Ref2VA): the guide's prompt, with the texts in its shot.
+  const up = await uploadOne(i);
+  const guided = await i("POST", "/api/requests", { media: "image", image_use: "reference", upload_ids: [up], references: [REF],
+    input: { ...base, quality: "max", guide: { task: "scene", fields: { who: "a woman in a red imglook dress", action: "she sits in a café." } } } });
+  assert.equal(guided.status, 200, JSON.stringify(guided.data));
+  assert.match(guided.data.input.prompt, /^New scene with image 1: /);
+  const jobs = await (await fetch(FAKE + "/_jobs")).json();
+  const job = jobs.find((j) => j.input.prompt?.includes("red imglook dress"));
+  assert.equal(job.endpoint, "ref2va");
+  assert.match(job.input.prompt, /^subject_definitions:\n<Subject 1> is the main subject of <Picture 1>/);
+  assert.match(job.input.prompt, /\[Shot 1\] .*she sits in a café\. Eye-level camera angle\. Shot on a Sony A7R V\./);
+  assert.ok(!("guide" in job.input) && !("camera_prompt" in job.input) && !("technical_prompt" in job.input));
+  // A guide needs reference images, and its fields.
+  const noRefs = await i("POST", "/api/requests", { media: "image", input: { ...base, quality: "max", guide: { task: "scene", fields: { who: "a", action: "b" } } } });
+  assert.equal(noRefs.status, 400);
+  const empty = await i("POST", "/api/requests", { media: "image", image_use: "reference", upload_ids: [await uploadOne(i)], references: [REF],
+    input: { ...base, quality: "max", guide: { task: "scene", fields: { who: "a" } } } });
+  assert.equal(empty.status, 400);
+  assert.match(empty.data.error, /fill in/);
+  for (const r of [own, guided]) await until(i, r.data.id, (x) => x.status === "completed");
 });
 
 await check("images: Minimum is free, needs a confirmed email, and is limited per day", async () => {

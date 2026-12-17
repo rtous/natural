@@ -18,11 +18,12 @@ const UI = {
    * endpoint's 900 s timeout or its GPU memory. The backend checks the same (requests.js, maxFrames). */
   maxFrames(quality, tier, withVideo) {
     // A reference video takes memory and time too (estimated, not measured).
-    if (withVideo && tier === "medium") return quality === "full" ? 73 : 124;
-    // Full / small at 243 is being tried: same memory as Fast, ~6-10 min expected (900 s timeout).
-    // Full / large up to 243 too, being tried (2026-12-17): may time out or run out of memory.
-    if (quality === "full") return tier === "large" ? 243 : tier === "small" && !withVideo ? 243 : 124;
-    return tier === "large" ? 73 : 243; // large at 124 ran out of memory on 48 GB (2026-12-11)
+    // The owner's decisions (2026-12-17): without a reference video, 10 s everywhere but Full / large;
+    // with one, 5 s or more. Full / large: 3 s, with or without (a 5 s one failed on 2026-12-17). Long ones at large may run out of memory or time out.
+    if (quality === "full" && tier === "large") return 73;
+    if (!withVideo) return 243;
+    if (tier === "medium") return 124;
+    return quality === "full" || tier === "large" ? 124 : 243;
   },
   lengthLabel(frames) {
     return `${frames} frames · ${Math.round((frames / 24) * 10) / 10} s`;

@@ -126,6 +126,20 @@
         <!-- 2. Prompt -->
         <section class="card">
           <h2><span class="step">2</span> Prompt</h2>
+          <!-- With reference images: the guided prompts of js/guides.js, as in New video. -->
+          <div id="guide-block" hidden>
+            <p class="muted small">What do you want to make? The options depend on the images you added.</p>
+            <div class="option-grid two" id="guides" role="radiogroup" aria-label="Kind of image"></div>
+            <div class="hint small">The guided options write the prompt in the format recommended by the makers of the AI model, which usually gives much better results. Describe your images with some detail, in English if you can.</div>
+            <div id="guide-fields"></div>
+            <div class="field-error" id="err-guide" hidden></div>
+            <details class="small" id="guide-preview" hidden>
+              <summary>See the prompt we'll send</summary>
+              <pre></pre>
+            </details>
+          </div>
+
+          <div id="own-prompt">
           <label class="field-label" for="prompt">Your prompt</label>
           <p class="muted small" id="prompt-help">Describe the whole image: who or what is in it, the place, the light and the style. In English if you can.</p>
           <textarea id="prompt" rows="5" maxlength="2000" placeholder="A red fox sitting in fresh snow at dawn, soft golden light, wildlife photo."></textarea>
@@ -134,6 +148,15 @@
             <span class="muted" id="prompt-count">0 characters</span>
           </div>
           <div class="field-error" id="err-prompt" hidden>Please write a prompt.</div>
+          </div>
+
+          <label class="field-label" for="camera-prompt">Camera <span class="muted small">Optional</span></label>
+          <p class="muted small">The camera angle and framing. It's added to your prompt.</p>
+          <textarea id="camera-prompt" rows="2" maxlength="500">Eye-level camera angle, medium close-up composition.</textarea>
+
+          <label class="field-label" for="technical-prompt">Technical <span class="muted small">Optional</span></label>
+          <p class="muted small">The look of the picture: realism, camera and lens. It's added to your prompt.</p>
+          <textarea id="technical-prompt" rows="4" maxlength="1000">An extremely photorealistic professional image. The image must look like an actual photograph taken with a professional camera, not a CGI render or AI-generated illustration. All people in the image with natural facial features, subtle skin imperfections, visible pores, realistic skin texture. Shot on a Sony A7R V with an 85mm f/1.4 portrait lens, aperture f/2.0, ISO 100.</textarea>
         </section>
 
         <!-- 2. Quality -->
@@ -223,6 +246,7 @@
   <script src="js/pricing.js"></script>
   <script src="js/api.js"></script>
   <script src="js/common.js"></script>
+  <script src="js/guides.js"></script>
   <script src="js/refs.js"></script>
   <script src="js/new-image.js"></script>
 </body>

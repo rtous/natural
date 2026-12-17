@@ -29,12 +29,14 @@ const DEFAULT_FRAMES = 22;                  // pages from before the length choi
 function maxFrames(quality, size, withVideo) {
   // A reference video takes memory and time too, like as many more frames at 320p. Estimated from
   // what is known to fit (Medium, 243 frames); not measured.
-  if (withVideo && size === "medium") return quality === "full" ? 73 : 124;
-  // Full / small at 243 is being tried: same memory as Fast, ~6-10 min expected (900 s timeout).
-  // Full / large up to 243 too, for the owner to try (2026-12-17): it took 518 s at 56 frames, and
-  // Fast / large ran out of memory at 124, so long ones may time out or run out of memory (refunded).
-  if (quality === "full") return size === "large" ? 243 : size === "small" && !withVideo ? 243 : 124;
-  return size === "large" ? 73 : 243; // large at 124 ran out of memory on 48 GB (2026-12-11)
+  // The owner's decisions (2026-12-17): without a reference video, 10 s everywhere but Full / large;
+  // with one, 5 s or more. Full / large: 3 s, with or without (a 5 s one failed on 2026-12-17). Fast / large ran out of memory at 124 on 48 GB (2026-12-11)
+  // and Full / large took 518 s at 56 frames, so long ones at large (and Full at medium) may run out
+  // of memory or time out (refunded).
+  if (quality === "full" && size === "large") return 73;
+  if (!withVideo) return 243;
+  if (size === "medium") return 124;
+  return quality === "full" || size === "large" ? 124 : 243;
 }
 // A queued job starts within this on a server that is up (measured: 0-30 s); see startingEndpoints.
 const WARM_START_MS = 30e3;
@@ -136,9 +138,19 @@ function fullPrompt(prompt, audio) {
 function checkGuide(i, files) {
   if (!i.guide) return null;
   const { task, fields } = i.guide;
-  const problem = !fields || typeof fields !== "object" ? "Please describe your video." : Guides.problem(task, fields, files);
+  const problem = !fields || typeof fields !== "object" ? "Please fill in the guided prompt." : Guides.problem(task, fields, files);
   if (problem) fail(400, problem);
   return { task, fields: Guides.pick(task, fields) };
+}
+
+/** The camera and technical texts (both forms fill them in; editable), checked: added to the prompt,
+ * or to a guided prompt's description of the shot, when the job is made. */
+function checkLook(i) {
+  const camera = String(i.camera_prompt || "").trim();
+  const technical = String(i.technical_prompt || "").trim();
+  if (camera.length > 500) fail(400, "The camera prompt is too long (500 characters at most).");
+  if (technical.length > 1000) fail(400, "The technical prompt is too long (1000 characters at most).");
+  return { camera, technical };
 }
 
 /** A seed for each video, so that asking for the same one again gives another result: the endpoint's
@@ -158,11 +170,7 @@ function checkInput(i, imageUse, images, withVideo) {
   if (!guide && prompt.length > 2000) fail(400, "The prompt is too long (2000 characters at most).");
   const audio = String(i.audio_prompt || "").trim();
   if (audio.length > 500) fail(400, "The audio prompt is too long (500 characters at most).");
-  // The camera and technical texts (the form fills them in; editable): added to the prompt in create().
-  const camera = String(i.camera_prompt || "").trim();
-  const technical = String(i.technical_prompt || "").trim();
-  if (camera.length > 500) fail(400, "The camera prompt is too long (500 characters at most).");
-  if (technical.length > 1000) fail(400, "The technical prompt is too long (1000 characters at most).");
+  const { camera, technical } = checkLook(i);
   if (!["turbo4", "turbo8", "full"].includes(i.quality)) fail(400, "Unknown quality.");
   if (!["landscape", "portrait", "square", "image", "video"].includes(i.aspect_ratio)) fail(400, "Unknown shape.");
   if (!withImages && i.aspect_ratio === "image") fail(400, "Without an image, please choose the video's shape.");
@@ -247,32 +255,49 @@ export function imageJob(env, input, references = 0) {
   if (input.quality === "max") {
     const still = Number(env.IMAGE_STILL_FRAME ?? 0);
     const job = { ...input, quality: "full", size: "large", frames: DEFAULT_FRAMES, still_frame: Number.isInteger(still) ? still : 0 };
-    // With reference images: Ref2VA, which keeps who or what is in them; the prompt names them
-    // "image 1" and "image 2" (tagFiles). Without: FL2VA, from the prompt alone.
-    if (references) return { endpoint: env.RUNPOD_ENDPOINT_ID, job: { ...job, prompt: tagFiles(job.prompt, references, false) } };
+    // With reference images: Ref2VA, which keeps who or what is in them. Without: FL2VA, from the
+    // prompt alone. The prompt is the model's, written by createImage.
+    if (references) return { endpoint: env.RUNPOD_ENDPOINT_ID, job };
     return { endpoint: env.RUNPOD_FL2VA_ENDPOINT_ID, job };
   }
   return { endpoint: env.RUNPOD_IMAGE_ENDPOINT_ID, job: { ...input } };
 }
 
-/** POST /api/requests {media: "image", input: {prompt, quality, size, aspect_ratio}[, image_use: "reference",
- * upload_ids, references]}: queues an image. Every image is Large (the size sent is ignored). Reference
- * images (1 or 2, uploaded as a video's) only with Max. Free ones (Low quality) need a confirmed email, and are limited per day (MAX_FREE_IMAGES_PER_DAY),
+/** POST /api/requests {media: "image", input: {prompt, quality, size, aspect_ratio, camera_prompt,
+ * technical_prompt[, guide]}[, image_use: "reference", upload_ids, references]}: queues an image.
+ * Every image is Large (the size sent is ignored). Reference images (1 or 2, uploaded as a video's)
+ * only with Max; with them, a guided prompt (webapp/js/guides.js) can replace the user's own. Free ones (Low quality) need a confirmed email, and are limited per day (MAX_FREE_IMAGES_PER_DAY),
  * since they cost GPU time and nothing else limits them. */
 async function createImage(request, env, user, body) {
   const i = body.input;
   if (!i || typeof i !== "object") fail(400, "Missing the image's settings.");
-  const prompt = String(i.prompt || "").trim();
+  const { uploadIds, references } = checkImages(body);
+  const n = uploadIds.length;
+  if (n && (body.image_use ?? "reference") !== "reference") fail(400, "Images can only be used as references.");
+  if (i.guide && !n) fail(400, "Guided prompts need reference images.");
+  const guide = checkGuide(i, { use: "reference", images: n, video: false });
+  // With a guide, `prompt` is only what the user sees: the model's is written below.
+  const prompt = guide ? Guides.describe(guide.task, guide.fields) : String(i.prompt || "").trim();
   if (!prompt) fail(400, "Please write a prompt.");
-  if (prompt.length > 2000) fail(400, "The prompt is too long (2000 characters at most).");
+  if (!guide && prompt.length > 2000) fail(400, "The prompt is too long (2000 characters at most).");
   if (!IMAGE_QUALITIES.includes(i.quality)) fail(400, "Unknown quality.");
   if (!["landscape", "portrait", "square"].includes(i.aspect_ratio)) fail(400, "Unknown shape.");
+  if (n && i.quality !== "max") fail(400, "Reference images need Max quality.");
+  const { camera, technical } = checkLook(i);
   // Every image is Large (the owner's decision, 2026-12-17): a size sent by an older page is ignored.
   const input = { prompt, quality: i.quality, size: "large", aspect_ratio: i.aspect_ratio, seed: newSeed() };
-  const { uploadIds, references } = checkImages(body);
-  if (uploadIds.length && (body.image_use ?? "reference") !== "reference") fail(400, "Images can only be used as references.");
-  if (uploadIds.length && input.quality !== "max") fail(400, "Reference images need Max quality.");
-  const { endpoint, job } = imageJob(env, input, uploadIds.length);
+  if (guide) input.guide = guide;
+  if (camera) input.camera_prompt = camera;
+  if (technical) input.technical_prompt = technical;
+  // The model's prompt: the user's, or the guide's, with the camera and technical texts; reference
+  // images named "image 1" / "image 2" become the model's tags (tagFiles).
+  const look = Guides.look(camera, technical);
+  const tag = (text) => tagFiles(text, n, false);
+  const modelPrompt = guide
+    ? Guides.build(guide.task, guide.fields, { images: n, frames: DEFAULT_FRAMES, look }, tag)
+    : tag(fullPrompt(prompt, look));
+  const { guide: _g, camera_prompt: _c, technical_prompt: _t, ...sent } = input; // the endpoints take one prompt
+  const { endpoint, job } = imageJob(env, { ...sent, prompt: modelPrompt }, n);
   if (!endpoint) fail(503, "Images aren't available yet.");
 
   const cents = imagePriceCents(input);

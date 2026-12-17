@@ -208,7 +208,7 @@ globalThis.Guides = (() => {
     /** What is wrong with a guide's fields, as a message for the user; null if nothing. */
     problem(id, fields, files) {
       const g = find(id);
-      if (!g || !g.when(files)) return "That kind of video doesn't go with these files. Please choose another.";
+      if (!g || !g.when(files)) return "That option doesn't go with these files. Please choose another.";
       for (const x of g.fields) {
         const text = clean(fields?.[x.id]);
         if (!text && !x.optional) return `Please fill in “${this.label(x, files.images)}”.`;

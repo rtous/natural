@@ -29,6 +29,24 @@
   let qualityBeforeRef = null; // the quality chosen before the Reference tab, to give it back
 
   const val = (name) => form.querySelector(`input[name="${name}"]:checked`).value;
+  // The camera and technical texts, filled in (new-image.html) and editable: the backend adds them
+  // to the prompt, or to a guided prompt's description of the shot.
+  const cameraPrompt = $("camera-prompt");
+  const technicalPrompt = $("technical-prompt");
+
+  // With reference images, the kind of image (js/guides.js, the video form's guides for 1 or 2
+  // reference images) or "own" for the user's own prompt. Chosen for each number of images; what is
+  // typed in a field is kept for the others that have it. Without images, always the user's prompt.
+  const guides = { chosen: {}, fields: {} };
+  const filesOf = (s) => ({ use: "reference", images: s.images.length, video: false });
+  /** The guide in use, or null with the user's own prompt. Until one is chosen: the first one, or
+   * their own if they already wrote it. */
+  function guideFor(s) {
+    if (!s.images.length) return null;
+    const files = filesOf(s);
+    const chosen = guides.chosen[files.images] || (prompt.value.trim() ? "own" : null);
+    return chosen === "own" ? null : Guides.available(files).find((g) => g.id === chosen) || Guides.available(files)[0] || null;
+  }
 
   function state() {
     const reference = val("mode") === "reference";
@@ -38,7 +56,8 @@
     // Max is always Large (the backend does the same).
     // Every image is Large (the owner's decision, 2026-12-17; the backend does the same).
     return { prompt: prompt.value.trim(), quality, size: "large", aspect_ratio: val("aspect"),
-             images: reference ? refImages.filter(Boolean) : [], reference };
+             images: reference ? refImages.filter(Boolean) : [], reference,
+             camera_prompt: cameraPrompt.value.trim(), technical_prompt: technicalPrompt.value.trim() };
   }
 
   const priceCents = (s) => Math.round(Pricing.imagePrice(s.quality) * 100);
@@ -68,6 +87,7 @@
       ? "Say what to take from each image, calling them “image 1” and “image 2”, then describe the scene, the light and the style. In English if you can."
       : "Describe the whole image: who or what is in it, the place, the light and the style. In English if you can.";
     prompt.placeholder = s.reference ? REF_EXAMPLES[0] : EXAMPLES[0];
+    renderGuides(s);
     slots.forEach((slot, n) => {
       const i = refImages[n];
       slot.querySelector(".dz-empty").hidden = !!i;
@@ -115,6 +135,49 @@
   }
 
   prompt.addEventListener("input", () => { $("err-prompt").hidden = true; render(); });
+  [cameraPrompt, technicalPrompt].forEach((x) => x.addEventListener("input", () => render()));
+
+  // ---------------------------------------------------------------- guided prompts
+  $("guides").addEventListener("change", (e) => {
+    guides.chosen[state().images.length] = e.target.value; // then the form's "change" renders
+    $("err-guide").hidden = $("err-prompt").hidden = true;
+  });
+  $("guide-fields").addEventListener("input", (e) => {
+    guides.fields[e.target.dataset.field] = e.target.value;
+    $("err-guide").hidden = true;
+    render();
+  });
+
+  /** The choice of guide and its fields. Rebuilt only when they change, to keep the cursor in place. */
+  function renderGuides(s) {
+    const files = filesOf(s);
+    const guide = guideFor(s);
+    $("guide-block").hidden = !s.images.length;
+    $("own-prompt").hidden = !!guide;
+    if (!s.images.length) return;
+    const box = $("guides");
+    if (box.dataset.n !== String(files.images)) {
+      box.dataset.n = files.images;
+      box.innerHTML = [...Guides.available(files), { id: "own", title: "Write my own prompt", desc: "Free text, for anything else." }].map((g) =>
+        `<label class="option"><input type="radio" name="guide" value="${g.id}"><span class="option-body"><span class="option-title">${UI.esc(g.title)}</span>` +
+        `<span class="muted small">${UI.esc(g.desc)}</span></span></label>`).join("");
+    }
+    box.querySelector(`input[value="${guide?.id || "own"}"]`).checked = true;
+    const fields = $("guide-fields");
+    const key = `${guide?.id}-${files.images}`;
+    if (fields.dataset.key !== key) {
+      fields.dataset.key = key;
+      fields.innerHTML = (guide?.fields || []).map((x) =>
+        `<label class="field-label" for="g-${x.id}">${UI.esc(Guides.label(x, files.images))}${x.optional ? ' <span class="muted small">Optional</span>' : ""}</label>` +
+        (x.hint ? `<p class="muted small">${UI.esc(x.hint)}</p>` : "") +
+        `<textarea id="g-${x.id}" data-field="${x.id}" rows="${x.long ? 3 : 2}" maxlength="${Guides.MAX_FIELD}" placeholder="${UI.esc(`For example: ${x.placeholder}`)}"></textarea>`).join("");
+      fields.querySelectorAll("textarea").forEach((x) => (x.value = guides.fields[x.dataset.field] || ""));
+    }
+    const ready = guide && !Guides.problem(guide.id, guides.fields, files);
+    $("guide-preview").hidden = !ready;
+    if (ready) $("guide-preview").querySelector("pre").textContent = Guides.build(guide.id, guides.fields,
+      { images: files.images, frames: 22, look: Guides.look(s.camera_prompt, s.technical_prompt) });
+  }
   $("example").addEventListener("click", () => {
     const list = val("mode") === "reference" ? REF_EXAMPLES : EXAMPLES;
     prompt.value = list[example++ % list.length];
@@ -230,13 +293,21 @@
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const s = state();
-    $("err-prompt").hidden = !!s.prompt;
     $("err-image").hidden = !(s.reference && !s.images.length);
     if (s.reference && !s.images.length) {
       $("images").scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
-    if (!s.prompt) {
+    const guide = guideFor(s);
+    const problem = guide && Guides.problem(guide.id, guides.fields, filesOf(s));
+    $("err-guide").hidden = !problem;
+    $("err-guide").textContent = problem || "";
+    if (problem) {
+      $("err-guide").scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    $("err-prompt").hidden = !!(guide || s.prompt);
+    if (!guide && !s.prompt) {
       prompt.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
@@ -269,6 +340,8 @@
     btn.textContent = "Sending…";
     try {
       const { images, reference, ...input } = s;
+      // With a guide the backend writes the prompt.
+      if (guide) Object.assign(input, { prompt: undefined, guide: { task: guide.id, fields: Guides.pick(guide.id, guides.fields) } });
       const r = await API.createImage(input, images);
       keepForm(); // the next image starts from this one: users try variations
       location.href = `requests.html?new=${encodeURIComponent(r.id)}`;
@@ -286,8 +359,9 @@
     const user = API.currentUser()?.email || null;
     const images = refImages.map((i) => i && { ...i, url: undefined });
     // The browser keeps ~5 MB: without the images if they don't fit.
-    try { Kept.save({ ui: { prompt: prompt.value, radios, images }, user }); } catch {
-      try { Kept.save({ ui: { prompt: prompt.value, radios }, user }); } catch { Kept.clear(); }
+    const ui = { prompt: prompt.value, radios, guides, camera: cameraPrompt.value, technical: technicalPrompt.value };
+    try { Kept.save({ ui: { ...ui, images }, user }); } catch {
+      try { Kept.save({ ui, user }); } catch { Kept.clear(); }
     }
   }
 
@@ -298,6 +372,9 @@
   else if (kept) {
     prompt.value = kept.ui.prompt || "";
     (kept.ui.images || []).forEach((i, n) => (refImages[n] = i && { ...i, url: i.dataUrl }));
+    if (kept.ui.guides) Object.assign(guides, kept.ui.guides);
+    if (kept.ui.camera != null) cameraPrompt.value = kept.ui.camera;
+    if (kept.ui.technical != null) technicalPrompt.value = kept.ui.technical;
     for (const [name, value] of Object.entries(kept.ui.radios || {})) {
       const r = form.querySelector(`input[name="${name}"][value="${value}"]`);
       if (r) r.checked = true;
