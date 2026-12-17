@@ -947,18 +947,18 @@ await check("a video that finishes after its account was deleted: its file is de
 
 // ---------------------------------------------------------------------------- images
 
-await check("images: Medium costs $0.99, is always Large, goes to the image endpoint, and is served as a png", async () => {
+await check("images: Medium costs $0.39, is always Large, goes to the image endpoint, and is served as a png", async () => {
   const i = client(), to = "img" + email;
   await i("POST", "/api/auth/signup", { name: "Img", email: to, password: "12345678" });
-  setCredit(to, 150);
+  setCredit(to, 50);
   const make = (over) => i("POST", "/api/requests", { media: "image",
     input: { prompt: "a red fox", quality: "full", size: "large", aspect_ratio: "landscape", ...over } });
   const r = await make({ prompt: "image full large", size: "medium" }); // an older page's size: ignored
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.media, "image");
-  assert.equal(r.data.payment.cents, 99);
+  assert.equal(r.data.payment.cents, 39);
   assert.equal(r.data.input.size, "large");
-  assert.equal((await i("GET", "/api/auth/me")).data.credit_cents, 51);
+  assert.equal((await i("GET", "/api/auth/me")).data.credit_cents, 11);
   const job = await jobFor("image full large");
   assert.equal(job.endpoint, "image");
   assert.equal(job.input.size, "large");
@@ -984,14 +984,14 @@ await check("images: Medium costs $0.99, is always Large, goes to the image endp
   assert.ok(!inBucket(row.video_key));
 });
 
-await check("images: Max costs $1.99, is always Large, and is a frame of a 1 s Full video on FL2VA", async () => {
+await check("images: Max costs $0.99, is always Large, and is a frame of a 1 s Full video on FL2VA", async () => {
   const i = client(), to = "max" + email;
   await i("POST", "/api/auth/signup", { name: "Max", email: to, password: "12345678" });
-  setCredit(to, 250);
+  setCredit(to, 150);
   const r = await i("POST", "/api/requests", { media: "image",
     input: { prompt: "image max", quality: "max", size: "medium", aspect_ratio: "portrait" } });
   assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.equal(r.data.payment.cents, 199);
+  assert.equal(r.data.payment.cents, 99);
   assert.deepEqual([r.data.input.quality, r.data.input.size], ["max", "large"]);
   assert.equal((await i("GET", "/api/auth/me")).data.credit_cents, 51);
   const job = await jobFor("image max");
@@ -1023,7 +1023,7 @@ await check("images: Max with reference images goes to Ref2VA, with the files an
   };
   const r = await make();
   assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.equal(r.data.payment.cents, 199);
+  assert.equal(r.data.payment.cents, 99);
   assert.equal(r.data.image_use, "reference");
   assert.equal(r.data.references.length, 2);
   const job = (await (await fetch(FAKE + "/_jobs")).json()).find((j) => j.input.prompt?.startsWith("maxref"));

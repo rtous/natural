@@ -37,8 +37,8 @@ const Pricing = (() => {
   }
 
   // Images, by quality, whatever the size (the owner's decisions, 2026-12-17): Low is free, Medium
-  // $0.99, Max $1.99. The backend's copy: backend/src/credit.js, IMAGE_PRICES.
-  const IMAGE_PRICES = { turbo4: 0, full: 99, max: 199 };
+  // $0.39, Max $0.99. The backend's copy: backend/src/credit.js, IMAGE_PRICES.
+  const IMAGE_PRICES = { turbo4: 0, full: 39, max: 99 };
   /** An image's price in dollars. */
   const imagePrice = (quality) => IMAGE_PRICES[quality] / 100;
 
