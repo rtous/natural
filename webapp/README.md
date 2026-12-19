@@ -49,7 +49,7 @@ See [`backend/README.md`](../backend/README.md) (`npm test`, or `wrangler dev` w
 
 **File names in the prompt:** users write "image 1", "image 2" and "video 1", as the form says. The model knows the files as `<Picture 1>`, `<Picture 2>` and `<Video 1>`, so the backend changes the names in what it sends (`tagFiles` in `backend/src/requests.js`), for both models. Requests keep the user's own words.
 
-**Seed** (`SeedField` in `js/common.js`): both forms show the seed that will be used (New video: in Advanced settings) and let the user change it. A random one is replaced after each request; a typed one stays until *New random seed*. *My requests* shows each request's seed in its details.
+**Seed** (`SeedField` in `js/common.js`): both forms show the seed that will be used (in Advanced settings) and let the user change it. A random one is replaced after each request; a typed one stays until *New random seed*. *My requests* shows each request's seed in its details.
 
 **Variations:** after Generate, the form is kept in the tab (`Pending` in `js/common.js`, `sessionStorage`) with its files, and New video opens filled in with it, with a *Start over* link. It is cleared on signing out and never shown to another account.
 

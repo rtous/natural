@@ -113,13 +113,13 @@
     $("now-desc").textContent = qualityInput(s.quality).closest(".option").querySelector(".muted").textContent;
     $("now-best").hidden = !best;
     $("use-best").hidden = best;
-    $("advanced-now").textContent = `${UI.IMAGE_QUALITY[s.quality].label} · ${UI.SIZE[s.size]}`;
     form.querySelectorAll("[data-size]").forEach((el) =>
       (el.textContent = `${UI.imageDims(s.quality, el.dataset.size, s.aspect_ratio).join("×")} · ${priceLabel(s.quality, el.dataset.size)}`));
     $("sum-dims").textContent = `${UI.SIZE[s.size]} · ${UI.SHAPE[s.aspect_ratio]} · ${w}×${h}` +
       (s.images.length ? ` · ${s.images.length} reference${s.images.length > 1 ? "s" : ""}` : "");
     $("sum-quality").textContent = UI.IMAGE_QUALITY[s.quality].label;
     SeedField.render();
+    $("advanced-now").textContent = `${UI.IMAGE_QUALITY[s.quality].label} · ${UI.SIZE[s.size]} · Seed ${$("sum-seed").textContent}`;
     $("sum-time").textContent = UI.IMAGE_QUALITY[s.quality].wait;
 
     // Credit: shown at the top for signed-in users; a paid image's price comes out of it.

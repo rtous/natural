@@ -183,17 +183,6 @@
           </div>
         </section>
 
-        <!-- Seed (js/common.js, SeedField) -->
-        <section class="card">
-          <h2><span class="step">5</span> Seed</h2>
-          <p class="muted small" id="seed-help">The number the image starts from. The same seed with the same settings gives practically the same image; change only the seed for a variation. You can see the seed of each request in its details, in <a href="requests.html">My requests</a>.</p>
-          <div class="seed-row">
-            <input id="seed" type="text" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="Seed" aria-describedby="seed-help seed-note">
-            <button type="button" class="btn btn-ghost btn-sm" id="seed-new">New random seed</button>
-          </div>
-          <p class="muted small" id="seed-note"></p>
-        </section>
-
         <!-- Advanced settings: closed at first; its title line shows the current choices -->
         <details class="advanced" id="advanced">
           <summary class="card">
@@ -264,6 +253,17 @@
               </div>
             </label>
           </div>
+        </section>
+
+        <!-- Seed (js/common.js, SeedField) -->
+        <section class="card">
+          <h2>Seed</h2>
+          <p class="muted small" id="seed-help">The number the image starts from. The same seed with the same settings gives practically the same image; change only the seed for a variation. You can see the seed of each request in its details, in <a href="requests.html">My requests</a>.</p>
+          <div class="seed-row">
+            <input id="seed" type="text" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="Seed" aria-describedby="seed-help seed-note">
+            <button type="button" class="btn btn-ghost btn-sm" id="seed-new">New random seed</button>
+          </div>
+          <p class="muted small" id="seed-note"></p>
         </section>
 
           </div>
