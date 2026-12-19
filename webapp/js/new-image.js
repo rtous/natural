@@ -86,6 +86,7 @@
       : "Describe the whole image: who or what is in it, the place, the light and the style. In English if you can.";
     prompt.placeholder = s.reference ? REF_EXAMPLES[0] : EXAMPLES[0];
     renderGuides(s);
+    renderSentPrompt(s);
     slots.forEach((slot, n) => {
       const i = refImages[n];
       slot.querySelector(".dz-empty").hidden = !!i;
@@ -180,10 +181,18 @@
         `<textarea id="g-${x.id}" data-field="${x.id}" rows="${x.long ? 3 : 2}" maxlength="${Guides.MAX_FIELD}" placeholder="${UI.esc(`For example: ${x.placeholder}`)}"></textarea>`).join("");
       fields.querySelectorAll("textarea").forEach((x) => (x.value = guides.fields[x.dataset.field] || ""));
     }
+  }
+
+  /** Advanced settings: the prompt as the model gets it, once there is one. */
+  function renderSentPrompt(s) {
+    const files = filesOf(s);
+    const guide = guideFor(s);
     const ready = guide && !Guides.problem(guide.id, guides.fields, files);
-    $("guide-preview").hidden = !ready;
-    if (ready) $("guide-preview").querySelector("pre").textContent = Guides.build(guide.id, guides.fields,
-      { images: files.images, frames: 22, look: Guides.look(s.camera_prompt, s.technical_prompt) });
+    const sent = ready || (!guide && s.prompt) ? Guides.modelPrompt({ prompt: s.prompt, guide: guide && { task: guide.id, fields: guides.fields },
+      camera: s.camera_prompt, technical: s.technical_prompt, images: files.images, frames: 22 }) : "";
+    $("sent-prompt").hidden = !sent;
+    $("sent-prompt").textContent = sent;
+    $("sent-prompt-empty").hidden = !!sent;
   }
   $("use-best-btn").addEventListener("click", () => {
     for (const [name, value] of [["quality", "max"], ["size", "large"]]) form.querySelector(`input[name="${name}"][value="${value}"]`).checked = true;

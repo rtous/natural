@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import { isThrowaway, plainAddress } from "../src/email.js";
-import { imageJob, tagFiles } from "../src/requests.js";
+import { imageJob } from "../src/requests.js";
 import { imagePriceCents } from "../src/credit.js";
 import { jpegSize } from "../src/library.js";
 
@@ -616,7 +616,7 @@ await check("file names in the prompt: \"image 1\" becomes the model's tag, only
     ["video 1.5x faster than video 1", 0, true, "video 1.5x faster than <Video 1>"],
     ["an image of a fox, image 1, video 1", 0, false, "an image of a fox, image 1, video 1"],
   ];
-  for (const [prompt, images, withVideo, expected] of cases) assert.equal(tagFiles(prompt, images, withVideo), expected);
+  for (const [prompt, images, withVideo, expected] of cases) assert.equal(Guides.tagFiles(prompt, images, withVideo), expected);
 
   const swap = "tags: the character in image 1 replaces the character in video 1";
   const r = await withVideo(v, 1, { prompt: swap });

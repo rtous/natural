@@ -112,30 +112,6 @@ function dimsLike(size, { width: w, height: h }) {
   return { height, width: Math.max(32, Math.round((height * r) / 32) * 32) };
 }
 
-/** The prompt with the files' names as the model knows them. Users write "image 1" and "video 1", as
- * the form says; the model sees the files labelled <Picture 1> and <Video 1> (DiffSynth,
- * minimax_h3_text_encoder.py), and ignored an image called "image 1" next to a video. Only names of
- * files the request has are changed, and the tags themselves are left as they are. */
-export function tagFiles(prompt, images, withVideo) {
-  const tag = (text, words, label, count) => {
-    const num = (n) => (n >= 1 && n <= count ? `<${label} ${n}>` : null);
-    return text
-      // "images 1 and 2"
-      .replace(new RegExp(`\\b(?:${words})s\\s+(\\d+)(\\s*(?:,|and|&|or)\\s*)(\\d+)(?![\\d.]*\\d)`, "gi"),
-        (all, a, sep, b) => (num(a) && num(b) ? num(a) + sep + num(b) : all))
-      // "image 1", "image1", "<Image 1>"; not "image 10" nor "video 1.5x"
-      .replace(new RegExp(`<\\s*(?:${words})\\s*(\\d+)\\s*>|\\b(?:${words})\\s*#?(\\d+)(?![\\d.]*\\d)`, "gi"),
-        (all, a, b) => num(a ?? b) ?? all);
-  };
-  return tag(tag(prompt, "image|picture", "Picture", images), "video", "Video", withVideo ? 1 : 0);
-}
-
-/** What the model gets: the audio prompt goes after the main one, as another sentence. */
-function fullPrompt(prompt, audio) {
-  if (!audio) return prompt;
-  return `${prompt}${/[.!?…"”'’)\]]$/.test(prompt) ? "" : "."} ${audio}`;
-}
-
 /** A guided prompt, {task, fields} (webapp/js/guides.js), checked; null for the user's own prompt. */
 function checkGuide(i, files) {
   if (!i.guide) return null;
@@ -307,13 +283,7 @@ async function createImage(request, env, user, body) {
   if (guide) input.guide = guide;
   if (camera) input.camera_prompt = camera;
   if (technical) input.technical_prompt = technical;
-  // The model's prompt: the user's, or the guide's, with the camera and technical texts; reference
-  // images named "image 1" / "image 2" become the model's tags (tagFiles).
-  const look = Guides.look(camera, technical);
-  const tag = (text) => tagFiles(text, n, false);
-  const modelPrompt = guide
-    ? Guides.build(guide.task, guide.fields, { images: n, frames: DEFAULT_FRAMES, look }, tag)
-    : tag(fullPrompt(prompt, look));
+  const modelPrompt = Guides.modelPrompt({ prompt, guide, camera, technical, images: n, frames: DEFAULT_FRAMES });
   const { guide: _g, camera_prompt: _c, technical_prompt: _t, ...sent } = input; // the endpoints take one prompt
   const { endpoint, job } = imageJob(env, { ...sent, prompt: modelPrompt }, n);
   if (!endpoint) fail(503, "Images aren't available yet.");
@@ -418,11 +388,8 @@ export async function create(request, env) {
   const row = newRow(user, { media: "video", input, cents, endpoint, imageUse, references, imageUps, videoUp, refVideo });
   await insertAndRun(env, request, row, endpoint, async () => {
     const { audio_prompt, camera_prompt, technical_prompt, guide, ...job } = input; // the endpoint takes one prompt
-    const tag = (text) => tagFiles(text, imageUps.length, !!videoUp);
-    const look = Guides.look(camera_prompt, technical_prompt);
-    job.prompt = guide
-      ? Guides.build(guide.task, guide.fields, { images: imageUps.length, frames: input.frames, audio: audio_prompt, look }, tag)
-      : tag(fullPrompt(fullPrompt(input.prompt, look), audio_prompt));
+    job.prompt = Guides.modelPrompt({ prompt: input.prompt, guide, camera: camera_prompt, technical: technical_prompt,
+      audio: audio_prompt, images: imageUps.length, video: !!videoUp, frames: input.frames });
     if (job.aspect_ratio === "video") {
       Object.assign(job, dimsLike(job.size, refVideo.video));
       delete job.aspect_ratio;

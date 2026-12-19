@@ -321,9 +321,18 @@
     }
     $("own-prompt").hidden = !!guide;
     $("guide-full").hidden = !(guide?.full && s.quality !== "full");
+  }
+
+  /** Advanced settings: the prompt as the model gets it, once there is one. */
+  function renderSentPrompt(s) {
+    const files = filesOf(s);
+    const guide = guideFor(s);
     const ready = guide && !Guides.problem(guide.id, guides.fields, files);
-    $("guide-preview").hidden = !ready;
-    if (ready) $("guide-preview").querySelector("pre").textContent = Guides.build(guide.id, guides.fields, { images: files.images, frames: s.frames, audio: s.audio_prompt, look: Guides.look(s.camera_prompt, s.technical_prompt) });
+    const sent = ready || (!guide && s.prompt) ? Guides.modelPrompt({ prompt: s.prompt, guide: guide && { task: guide.id, fields: guides.fields },
+      camera: s.camera_prompt, technical: s.technical_prompt, audio: s.audio_prompt, images: files.images, video: s.withVideo, frames: s.frames }) : "";
+    $("sent-prompt").hidden = !sent;
+    $("sent-prompt").textContent = sent;
+    $("sent-prompt-empty").hidden = !!sent;
   }
   prompt.addEventListener("input", () => { $("err-prompt").hidden = true; render(); });
 
@@ -409,6 +418,7 @@
 
     // prompt
     renderGuides(s);
+    renderSentPrompt(s);
     const n = prompt.value.length;
     $("prompt-count").textContent = `${n} character${n === 1 ? "" : "s"}`;
     $("prompt-desc").textContent = text.prompt;

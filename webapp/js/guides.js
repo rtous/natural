@@ -42,6 +42,31 @@ globalThis.Guides = (() => {
       `non_diegetic_music: ${s.music}`].filter(Boolean).join("\n\n");
   }
 
+  // ---------------------------------------------------------------- what is sent
+  /** The prompt with the files' names as the model knows them. Users write "image 1" and "video 1", as
+   * the form says; the model sees the files labelled <Picture 1> and <Video 1> (DiffSynth,
+   * minimax_h3_text_encoder.py), and ignored an image called "image 1" next to a video. Only names of
+   * files the request has are changed, and the tags themselves are left as they are. */
+  function tagFiles(prompt, images, withVideo) {
+    const tag = (text, words, label, count) => {
+      const num = (n) => (n >= 1 && n <= count ? `<${label} ${n}>` : null);
+      return text
+        // "images 1 and 2"
+        .replace(new RegExp(`\\b(?:${words})s\\s+(\\d+)(\\s*(?:,|and|&|or)\\s*)(\\d+)(?![\\d.]*\\d)`, "gi"),
+          (all, a, sep, b) => (num(a) && num(b) ? num(a) + sep + num(b) : all))
+        // "image 1", "image1", "<Image 1>"; not "image 10" nor "video 1.5x"
+        .replace(new RegExp(`<\\s*(?:${words})\\s*(\\d+)\\s*>|\\b(?:${words})\\s*#?(\\d+)(?![\\d.]*\\d)`, "gi"),
+          (all, a, b) => num(a ?? b) ?? all);
+    };
+    return tag(tag(prompt, "image|picture", "Picture", images), "video", "Video", withVideo ? 1 : 0);
+  }
+
+  /** A text (camera and technical, or audio) after the prompt, as another sentence. */
+  function fullPrompt(prompt, audio) {
+    if (!audio) return prompt;
+    return `${prompt}${/[.!?…"”'’)\]]$/.test(prompt) ? "" : "."} ${audio}`;
+  }
+
   // ---------------------------------------------------------------- the fields
   const WHO = { id: "who", label: "Who or what is in image 1?", hint: "Their look: hair, face, clothes, colours.",
     placeholder: "a woman with long dark hair, a high forehead and a dark green dress" };
@@ -225,7 +250,7 @@ globalThis.Guides = (() => {
 
     /** The prompt for the model. ctx: { images, frames, audio, look }; look: the form's camera and
      * technical texts, added to the description of the shot. tag: turns the "image 1" that users
-     * write into the model's names (backend's tagFiles). */
+     * write into the model's names (tagFiles). */
     build(id, fields, { images, frames, audio = "", look = "" }, tag = (t) => t) {
       const g = find(id);
       const f = Object.fromEntries(g.fields.map((x) => [x.id, tag(clean(fields[x.id]))]));
@@ -240,6 +265,18 @@ globalThis.Guides = (() => {
 
     /** The camera and technical texts as one, for build()'s `look`. */
     look: (camera, technical) => join(sentence(camera), sentence(technical)),
+
+    tagFiles,
+
+    /** The prompt exactly as the model gets it, for videos and images: the backend sends it, and the
+     * forms show it (Advanced settings). guide: { task, fields }, or null with the user's own `prompt`;
+     * images: how many; video: whether there is a reference video. */
+    modelPrompt({ prompt, guide, camera, technical, audio = "", images, video = false, frames }) {
+      const tag = (text) => tagFiles(text, images, video);
+      const look = this.look(camera, technical);
+      return guide ? this.build(guide.task, guide.fields, { images, frames, audio, look }, tag)
+        : tag(fullPrompt(fullPrompt(prompt, look), audio));
+    },
 
     /** In the user's words, to show with the request. */
     describe: (id, fields) => `${find(id).title}: ${find(id).fields.map((x) => phrase(fields[x.id])).filter(Boolean).join(" · ")}`,

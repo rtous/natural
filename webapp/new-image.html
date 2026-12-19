@@ -133,10 +133,6 @@
             <div class="hint small">The guided options write the prompt in the format recommended by the makers of the AI model, which usually gives much better results. Describe your images with some detail, in English if you can.</div>
             <div id="guide-fields"></div>
             <div class="field-error" id="err-guide" hidden></div>
-            <details class="small" id="guide-preview" hidden>
-              <summary>See the prompt we'll send</summary>
-              <pre></pre>
-            </details>
           </div>
 
           <div id="own-prompt">
@@ -266,6 +262,14 @@
           <p class="muted small" id="seed-note"></p>
         </section>
 
+
+        <!-- The prompt as the model gets it (Guides.modelPrompt), read-only -->
+        <section class="card">
+          <h2>Prompt sent to the model</h2>
+          <p class="muted small">Exactly what the AI model will get, made from everything you wrote in Prompt, above. To change it, edit those texts.</p>
+          <pre class="sent-prompt" id="sent-prompt" tabindex="0" aria-label="Prompt sent to the model"></pre>
+          <p class="muted small" id="sent-prompt-empty">Write your prompt first, and you'll see it here.</p>
+        </section>
           </div>
         </details>
       </div>

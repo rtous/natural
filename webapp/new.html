@@ -159,10 +159,6 @@
           <div id="guide-fields"></div>
           <div class="hint warn small" id="guide-full" hidden>This works much better at Full quality. <button type="button" class="link-btn" id="switch-full">Use Full</button></div>
           <div class="field-error" id="err-guide" hidden></div>
-          <details class="small" id="guide-preview" hidden>
-            <summary>See the prompt we'll send</summary>
-            <pre></pre>
-          </details>
 
           <div id="own-prompt">
           <label class="field-label" for="prompt">Your prompt</label>
@@ -350,6 +346,14 @@
             <button type="button" class="btn btn-ghost btn-sm" id="seed-new">New random seed</button>
           </div>
           <p class="muted small" id="seed-note"></p>
+        </section>
+
+        <!-- The prompt as the model gets it (Guides.modelPrompt), read-only -->
+        <section class="card">
+          <h2>Prompt sent to the model</h2>
+          <p class="muted small">Exactly what the AI model will get, made from everything you wrote in Prompt, above. To change it, edit those texts.</p>
+          <pre class="sent-prompt" id="sent-prompt" tabindex="0" aria-label="Prompt sent to the model"></pre>
+          <p class="muted small" id="sent-prompt-empty">Write your prompt first, and you'll see it here.</p>
         </section>
 
           </div>
