@@ -139,6 +139,7 @@
               ${r.input.audio_prompt ? `<dt>Audio</dt><dd>${UI.esc(r.input.audio_prompt)}</dd>` : ""}
               ${r.reference_video ? `<dt>Video 1</dt><dd>${UI.esc(r.reference_video.name)} · ${r.reference_video.seconds} s</dd>` : ""}
               ${r.output ? `<dt>Result</dt><dd>${r.output.width}×${r.output.height}${r.media === "image" ? " · PNG" : ` · ${r.output.frames} frames · ${r.output.seconds} s`}</dd>` : ""}
+              ${r.input.seed != null ? `<dt>Seed</dt><dd>${r.input.seed}</dd>` : ""}
               <dt>ID</dt><dd><code>${r.id}</code></dd>
             </dl>
           </div>

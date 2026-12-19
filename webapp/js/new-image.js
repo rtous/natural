@@ -113,6 +113,7 @@
     $("sum-dims").textContent = `${UI.SIZE[s.size]} · ${UI.SHAPE[s.aspect_ratio]} · ${w}×${h}` +
       (s.images.length ? ` · ${s.images.length} reference${s.images.length > 1 ? "s" : ""}` : "");
     $("sum-quality").textContent = UI.IMAGE_QUALITY[s.quality].label;
+    SeedField.render();
     $("sum-time").textContent = UI.IMAGE_QUALITY[s.quality].wait;
 
     // Credit: shown at the top for signed-in users; a Medium or Max image's price comes out of it.
@@ -343,10 +344,11 @@
     btn.textContent = "Sending…";
     try {
       const { images, reference, ...input } = s;
+      input.seed = SeedField.value();
       // With a guide the backend writes the prompt.
       if (guide) Object.assign(input, { prompt: undefined, guide: { task: guide.id, fields: Guides.pick(guide.id, guides.fields) } });
       const r = await API.createImage(input, images);
-      keepForm(); // the next image starts from this one: users try variations
+      keepForm(true); // the next image starts from this one: users try variations
       location.href = `requests.html?new=${encodeURIComponent(r.id)}`;
     } catch (err) {
       UI.toast(err.message || "Couldn't add the request.", "error");
@@ -356,18 +358,20 @@
   });
 
   // ---------------------------------------------------------------- back to the form
-  function keepForm() {
+  /** sent: the request was sent, so the next one gets another random seed. */
+  function keepForm(sent = false) {
     const radios = {};
     form.querySelectorAll("input[type=radio]:checked").forEach((r) => (radios[r.name] = r.value));
     const user = API.currentUser()?.email || null;
     const images = refImages.map((i) => i && { ...i, url: undefined });
     // The browser keeps ~5 MB: without the images if they don't fit.
-    const ui = { prompt: prompt.value, radios, guides, camera: cameraPrompt.value, technical: technicalPrompt.value };
+    const ui = { prompt: prompt.value, radios, guides, seed: SeedField.save(sent), camera: cameraPrompt.value, technical: technicalPrompt.value };
     try { Kept.save({ ui: { ...ui, images }, user }); } catch {
       try { Kept.save({ ui, user }); } catch { Kept.clear(); }
     }
   }
 
+  SeedField.init(() => render());
   const kept = Kept.load();
   const editing = new URLSearchParams(location.search).has("edit");
   // Someone else's form (another account was signed in here): never shown.
@@ -376,6 +380,7 @@
     prompt.value = kept.ui.prompt || "";
     (kept.ui.images || []).forEach((i, n) => (refImages[n] = i && { ...i, url: i.dataUrl }));
     if (kept.ui.guides) Object.assign(guides, kept.ui.guides);
+    SeedField.restore(kept.ui.seed);
     if (kept.ui.camera != null) cameraPrompt.value = kept.ui.camera;
     if (kept.ui.technical != null) technicalPrompt.value = kept.ui.technical;
     for (const [name, value] of Object.entries(kept.ui.radios || {})) {

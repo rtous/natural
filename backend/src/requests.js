@@ -155,9 +155,15 @@ function checkLook(i) {
   return { camera, technical };
 }
 
-/** A seed for each video, so that asking for the same one again gives another result: the endpoint's
- * own default is always 42. */
-const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0] >>> 1;
+const MAX_SEED = 2 ** 31 - 1; // as the forms' (webapp/js/common.js, SeedField)
+
+/** The request's seed: the form's (random unless the user typed one), or a random one if none is sent
+ * (pages loaded before the forms had it). Never left out: the endpoints' own default is always 42. */
+function checkSeed(i) {
+  if (i.seed == null) return crypto.getRandomValues(new Uint32Array(1))[0] >>> 1;
+  if (!Number.isInteger(i.seed) || i.seed < 0 || i.seed > MAX_SEED) fail(400, `The seed must be a whole number from 0 to ${MAX_SEED}.`);
+  return i.seed;
+}
 
 /** The endpoint's input from the form's, checked and limited to what the webapp offers.
  * imageUse: "reference", "frames" or null (nothing); see checkImages.
@@ -179,7 +185,7 @@ function checkInput(i, imageUse, images, withVideo) {
   if (!withVideo && i.aspect_ratio === "video") fail(400, "Without a reference video, please choose the video's shape.");
   // Another shape would leave black bars in every frame (docs/TESTS.md, round 3).
   if (imageUse === "frames" && i.aspect_ratio !== "image") fail(400, "With a first frame, the video takes that image's shape.");
-  const input = { prompt, quality: i.quality, aspect_ratio: i.aspect_ratio, seed: newSeed() };
+  const input = { prompt, quality: i.quality, aspect_ratio: i.aspect_ratio, seed: checkSeed(i) };
   if (guide) input.guide = guide;
   if (audio) input.audio_prompt = audio;
   if (camera) input.camera_prompt = camera;
@@ -266,7 +272,7 @@ export function imageJob(env, input, references = 0) {
 }
 
 /** POST /api/requests {media: "image", input: {prompt, quality, size, aspect_ratio, camera_prompt,
- * technical_prompt[, guide]}[, image_use: "reference", upload_ids, references]}: queues an image.
+ * technical_prompt[, seed][, guide]}[, image_use: "reference", upload_ids, references]}: queues an image.
  * Every image is Large (the size sent is ignored). Reference images (1 or 2, uploaded as a video's)
  * only with Max; with them, a guided prompt (webapp/js/guides.js) can replace the user's own. Free ones (Low quality) need a confirmed email, and are limited per day (MAX_FREE_IMAGES_PER_DAY),
  * since they cost GPU time and nothing else limits them. */
@@ -287,7 +293,7 @@ async function createImage(request, env, user, body) {
   if (n && i.quality !== "max") fail(400, "Reference images need Max quality.");
   const { camera, technical } = checkLook(i);
   // Every image is Large (the owner's decision, 2026-12-17): a size sent by an older page is ignored.
-  const input = { prompt, quality: i.quality, size: "large", aspect_ratio: i.aspect_ratio, seed: newSeed() };
+  const input = { prompt, quality: i.quality, size: "large", aspect_ratio: i.aspect_ratio, seed: checkSeed(i) };
   if (guide) input.guide = guide;
   if (camera) input.camera_prompt = camera;
   if (technical) input.technical_prompt = technical;

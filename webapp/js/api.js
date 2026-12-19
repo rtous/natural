@@ -62,7 +62,7 @@
  *                              // adds them after the prompt, or to a guided prompt's description of the shot
  *       guide: { task, fields },   // a guided prompt (js/guides.js), instead of the user's own: the backend
  *                              // writes what the model gets, and `prompt` is its summary to show
- *       seed,                  // random, from the backend
+ *       seed,                  // 0 to 2^31 - 1: the form's, random unless the user typed one (js/common.js, SeedField)
  *       size,                  // or height + width, for "Image's own size"
  *       aspect_ratio, match_composition,   // match_composition: with references only
  *       frames },              // 22, 56, 73 or 124 (1, 2, 3, 5 s; UI.LENGTHS)

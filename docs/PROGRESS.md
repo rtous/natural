@@ -51,6 +51,7 @@ The product decision behind the defaults: the webapp's default is the **cheapest
 - **2026-12-13, guided prompts and random seeds:** a second reference seemed to be ignored; the cause was the prompt, not a bug ([tests, round 5](TESTS.md#round-5-two-references-and-prompts-on-a-runpod-a40-2026-12-13)). The form now offers kinds of video depending on the files, and the backend writes the prompt in MiniMax's official format ([`webapp/README.md`](../webapp/README.md#images), `webapp/js/guides.js`). Each video gets its own seed. Only replacing a person, copying a movement and swapping a face were tested on the GPU, on a pod; the other guides weren't.
 
 - **2026-12-15, library of reference images withdrawn:** added and removed the same day; it held no images. Its table is dropped (migration 0010), and Terms, Privacy and Acceptable Use are back to their previous text.
+- **2026-12-19, seed in the forms:** New video (Advanced settings) and New image show the seed that will be used and let the user change it; My requests shows it in the details. The endpoints already took `seed`, so they didn't change ([`webapp/README.md`](../webapp/README.md)).
 
 ## Next steps
 

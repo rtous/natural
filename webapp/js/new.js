@@ -485,7 +485,8 @@
     else if (s.aspect_ratio === "video") shape = `As the video (${Shapes.describe(video.width, video.height)})`;
     else if (s.refImages && !matched && !s.sameShape) shape += s.match_composition ? " · borders" : " · reframed";
     $("sum-shape").textContent = shape;
-    $("advanced-now").textContent = [shape, UI.SIZE[s.size]].join(" · ");
+    SeedField.render();
+    $("advanced-now").textContent = [shape, UI.SIZE[s.size], `Seed ${$("sum-seed").textContent}`].join(" · ");
     const d = Shapes.outputDims(s, shaper);
     $("sum-dims").textContent = `${UI.SIZE[s.size]}${d ? ` · ${d.width}×${d.height}` : ""}`;
     $("sum-length").textContent = UI.lengthLabel(s.frames);
@@ -615,6 +616,7 @@
     }
     const request = {
       ...toInput(s),
+      seed: SeedField.value(),
       // With a guide the backend writes the prompt.
       ...(guide ? { prompt: undefined, guide: { task: guide.id, fields: Guides.pick(guide.id, guides.fields) } } : {}),
       image_use: s.imageUse,
@@ -649,7 +651,7 @@
     try {
       if (request.video) request.video = await RefVideo.trim(request.video, s.frames);
       const r = await API.createRequest(request);
-      keepForm(); // the next video starts from this one: users try variations
+      keepForm(true); // the next video starts from this one: users try variations
       location.href = `requests.html?new=${encodeURIComponent(r.id)}`;
     } catch (err) {
       UI.toast(err.message || "Couldn't add the request.", "error");
@@ -660,14 +662,15 @@
 
   // ---------------------------------------------------------------- back to the form
   // The form's choices, to restore them after signing up or buying credit.
-  function snapshot() {
+  function snapshot(sent) {
     const radios = {};
     form.querySelectorAll("input[type=radio]:checked").forEach((r) => (radios[r.name] = r.value));
-    return { prompt: prompt.value, guides, audio: audioPrompt.value, camera: cameraPrompt.value, technical: technicalPrompt.value, radios, images: images.map((i) => i && { ...i, url: undefined }), video: video && { ...video, url: undefined } };
+    return { prompt: prompt.value, guides, seed: SeedField.save(sent), audio: audioPrompt.value, camera: cameraPrompt.value, technical: technicalPrompt.value, radios, images: images.map((i) => i && { ...i, url: undefined }), video: video && { ...video, url: undefined } };
   }
 
-  function keepForm() {
-    const ui = snapshot();
+  /** sent: the request was sent, so the next one gets another random seed. */
+  function keepForm(sent = false) {
+    const ui = snapshot(sent);
     // The browser keeps ~5 MB: if it's too much, all but the video, then nothing (the form starts empty).
     const user = API.currentUser()?.email || null;
     try { Pending.save({ ui, user }); } catch {
@@ -678,6 +681,7 @@
   function restore(ui) {
     prompt.value = ui.prompt;
     Object.assign(guides, ui.guides);
+    SeedField.restore(ui.seed);
     if (ui.audio != null) audioPrompt.value = ui.audio;
     if (ui.camera != null) cameraPrompt.value = ui.camera;
     if (ui.technical != null) technicalPrompt.value = ui.technical;
@@ -689,6 +693,7 @@
     video = ui.video ? { ...ui.video, url: ui.video.dataUrl } : null;
   }
 
+  SeedField.init(() => render());
   const pending = Pending.load();
   const editing = new URLSearchParams(location.search).has("edit");
   // Someone else's form (another account was signed in here): never shown.

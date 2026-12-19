@@ -178,6 +178,45 @@ const Pending = {
   clear() { sessionStorage.removeItem(this.KEY); },
 };
 
+// The seed, in both forms: shown before generating, and editable. A random one is new for each
+// request; one the user typed (`own`) stays for the next ones until they ask for a random one.
+const SeedField = {
+  MAX: 2 ** 31 - 1, // the backend checks the same (backend/src/requests.js, checkSeed)
+  own: false,
+  init(onChange) {
+    this.el = document.getElementById("seed");
+    this.random();
+    this.el.addEventListener("input", () => {
+      this.el.value = this.el.value.replace(/\D/g, "");
+      this.own = true;
+      onChange();
+    });
+    this.el.addEventListener("change", () => { this.value(); onChange(); });
+    // Enter would send the form, and charge for it.
+    this.el.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); this.el.blur(); } });
+    document.getElementById("seed-new").addEventListener("click", () => { this.random(); onChange(); });
+  },
+  random() {
+    this.el.value = crypto.getRandomValues(new Uint32Array(1))[0] >>> 1;
+    this.own = false;
+  },
+  /** The seed to use, also put in the field: left empty, a random one; above the limit, the limit. */
+  value() {
+    if (!this.el.value) this.random();
+    else this.el.value = Math.min(Number(this.el.value), this.MAX);
+    return Number(this.el.value);
+  },
+  render() {
+    document.getElementById("seed-note").textContent = this.own
+      ? "Your own seed: it's kept for your next ones too, until you press New random seed."
+      : "Random: you'll get a new one each time, so repeating a request gives another result.";
+    document.getElementById("sum-seed").textContent = this.el.value || "Random";
+  },
+  /** To keep with the form. Once sent, a random one isn't kept: the next request gets another. */
+  save(sent) { return this.own || !sent ? { value: this.value(), own: this.own } : null; },
+  restore(kept) { if (kept) { this.el.value = kept.value; this.own = kept.own; } },
+};
+
 // Errors in this site's own scripts go to the admin page's error log (backend/src/errors.js).
 // Others' (browser extensions, injected scripts) are left out.
 (() => {

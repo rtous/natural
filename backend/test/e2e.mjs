@@ -710,10 +710,10 @@ await check("guided prompt: refused when it doesn't go with the files or is inco
   await refused({ task: "scene", fields: { who: "a".repeat(501), action: "b" } }, 1, /too long/);
 });
 
-await check("each video gets its own seed", async () => {
+await check("without a seed, each video gets its own random one", async () => {
   const seeds = [];
   for (const n of [1, 2]) {
-    const r = await withImages(c, 0, null, { prompt: `seed ${n}`, seed: 42 });
+    const r = await withImages(c, 0, null, { prompt: `seed ${n}` });
     const job = await jobFor(`seed ${n}`);
     assert.ok(Number.isInteger(job.input.seed) && job.input.seed >= 0 && job.input.seed < 2 ** 31);
     assert.equal(job.input.seed, r.data.input.seed);
@@ -721,6 +721,25 @@ await check("each video gets its own seed", async () => {
     await until(c, r.data.id, (x) => x.status === "completed");
   }
   assert.notEqual(seeds[0], seeds[1]);
+});
+
+await check("the form's seed is the one used, for videos and images; a bad one is refused", async () => {
+  const image = (over) => c("POST", "/api/requests", { media: "image", input: { prompt: "x", quality: "full", aspect_ratio: "square", ...over } });
+  const video = (over) => withImages(c, 0, null, over);
+  for (const [name, make] of [["video", video], ["image", image]]) {
+    for (const seed of [0, 1234567, 2 ** 31 - 1]) {
+      const r = await make({ prompt: `chosen ${name} seed ${seed}.`, seed });
+      assert.equal(r.status, 200, JSON.stringify(r.data));
+      assert.equal(r.data.input.seed, seed);
+      assert.equal((await jobFor(`chosen ${name} seed ${seed}.`)).input.seed, seed);
+      await until(c, r.data.id, (x) => x.status === "completed");
+    }
+    for (const seed of [-1, 2 ** 31, 1.5, "7", ""]) {
+      const r = await make({ seed });
+      assert.equal(r.status, 400, `${name} ${JSON.stringify(seed)}`);
+      assert.match(r.data.error, /seed must be a whole number/);
+    }
+  }
 });
 
 await check("the reference video's shape: sent as height and width, with or without images", async () => {

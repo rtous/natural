@@ -341,6 +341,17 @@
           <div class="hint warn small" id="size-ref-note" hidden></div>
         </section>
 
+        <!-- Seed (js/common.js, SeedField) -->
+        <section class="card">
+          <h2>Seed</h2>
+          <p class="muted small" id="seed-help">The number the video starts from. The same seed with the same settings gives practically the same video; change only the seed for a variation. You can see the seed of each request in its details, in <a href="requests.html">My requests</a>.</p>
+          <div class="seed-row">
+            <input id="seed" type="text" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="Seed" aria-describedby="seed-help seed-note">
+            <button type="button" class="btn btn-ghost btn-sm" id="seed-new">New random seed</button>
+          </div>
+          <p class="muted small" id="seed-note"></p>
+        </section>
+
           </div>
         </details>
       </div>
@@ -356,6 +367,7 @@
             <dt>Video</dt><dd id="sum-dims">—</dd>
             <dt>Length</dt><dd id="sum-length">—</dd>
             <dt>Quality</dt><dd id="sum-quality">—</dd>
+            <dt>Seed</dt><dd id="sum-seed">—</dd>
             <dt>Wait</dt><dd id="sum-time">—</dd>
             <dt>Price</dt><dd id="sum-price">—</dd>
           </dl>

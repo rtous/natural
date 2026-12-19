@@ -49,6 +49,8 @@ See [`backend/README.md`](../backend/README.md) (`npm test`, or `wrangler dev` w
 
 **File names in the prompt:** users write "image 1", "image 2" and "video 1", as the form says. The model knows the files as `<Picture 1>`, `<Picture 2>` and `<Video 1>`, so the backend changes the names in what it sends (`tagFiles` in `backend/src/requests.js`), for both models. Requests keep the user's own words.
 
+**Seed** (`SeedField` in `js/common.js`): both forms show the seed that will be used (New video: in Advanced settings) and let the user change it. A random one is replaced after each request; a typed one stays until *New random seed*. *My requests* shows each request's seed in its details.
+
 **Variations:** after Generate, the form is kept in the tab (`Pending` in `js/common.js`, `sessionStorage`) with its files, and New video opens filled in with it, with a *Start over* link. It is cleared on signing out and never shown to another account.
 
 ## Images
@@ -82,4 +84,4 @@ The form builds the endpoint's `input` (see [`runpod/README.md`](../runpod/READM
 - "Match the image" → `aspect_ratio: "image"`. Otherwise `landscape`/`portrait`/`square`, and the composition choice → `match_composition`. When the image already has the chosen shape, the composition question is hidden and `true` is sent.
 - "Image's own size" sends `height` and `width` instead of `size`: the image's own resolution in multiples of 32. Images above 768p get what `large` gives for their shape. The option needs the image's shape, and the form warns when the result is above Medium (slow, needs memory) or below Small (poor quality). The endpoint refuses anything above the large size's pixel count or beyond 3:1 too (with 6% for rounding), so the form's limit is not the only one ([`runpod/README.md`](../runpod/README.md#limits)).
 - **Progress:** *My requests* shows the endpoint's progress updates ([`runpod/README.md`](../runpod/README.md#progress)): the stage, the sampling step and a percentage.
-- Not exposed yet: `seed`, `lora`, `pad_fill`.
+- Not exposed yet: `lora`, `pad_fill`.
