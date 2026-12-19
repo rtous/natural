@@ -724,7 +724,7 @@ await check("without a seed, each video gets its own random one", async () => {
 });
 
 await check("the form's seed is the one used, for videos and images; a bad one is refused", async () => {
-  const image = (over) => c("POST", "/api/requests", { media: "image", input: { prompt: "x", quality: "full", aspect_ratio: "square", ...over } });
+  const image = (over) => c("POST", "/api/requests", { media: "image", input: { prompt: "x", quality: "full", size: "small", aspect_ratio: "square", ...over } });
   const video = (over) => withImages(c, 0, null, over);
   for (const [name, make] of [["video", video], ["image", image]]) {
     for (const seed of [0, 1234567, 2 ** 31 - 1]) {
@@ -1038,13 +1038,13 @@ await check("a video that finishes after its account was deleted: its file is de
 
 // ---------------------------------------------------------------------------- images
 
-await check("images: Medium costs $0.39, is always Large, goes to the image endpoint, and is served as a png", async () => {
+await check("images: Medium costs $0.39 at any size, goes to the image endpoint, and is served as a png", async () => {
   const i = client(), to = "img" + email;
   await i("POST", "/api/auth/signup", { name: "Img", email: to, password: "12345678" });
   setCredit(to, 50);
   const make = (over) => i("POST", "/api/requests", { media: "image",
     input: { prompt: "a red fox", quality: "full", size: "large", aspect_ratio: "landscape", ...over } });
-  const r = await make({ prompt: "image full large", size: "medium" }); // an older page's size: ignored
+  const r = await make({ prompt: "image full large" });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.media, "image");
   assert.equal(r.data.payment.cents, 39);
@@ -1066,7 +1066,7 @@ await check("images: Medium costs $0.39, is always Large, goes to the image endp
   assert.equal(poor.status, 402);
   assert.match(poor.data.error, /enough credit for this image/);
   // Bad settings: video-only qualities and shapes are refused.
-  for (const over of [{ quality: "turbo8" }, { aspect_ratio: "image" }, { prompt: " " }])
+  for (const over of [{ quality: "turbo8" }, { aspect_ratio: "image" }, { size: "reference" }, { size: undefined }, { prompt: " " }])
     assert.equal((await make(over)).status, 400, JSON.stringify(over));
   // Removing it deletes the png.
   const [row] = sql(`SELECT video_key FROM requests WHERE id = '${r.data.id}'`);
@@ -1075,7 +1075,7 @@ await check("images: Medium costs $0.39, is always Large, goes to the image endp
   assert.ok(!inBucket(row.video_key));
 });
 
-await check("images: Max costs $0.99, is always Large, and is a frame of a 1 s Full video on FL2VA", async () => {
+await check("images: Max costs $0.99 at any size, and is a frame of a 1 s Full video on FL2VA", async () => {
   const i = client(), to = "max" + email;
   await i("POST", "/api/auth/signup", { name: "Max", email: to, password: "12345678" });
   setCredit(to, 150);
@@ -1083,11 +1083,11 @@ await check("images: Max costs $0.99, is always Large, and is a frame of a 1 s F
     input: { prompt: "image max", quality: "max", size: "medium", aspect_ratio: "portrait" } });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.payment.cents, 99);
-  assert.deepEqual([r.data.input.quality, r.data.input.size], ["max", "large"]);
+  assert.deepEqual([r.data.input.quality, r.data.input.size], ["max", "medium"]);
   assert.equal((await i("GET", "/api/auth/me")).data.credit_cents, 51);
   const job = await jobFor("image max");
   assert.equal(job.endpoint, "fl2va");
-  assert.deepEqual({ ...job.input, seed: 0 }, { prompt: "image max", quality: "full", size: "large", aspect_ratio: "portrait",
+  assert.deepEqual({ ...job.input, seed: 0 }, { prompt: "image max", quality: "full", size: "medium", aspect_ratio: "portrait",
                                                  seed: 0, frames: 22, still_frame: 0 });
   const { r: done } = await until(i, r.data.id, (x) => x.status === "completed");
   assert.equal(done.media, "image");
@@ -1100,6 +1100,18 @@ await check("images: Max costs $0.99, is always Large, and is a frame of a 1 s F
   assert.equal(imageJob({ ...env, IMAGE_STILL_FRAME: "-1" }, max).job.still_frame, -1);
   assert.equal(imageJob({ ...env, IMAGE_STILL_FRAME: "x" }, max).job.still_frame, 0);
   assert.equal(imageJob(env, { ...max, quality: "full" }).endpoint, "img");
+  // Sizes: the videos'. On the Wan endpoint Small and Medium go as height and width, Large by its name.
+  const wan = (size, aspect_ratio) => {
+    const { job } = imageJob(env, { ...max, quality: "turbo4", size, aspect_ratio });
+    return [job.size, job.height, job.width];
+  };
+  assert.deepEqual(wan("small", "landscape"), [undefined, 320, 544]);
+  assert.deepEqual(wan("small", "portrait"), [undefined, 544, 320]);
+  assert.deepEqual(wan("small", "square"), [undefined, 320, 320]);
+  assert.deepEqual(wan("medium", "landscape"), [undefined, 480, 832]);
+  assert.deepEqual(wan("medium", "square"), [undefined, 480, 480]);
+  assert.deepEqual(wan("large", "landscape"), ["large", undefined, undefined]);
+  assert.equal(imageJob(env, { ...max, size: "small" }).job.size, "small");
 });
 
 await check("images: Max with reference images goes to Ref2VA, with the files and the prompt's tags", async () => {
@@ -1163,10 +1175,22 @@ await check("images: camera and technical texts, and guided prompts with referen
   const noRefs = await i("POST", "/api/requests", { media: "image", input: { ...base, quality: "max", guide: { task: "scene", fields: { who: "a", action: "b" } } } });
   assert.equal(noRefs.status, 400);
   const empty = await i("POST", "/api/requests", { media: "image", image_use: "reference", upload_ids: [await uploadOne(i)], references: [REF],
-    input: { ...base, quality: "max", guide: { task: "scene", fields: { who: "a" } } } });
+    input: { ...base, quality: "max", guide: { task: "scene", fields: { action: "b" } } } });
   assert.equal(empty.status, 400);
   assert.match(empty.data.error, /fill in/);
-  for (const r of [own, guided]) await until(i, r.data.id, (x) => x.status === "completed");
+  // "What happens?" is optional for images (not for videos, checked above), and leaves no gap.
+  const still = await i("POST", "/api/requests", { media: "image", image_use: "reference", upload_ids: [await uploadOne(i)], references: [REF],
+    input: { ...base, quality: "max", guide: { task: "scene", fields: { who: "a stillimglook man" } } } });
+  assert.equal(still.status, 200, JSON.stringify(still.data));
+  assert.equal(still.data.input.prompt, "New scene with image 1: a stillimglook man");
+  const stillJob = (await (await fetch(FAKE + "/_jobs")).json()).find((j) => j.input.prompt?.includes("stillimglook"));
+  assert.match(stillJob.input.prompt, /appears in a new scene\.\n\n/);
+  assert.match(stillJob.input.prompt, /looks exactly as in <Picture 1>\. Eye-level camera angle\./);
+  const two = Guides.build("person", { scene: "a", old: "b", who2: "c" }, { images: 2, frames: 22 });
+  assert.ok(!/undefined| {2}| \n/.test(two), two);
+  assert.equal(Guides.problem("person", { scene: "a", old: "b", who2: "c" }, { use: "reference", images: 2, video: false, still: true }), null);
+  assert.match(Guides.problem("scene", { who: "a" }, { use: "reference", images: 1, video: false }), /What happens/);
+  for (const r of [own, guided, still]) await until(i, r.data.id, (x) => x.status === "completed");
 });
 
 await check("images: Minimum is free, needs a confirmed email, and is limited per day", async () => {

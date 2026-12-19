@@ -49,7 +49,8 @@ globalThis.Guides = (() => {
     placeholder: 'She walks along a beach at sunset, smiles at the camera and says "What a beautiful evening." The camera follows her.' };
 
   // ---------------------------------------------------------------- the guides
-  // when(files): files = { use: "reference" | "frames" | null, images: 0..2, video: true | false }.
+  // when(files): files = { use: "reference" | "frames" | null, images: 0..2, video: true | false, still }.
+  // still: true for an image (New image), where "What happens?" can be left empty.
   // build(f, ctx): f = the fields' texts; ctx = { frames, images }. `full`: much better at Full quality.
   const refs = (images, video) => (x) => x.use === "reference" && x.images === images && x.video === video;
   const LIST = [
@@ -195,6 +196,7 @@ globalThis.Guides = (() => {
     },
   ];
 
+  const isOptional = (field, files) => !!(field.optional || (files.still && field.id === "action"));
   const find = (id) => LIST.find((g) => g.id === id && !g.off) || null;
 
   return {
@@ -204,6 +206,7 @@ globalThis.Guides = (() => {
     /** A field's label, which can depend on how many images there are. */
     label: (field, images) => (images > 1 && field.labelTwo) || field.label,
     find,
+    isOptional,
 
     /** What is wrong with a guide's fields, as a message for the user; null if nothing. */
     problem(id, fields, files) {
@@ -211,7 +214,7 @@ globalThis.Guides = (() => {
       if (!g || !g.when(files)) return "That option doesn't go with these files. Please choose another.";
       for (const x of g.fields) {
         const text = clean(fields?.[x.id]);
-        if (!text && !x.optional) return `Please fill in “${this.label(x, files.images)}”.`;
+        if (!text && !isOptional(x, files)) return `Please fill in “${this.label(x, files.images)}”.`;
         if (text.length > MAX_FIELD) return `“${this.label(x, files.images)}” is too long (${MAX_FIELD} characters at most).`;
       }
       return null;
@@ -226,13 +229,13 @@ globalThis.Guides = (() => {
     build(id, fields, { images, frames, audio = "", look = "" }, tag = (t) => t) {
       const g = find(id);
       const f = Object.fromEntries(g.fields.map((x) => [x.id, tag(clean(fields[x.id]))]));
-      const add = (description) => join(description, sentence(tag(look)));
+      const add = (description) => join(clean(description), sentence(tag(look)));
       if (g.base) {
         const [first, description] = g.base(f, { images, frames });
         return basePrompt(first, add(description), tag(audio));
       }
       const p = g.build(f, { images, frames });
-      return refPrompt({ ...p, description: add(p.description) }, tag(audio));
+      return refPrompt({ ...p, summary: clean(p.summary), description: add(p.description) }, tag(audio));
     },
 
     /** The camera and technical texts as one, for build()'s `look`. */

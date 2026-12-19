@@ -72,7 +72,7 @@
  *     reference_video: { name, width, height, seconds, thumb } | null,
  *     payment: { amount, cents, method },          // what was taken from the credit
  *     output: { width, height, frames, seconds } } // when completed (an image's: width, height)
- *   An image's input: { prompt, quality: "max" | "full" | "turbo4" (Max, Medium, Low), size: "medium" | "large" (Max: always large),
+ *   An image's input: { prompt, quality: "max" | "full" | "turbo4" (Max, Medium, Low), size: "small" | "medium" | "large",
  *                       aspect_ratio: "landscape" | "portrait" | "square", seed }; no images, no frames.
  */
 const API = (() => {

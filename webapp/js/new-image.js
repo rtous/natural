@@ -38,7 +38,7 @@
   // reference images) or "own" for the user's own prompt. Chosen for each number of images; what is
   // typed in a field is kept for the others that have it. Without images, always the user's prompt.
   const guides = { chosen: {}, fields: {} };
-  const filesOf = (s) => ({ use: "reference", images: s.images.length, video: false });
+  const filesOf = (s) => ({ use: "reference", images: s.images.length, video: false, still: true });
   /** The guide in use, or null with the user's own prompt. Until one is chosen: the first one, or
    * their own if they already wrote it. */
   function guideFor(s) {
@@ -53,9 +53,7 @@
     // "image 1" is always the first slot: a lone image in the second one moves there.
     if (!refImages[0] && refImages[1]) refImages.reverse();
     const quality = reference ? "max" : val("quality");
-    // Max is always Large (the backend does the same).
-    // Every image is Large (the owner's decision, 2026-12-17; the backend does the same).
-    return { prompt: prompt.value.trim(), quality, size: "large", aspect_ratio: val("aspect"),
+    return { prompt: prompt.value.trim(), quality, size: val("size"), aspect_ratio: val("aspect"),
              images: reference ? refImages.filter(Boolean) : [], reference,
              camera_prompt: cameraPrompt.value.trim(), technical_prompt: technicalPrompt.value.trim() };
   }
@@ -109,7 +107,8 @@
     $("free-note").hidden = s.quality !== "turbo4";
 
     const [w, h] = UI.imageDims(s.quality, s.size, s.aspect_ratio);
-    $("shape-dims").textContent = `Every image is Large: this one will be ${w}×${h}.`;
+    form.querySelectorAll("[data-size]").forEach((el) =>
+      (el.textContent = UI.imageDims(s.quality, el.dataset.size, s.aspect_ratio).join("×")));
     $("sum-dims").textContent = `${UI.SIZE[s.size]} · ${UI.SHAPE[s.aspect_ratio]} · ${w}×${h}` +
       (s.images.length ? ` · ${s.images.length} reference${s.images.length > 1 ? "s" : ""}` : "");
     $("sum-quality").textContent = UI.IMAGE_QUALITY[s.quality].label;
@@ -169,7 +168,7 @@
     if (fields.dataset.key !== key) {
       fields.dataset.key = key;
       fields.innerHTML = (guide?.fields || []).map((x) =>
-        `<label class="field-label" for="g-${x.id}">${UI.esc(Guides.label(x, files.images))}${x.optional ? ' <span class="muted small">Optional</span>' : ""}</label>` +
+        `<label class="field-label" for="g-${x.id}">${UI.esc(Guides.label(x, files.images))}${Guides.isOptional(x, files) ? ' <span class="muted small">Optional</span>' : ""}</label>` +
         (x.hint ? `<p class="muted small">${UI.esc(x.hint)}</p>` : "") +
         `<textarea id="g-${x.id}" data-field="${x.id}" rows="${x.long ? 3 : 2}" maxlength="${Guides.MAX_FIELD}" placeholder="${UI.esc(`For example: ${x.placeholder}`)}"></textarea>`).join("");
       fields.querySelectorAll("textarea").forEach((x) => (x.value = guides.fields[x.dataset.field] || ""));

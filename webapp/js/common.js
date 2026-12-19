@@ -43,15 +43,13 @@ const UI = {
     full: { label: "Medium", wait: "About 1 to 2 min" },
     turbo4: { label: "Low", wait: "A few seconds" },
   },
-  /** [width, height] of an image, as image_generation/infer.py's SIZES. */
-  IMAGE_DIMS: {
-    medium: { landscape: [832, 480], portrait: [480, 832], square: [640, 640] },
-    large: { landscape: [1280, 720], portrait: [720, 1280], square: [960, 960] },
-  },
-  /** Max images: the video model's Large size (infer.py at the repo root, SIZES). */
-  IMAGE_DIMS_MAX: { landscape: [1344, 768], portrait: [768, 1344], square: [768, 768] },
+  /** [width, height] of an image: the videos' sizes (Shapes.SIZES), except Large at Medium and Low
+   * quality, which is the image model's own (backend/src/requests.js, imageJob). */
+  IMAGE_DIMS_LARGE: { landscape: [1280, 720], portrait: [720, 1280], square: [960, 960] },
   imageDims(quality, size, aspect) {
-    return (quality === "max" ? UI.IMAGE_DIMS_MAX : UI.IMAGE_DIMS[size])?.[aspect];
+    if (quality !== "max" && size === "large") return UI.IMAGE_DIMS_LARGE[aspect];
+    const [h, w] = Shapes.SIZES[size][aspect];
+    return [w, h];
   },
   SHAPE: { landscape: "Landscape", portrait: "Portrait", square: "Square", image: "As the image", video: "As the video" },
 

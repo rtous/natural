@@ -256,24 +256,34 @@ const IMAGE_QUALITIES = ["turbo4", "full", "max"]; // the form's Low, Medium and
 /** Which model makes an image, by its quality, and what its endpoint is sent:
  *   turbo4 (Low) and full (Medium): image_generation/ (Wan 2.2 T2V-A14B), on RUNPOD_IMAGE_ENDPOINT_ID.
  *   max (Max): a frame of a 1 s video (22 frames, the fewest it makes) by the video model (MiniMax H3)
- *       at Full quality and the Large size, on the FL2VA endpoint, as images are prompt-only. The
+ *       at Full quality and the size chosen, on the FL2VA endpoint, as images are prompt-only. The
  *       worker returns frame IMAGE_STILL_FRAME (default 0, the first; -1 the last) as a png.
+ * The sizes are the videos' (LANDSCAPE, above). Wan's endpoint has other ones under the same names, so
+ * Small and Medium go to it as height and width. Large is its own: 1280x720 (or 960x960), as the
+ * videos' 1344x768 is above its limit (image_generation/runpod/handler.py, MAX_PIXELS).
  * Both answer {image, encoding, meta}, so the rest (result, progress, refunds) is the same. */
 export function imageJob(env, input, references = 0) {
   if (input.quality === "max") {
     const still = Number(env.IMAGE_STILL_FRAME ?? 0);
-    const job = { ...input, quality: "full", size: "large", frames: DEFAULT_FRAMES, still_frame: Number.isInteger(still) ? still : 0 };
+    const job = { ...input, quality: "full", frames: DEFAULT_FRAMES, still_frame: Number.isInteger(still) ? still : 0 };
     // With reference images: Ref2VA, which keeps who or what is in them. Without: FL2VA, from the
     // prompt alone. The prompt is the model's, written by createImage.
     if (references) return { endpoint: env.RUNPOD_ENDPOINT_ID, job };
     return { endpoint: env.RUNPOD_FL2VA_ENDPOINT_ID, job };
   }
-  return { endpoint: env.RUNPOD_IMAGE_ENDPOINT_ID, job: { ...input } };
+  const { size, ...job } = input;
+  if (size === "large") job.size = size;
+  else {
+    const [short, long] = LANDSCAPE[size];
+    job.height = input.aspect_ratio === "portrait" ? long : short;
+    job.width = input.aspect_ratio === "landscape" ? long : short;
+  }
+  return { endpoint: env.RUNPOD_IMAGE_ENDPOINT_ID, job };
 }
 
 /** POST /api/requests {media: "image", input: {prompt, quality, size, aspect_ratio, camera_prompt,
  * technical_prompt[, seed][, guide]}[, image_use: "reference", upload_ids, references]}: queues an image.
- * Every image is Large (the size sent is ignored). Reference images (1 or 2, uploaded as a video's)
+ * The price doesn't depend on the size. Reference images (1 or 2, uploaded as a video's)
  * only with Max; with them, a guided prompt (webapp/js/guides.js) can replace the user's own. Free ones (Low quality) need a confirmed email, and are limited per day (MAX_FREE_IMAGES_PER_DAY),
  * since they cost GPU time and nothing else limits them. */
 async function createImage(request, env, user, body) {
@@ -283,17 +293,17 @@ async function createImage(request, env, user, body) {
   const n = uploadIds.length;
   if (n && (body.image_use ?? "reference") !== "reference") fail(400, "Images can only be used as references.");
   if (i.guide && !n) fail(400, "Guided prompts need reference images.");
-  const guide = checkGuide(i, { use: "reference", images: n, video: false });
+  const guide = checkGuide(i, { use: "reference", images: n, video: false, still: true });
   // With a guide, `prompt` is only what the user sees: the model's is written below.
   const prompt = guide ? Guides.describe(guide.task, guide.fields) : String(i.prompt || "").trim();
   if (!prompt) fail(400, "Please write a prompt.");
   if (!guide && prompt.length > 2000) fail(400, "The prompt is too long (2000 characters at most).");
   if (!IMAGE_QUALITIES.includes(i.quality)) fail(400, "Unknown quality.");
+  if (!["small", "medium", "large"].includes(i.size)) fail(400, "Unknown size.");
   if (!["landscape", "portrait", "square"].includes(i.aspect_ratio)) fail(400, "Unknown shape.");
   if (n && i.quality !== "max") fail(400, "Reference images need Max quality.");
   const { camera, technical } = checkLook(i);
-  // Every image is Large (the owner's decision, 2026-12-17): a size sent by an older page is ignored.
-  const input = { prompt, quality: i.quality, size: "large", aspect_ratio: i.aspect_ratio, seed: checkSeed(i) };
+  const input = { prompt, quality: i.quality, size: i.size, aspect_ratio: i.aspect_ratio, seed: checkSeed(i) };
   if (guide) input.guide = guide;
   if (camera) input.camera_prompt = camera;
   if (technical) input.technical_prompt = technical;

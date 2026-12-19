@@ -168,7 +168,7 @@
               <div class="option-body">
                 <div class="option-title">Max <span class="tag">Default</span></div>
                 <div class="option-dims" data-price="max"></div>
-                <div class="muted small">Our best model, always at the Large size. A few minutes once it starts.</div>
+                <div class="muted small">Our best model. A few minutes once it starts.</div>
               </div>
             </label>
             <label class="option">
@@ -192,10 +192,41 @@
           <p class="muted small" id="free-note" hidden>Free images need a confirmed email, and you can make up to 50 a day.</p>
         </section>
 
-        <!-- 4. Shape (every image is Large) -->
+        <!-- 4. Size: the videos' (UI.imageDims) -->
         <section class="card">
-          <h2><span class="step">4</span> Shape</h2>
-          <p class="muted small" id="shape-dims"></p>
+          <h2><span class="step">4</span> Size</h2>
+          <div class="option-grid" id="size">
+            <label class="option">
+              <input type="radio" name="size" value="small" checked>
+              <div class="option-body">
+                <div class="option-title">Small <span class="tag">Default</span></div>
+                <div class="option-dims" data-size="small">—</div>
+                <div class="muted small">320p. The fastest, with the least detail.</div>
+              </div>
+            </label>
+            <label class="option">
+              <input type="radio" name="size" value="medium">
+              <div class="option-body">
+                <div class="option-title">Medium</div>
+                <div class="option-dims" data-size="medium">—</div>
+                <div class="muted small">480p. Sharper; a bit slower.</div>
+              </div>
+            </label>
+            <label class="option">
+              <input type="radio" name="size" value="large">
+              <div class="option-body">
+                <div class="option-title">Large</div>
+                <div class="option-dims" data-size="large">—</div>
+                <div class="muted small">The sharpest, and the slowest.</div>
+              </div>
+            </label>
+          </div>
+          <p class="muted small">The price is the same at every size.</p>
+        </section>
+
+        <!-- 5. Shape -->
+        <section class="card">
+          <h2><span class="step">5</span> Shape</h2>
           <div class="segmented" id="aspect">
             <label><input type="radio" name="aspect" value="landscape" checked><span><i class="shape shape-l"></i>Landscape<small>~16:9</small></span></label>
             <label><input type="radio" name="aspect" value="portrait"><span><i class="shape shape-p"></i>Portrait<small>~9:16</small></span></label>
@@ -205,7 +236,7 @@
 
         <!-- Seed (js/common.js, SeedField) -->
         <section class="card">
-          <h2><span class="step">5</span> Seed</h2>
+          <h2><span class="step">6</span> Seed</h2>
           <p class="muted small" id="seed-help">The number the image starts from. The same seed with the same settings gives practically the same image; change only the seed for a variation. You can see the seed of each request in its details, in <a href="requests.html">My requests</a>.</p>
           <div class="seed-row">
             <input id="seed" type="text" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="Seed" aria-describedby="seed-help seed-note">
