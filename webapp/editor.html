@@ -33,57 +33,20 @@
   <main class="page">
     <div class="page-head">
       <h1>Video editor</h1>
-      <p class="muted">Join two videos into one. It's free, and it's done in your browser: your videos aren't uploaded.</p>
+      <p class="muted">Join up to 10 videos into one. It's free, and it's done in your browser: your videos aren't uploaded.</p>
     </div>
 
     <div class="layout">
       <div class="col-main">
         <section class="card">
-          <div class="row-between">
-            <h2>Videos</h2>
-            <button type="button" class="btn btn-ghost btn-sm" id="swap">⇄ Swap order</button>
+          <h2>Videos</h2>
+          <p class="muted small">They're joined in this order. Use the arrows to change it.</p>
+          <div class="slots" id="slots"></div>
+          <div class="add-row">
+            <button type="button" class="btn btn-ghost btn-sm" id="add">+ Add another video</button>
+            <span class="muted small" id="max-note" hidden>10 videos is the maximum.</span>
           </div>
-          <div class="slots">
-            <div class="slot">
-              <div class="slot-title">First video</div>
-              <label class="dropzone">
-                <input type="file" accept="video/*" class="sr-only" aria-label="First video">
-                <div class="dz-empty">
-                  <div class="dz-icon">⬆</div>
-                  <div><b>Drop a video</b> or <span class="link">browse</span></div>
-                </div>
-              </label>
-              <div class="clip" hidden>
-                <video controls playsinline preload="metadata"></video>
-                <div class="dz-name small"></div>
-                <div class="clip-info muted small"></div>
-                <button type="button" class="btn btn-ghost btn-sm clip-remove">Remove</button>
-              </div>
-              <div class="dz-status muted small" role="status"></div>
-              <div class="field-error" role="alert" hidden></div>
-              <button type="button" class="link-btn small slot-mine" hidden>Use one of my videos</button>
-            </div>
-            <div class="slot">
-              <div class="slot-title">Second video</div>
-              <label class="dropzone">
-                <input type="file" accept="video/*" class="sr-only" aria-label="Second video">
-                <div class="dz-empty">
-                  <div class="dz-icon">⬆</div>
-                  <div><b>Drop a video</b> or <span class="link">browse</span></div>
-                </div>
-              </label>
-              <div class="clip" hidden>
-                <video controls playsinline preload="metadata"></video>
-                <div class="dz-name small"></div>
-                <div class="clip-info muted small"></div>
-                <button type="button" class="btn btn-ghost btn-sm clip-remove">Remove</button>
-              </div>
-              <div class="dz-status muted small" role="status"></div>
-              <div class="field-error" role="alert" hidden></div>
-              <button type="button" class="link-btn small slot-mine" hidden>Use one of my videos</button>
-            </div>
-          </div>
-          <div class="hint small" id="shape-note" hidden>The videos have different shapes. The result takes the first one's, so the second will have black borders.</div>
+          <div class="hint small" id="shape-note" hidden>The videos have different shapes. The result takes the first one's, so those with another shape will have black borders.</div>
         </section>
 
         <section class="card" id="result" hidden>
@@ -101,6 +64,7 @@
         <div class="card summary">
           <h2>Summary</h2>
           <dl class="kv">
+            <dt>Videos</dt><dd id="sum-count">–</dd>
             <dt>Length</dt><dd id="sum-length">–</dd>
             <dt>Size</dt><dd id="sum-size">–</dd>
             <dt>Price</dt><dd>Free</dd>
@@ -123,6 +87,33 @@
       <a href="acceptable-use.html">Acceptable use</a>
     </nav>
   </footer>
+
+  <!-- One video's placeholder (js/editor.js) -->
+  <template id="slot-template">
+    <div class="slot">
+      <div class="slot-head">
+        <span class="slot-title slot-name"></span>
+        <button type="button" class="slot-btn slot-earlier" title="Move earlier" aria-label="Move earlier">←</button>
+        <button type="button" class="slot-btn slot-later" title="Move later" aria-label="Move later">→</button>
+        <button type="button" class="slot-btn slot-remove" title="Remove" aria-label="Remove">✕</button>
+      </div>
+      <label class="dropzone">
+        <input type="file" accept="video/*" class="sr-only">
+        <div class="dz-empty">
+          <div class="dz-icon">⬆</div>
+          <div><b>Drop a video</b> or <span class="link">browse</span></div>
+        </div>
+      </label>
+      <div class="clip" hidden>
+        <video controls playsinline preload="metadata"></video>
+        <div class="dz-name small"></div>
+        <div class="clip-info muted small"></div>
+      </div>
+      <div class="dz-status muted small" role="status"></div>
+      <div class="field-error" role="alert" hidden></div>
+      <button type="button" class="link-btn small slot-mine" hidden>Use one of my videos</button>
+    </div>
+  </template>
 
   <div class="toast" id="toast" hidden></div>
 

@@ -1,19 +1,23 @@
-// The Video editor page: for now, it joins two videos, the user's own or files (js/join.js does it).
+// The Video editor page: for now, it joins videos, the user's own or files (js/join.js does it).
 // Everything happens in the browser: nothing is uploaded, stored or charged.
 (() => {
   const $ = (id) => document.getElementById(id);
-  const clips = [null, null];      // { file, url, width, height, seconds, sound }
-  const reading = [0, 0];          // the latest file chosen in each slot: an earlier one, read later, is dropped
+  const MIN_SLOTS = 2;
+  const MAX_SLOTS = 10;
+  // In the order they're joined. clip: { file, url, width, height, seconds, sound } or null (an empty
+  // placeholder, skipped when joining). reading: the latest file chosen; an earlier one, read later, is dropped.
+  const slots = [];                // { el, clip, reading }
   let joining = false;
   let result = null;               // { url }
-  const slots = [...document.querySelectorAll(".slot")];
   const secs = (s) => `${Math.round(s * 10) / 10} s`;
+  const chosen = () => slots.map((s) => s.clip).filter(Boolean);
 
   function clearResult() {
     if (result) URL.revokeObjectURL(result.url);
     result = null;
     $("result").hidden = true;
     $("result-video").removeAttribute("src");
+    showError("");
   }
 
   function showError(message) {
@@ -22,98 +26,134 @@
   }
 
   function render() {
-    slots.forEach((el, n) => {
-      const c = clips[n];
-      el.querySelector(".dropzone").hidden = !!c;
-      el.querySelector(".clip").hidden = !c;
+    slots.forEach(({ el, clip: c }, n) => {
+      const find = (x) => el.querySelector(x);
+      find(".slot-name").textContent = `Video ${n + 1}`;
+      find("input").setAttribute("aria-label", `Video ${n + 1}`);
       el.querySelectorAll("button, input").forEach((x) => (x.disabled = joining));
-      const video = el.querySelector("video");
+      find(".slot-earlier").disabled = joining || n === 0;
+      find(".slot-later").disabled = joining || n === slots.length - 1;
+      // With only two placeholders, removing empties one: there must be something to empty.
+      find(".slot-remove").disabled = joining || (slots.length <= MIN_SLOTS && !c);
+      find(".dropzone").hidden = !!c;
+      find(".clip").hidden = !c;
+      const video = find("video");
       if (!c) return video.removeAttribute("src");
       if (video.getAttribute("src") !== c.url) video.src = c.url;
-      el.querySelector(".dz-name").textContent = c.file.name;
-      el.querySelector(".clip-info").textContent = `${c.width}×${c.height} · ${secs(c.seconds)}` +
+      find(".dz-name").textContent = c.file.name;
+      find(".clip-info").textContent = `${c.width}×${c.height} · ${secs(c.seconds)}` +
         ({ no: " · no sound", unreadable: " · its sound can't be read, so it will be silent" }[c.sound] || "");
     });
 
-    const [a, b] = clips;
-    const both = !!a && !!b;
-    const total = (a?.seconds || 0) + (b?.seconds || 0);
-    const tooLong = both && total > VideoJoin.MAX_SECONDS;
-    const out = a && VideoJoin.outputSize(a);
-    $("sum-length").textContent = both ? secs(total) : "–";
+    const clips = chosen();
+    const ready = clips.length >= 2;
+    const total = clips.reduce((s, c) => s + c.seconds, 0);
+    const tooLong = total > VideoJoin.MAX_SECONDS;
+    const out = clips.length ? VideoJoin.outputSize(clips[0]) : null;
+    $("sum-count").textContent = clips.length || "–";
+    $("sum-length").textContent = clips.length ? secs(total) : "–";
     $("sum-size").textContent = out ? `${out.width}×${out.height}` : "–";
-    $("shape-note").hidden = !both || VideoJoin.sameShape(a, b);
-    $("swap").disabled = joining || !(a || b);
-    $("join").disabled = joining || !both || tooLong;
+    $("shape-note").hidden = clips.every((c) => VideoJoin.sameShape(clips[0], c));
+    $("add").hidden = slots.length >= MAX_SLOTS;
+    $("add").disabled = joining;
+    $("max-note").hidden = slots.length < MAX_SLOTS;
+    $("join").disabled = joining || !ready || tooLong;
     $("join").textContent = joining ? "Joining…" : "Join videos";
     $("join-progress").hidden = !joining;
     if (tooLong) showError(`The videos can last up to ${VideoJoin.MAX_SECONDS / 60} minutes altogether.`);
   }
 
-  async function take(n, file) {
+  async function take(slot, file) {
     if (!file || joining) return;
-    const id = ++reading[n];
-    const label = slots[n].querySelector(".dz-status");
-    const error = slots[n].querySelector(".field-error");
+    const id = ++slot.reading;
+    const status = slot.el.querySelector(".dz-status");
+    const error = slot.el.querySelector(".field-error");
     error.hidden = true;
-    label.textContent = "Reading the video…";
+    status.textContent = "Reading the video…";
     try {
       const info = await VideoJoin.probe(file);
-      if (id !== reading[n]) return;
-      remove(n);
-      clips[n] = { file, url: URL.createObjectURL(file), ...info };
+      if (id !== slot.reading) return;
+      empty(slot);
+      slot.clip = { file, url: URL.createObjectURL(file), ...info };
     } catch (e) {
-      if (id !== reading[n]) return;
+      if (id !== slot.reading) return;
       error.textContent = e.message;
       error.hidden = false;
-    } finally {
-      if (id === reading[n]) label.textContent = "";
+    }
+    status.textContent = "";
+    render();
+  }
+
+  function empty(slot) {
+    if (slot.clip) URL.revokeObjectURL(slot.clip.url);
+    slot.clip = null;
+    clearResult();
+  }
+
+  /** Forgets a file still being read. */
+  function stopReading(slot) {
+    slot.reading++;
+    slot.el.querySelector(".dz-status").textContent = "";
+  }
+
+  /** Takes the placeholder away too, unless only two are left. */
+  function remove(slot) {
+    stopReading(slot);
+    empty(slot);
+    slot.el.querySelector(".field-error").hidden = true;
+    if (slots.length > MIN_SLOTS) {
+      slots.splice(slots.indexOf(slot), 1);
+      slot.el.remove();
     }
     render();
   }
 
-  function remove(n) {
-    if (clips[n]) URL.revokeObjectURL(clips[n].url);
-    clips[n] = null;
+  function move(slot, by) {
+    const from = slots.indexOf(slot);
+    const other = slots[from + by];
+    if (!other) return;
+    slots[from + by] = slot;
+    slots[from] = other;
+    // The other one moves in the page, so the button just pressed keeps the focus.
+    if (by < 0) slot.el.after(other.el);
+    else slot.el.before(other.el);
     clearResult();
-    showError("");
+    render();
   }
 
-  slots.forEach((el, n) => {
-    const input = el.querySelector("input[type=file]");
-    input.addEventListener("change", () => { take(n, input.files[0]); input.value = ""; });
+  function addSlot() {
+    if (slots.length >= MAX_SLOTS) return;
+    const el = $("slot-template").content.firstElementChild.cloneNode(true);
+    const slot = { el, clip: null, reading: 0 };
+    const input = el.querySelector("input");
+    input.addEventListener("change", () => { take(slot, input.files[0]); input.value = ""; });
     const zone = el.querySelector(".dropzone");
     el.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("drag"); });
     el.addEventListener("dragleave", () => zone.classList.remove("drag"));
     el.addEventListener("drop", (e) => {
       e.preventDefault();
       zone.classList.remove("drag");
-      take(n, e.dataTransfer.files[0]);
+      take(slot, e.dataTransfer.files[0]);
     });
-    el.querySelector(".clip-remove").addEventListener("click", () => { remove(n); render(); });
+    el.querySelector(".slot-earlier").addEventListener("click", () => move(slot, -1));
+    el.querySelector(".slot-later").addEventListener("click", () => move(slot, 1));
+    el.querySelector(".slot-remove").addEventListener("click", () => remove(slot));
     const mine = el.querySelector(".slot-mine");
     mine.hidden = !API.currentUser();
-    mine.addEventListener("click", () => Refs.myVideos((file) => take(n, file)));
-  });
+    mine.addEventListener("click", () => Refs.myVideos((file) => take(slot, file)));
+    slots.push(slot);
+    $("slots").append(el);
+  }
 
-  $("swap").addEventListener("click", () => {
-    reading[0]++; // a file still being read would land in the wrong slot
-    reading[1]++;
-    document.querySelectorAll(".dz-status").forEach((x) => (x.textContent = ""));
-    clips.reverse();
-    clearResult();
-    showError("");
-    render();
-  });
+  $("add").addEventListener("click", () => { addSlot(); render(); });
 
   $("join").addEventListener("click", async () => {
-    if (joining || !clips[0] || !clips[1]) return;
-    reading[0]++;
-    reading[1]++;
+    const clips = chosen();
+    if (joining || clips.length < 2) return;
+    slots.forEach(stopReading);
     joining = true;
     clearResult();
-    showError("");
-    slots.forEach((el) => el.querySelector("video").pause());
+    slots.forEach(({ el }) => el.querySelector("video").pause());
     const bar = $("join-progress").querySelector("span");
     bar.style.width = "0";
     render();
@@ -135,5 +175,6 @@
   // The result is only in this tab: a warning before losing a join halfway.
   window.addEventListener("beforeunload", (e) => { if (joining) e.preventDefault(); });
 
+  for (let n = 0; n < MIN_SLOTS; n++) addSlot();
   render();
 })();

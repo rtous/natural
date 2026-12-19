@@ -552,7 +552,13 @@ html.age-gate body > *:not(.age-overlay) { filter: blur(14px); pointer-events: n
 /* ---------------------------------------------------------------- video editor (editor.html) */
 .clip { margin-top: 6px; }
 .clip video { width: 100%; height: 220px; object-fit: contain; display: block; background: #000; border-radius: 10px; margin-bottom: 8px; }
-.clip .btn { margin-top: 8px; }
+.slot-head { display: flex; align-items: center; gap: 4px; }
+.slot-head .slot-title { flex: 1; }
+.slot-btn { font: inherit; line-height: 1; width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+.slot-btn:hover:not(:disabled) { background: var(--surface); color: var(--text); }
+.slot-btn:focus-visible { outline: 2px solid var(--text); }
+.slot-btn:disabled { opacity: .3; cursor: default; }
+.add-row { margin-top: 14px; }
 #result-video { width: 100%; max-height: 60vh; display: block; background: #000; border-radius: 10px; margin: 6px 0 12px; }
 #result p { margin: 10px 0 0; }
 #join-progress span { transition: none; }
