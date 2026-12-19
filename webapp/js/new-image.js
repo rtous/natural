@@ -178,7 +178,8 @@
       fields.innerHTML = (guide?.fields || []).map((x) =>
         `<label class="field-label" for="g-${x.id}">${UI.esc(Guides.label(x, files.images))}${Guides.isOptional(x, files) ? ' <span class="muted small">Optional</span>' : ""}</label>` +
         (x.hint ? `<p class="muted small">${UI.esc(x.hint)}</p>` : "") +
-        `<textarea id="g-${x.id}" data-field="${x.id}" rows="${x.long ? 3 : 2}" maxlength="${Guides.MAX_FIELD}" placeholder="${UI.esc(`For example: ${x.placeholder}`)}"></textarea>`).join("");
+        (Guides.warning(x, files) ? `<div class="hint warn small" id="w-${x.id}">${UI.esc(Guides.warning(x, files))}</div>` : "") +
+        `<textarea id="g-${x.id}"${Guides.warning(x, files) ? ` aria-describedby="w-${x.id}"` : ""} data-field="${x.id}" rows="${x.long ? 3 : 2}" maxlength="${Guides.MAX_FIELD}" placeholder="${UI.esc(`For example: ${x.placeholder}`)}"></textarea>`).join("");
       fields.querySelectorAll("textarea").forEach((x) => (x.value = guides.fields[x.dataset.field] || ""));
     }
   }

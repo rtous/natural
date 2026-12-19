@@ -233,6 +233,12 @@ globalThis.Guides = (() => {
     find,
     isOptional,
 
+    /** A warning to show with a field, or null: with references, users tend to leave what happens
+     * almost empty, as if the files said it. Not with a first frame, where the image is the start. */
+    warning: (field, files) => (field.id !== "action" || files.use !== "reference" ? null
+      : `Describe the ${files.still ? "image" : "video"} you want in detail, even though you're sending a reference: the model needs both. ` +
+        "If writing in English is a problem, write it in your language and use an external translator, such as DeepL or Google Translate."),
+
     /** What is wrong with a guide's fields, as a message for the user; null if nothing. */
     problem(id, fields, files) {
       const g = find(id);
