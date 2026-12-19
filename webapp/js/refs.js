@@ -1,5 +1,6 @@
 // Reference images for the New video and New image forms: preparing a chosen file, and picking one
-// from the site's library (library.html) or from the user's own generated images. The dialog is made
+// from the site's library (library.html) or from the user's own generated images (and, for the Video
+// editor, videos). The dialog is made
 // here, so a page only needs this script. A picked image becomes a File, taken as if the user had
 // chosen it: it's uploaded with the request like any other, so the request never depends on where
 // it came from (a library image deleted later, or a generated one deleted after 24 h).
@@ -77,12 +78,12 @@ const Refs = (() => {
     try {
       items = await load();
     } catch (err) {
-      list.innerHTML = `<span class="field-error">${UI.esc(err.message || "Couldn't load the images.")}</span>`;
+      list.innerHTML = `<span class="field-error">${UI.esc(err.message || "Couldn't load the list.")}</span>`;
       return;
     }
     list.innerHTML = items.length
       ? items.map((x, i) => `<button type="button" class="mine-item" data-i="${i}" title="${UI.esc(label(x))}">` +
-          `<img src="${thumb(x)}" alt="" loading="lazy"><span>${UI.esc(label(x))}</span></button>`).join("")
+          (thumb(x) ? `<img src="${UI.esc(thumb(x))}" alt="" loading="lazy">` : '<i class="mine-none">▶</i>') + `<span>${UI.esc(label(x))}</span></button>`).join("")
       : `<span class="muted small">${empty}</span>`;
     list.onclick = async (e) => {
       const b = e.target.closest(".mine-item");
@@ -115,5 +116,21 @@ const Refs = (() => {
     thumb: (r) => API.imageUrl(r, true), label: (r) => r.input.prompt || "", toFile: mineFile,
   }, onFile);
 
-  return { prepare, scaled, isImage, imageName, mineFile, libraryFile, library, mine };
+  /** The user's own finished videos (signed in only), for the Video editor. A video has no picture of
+   * its own in the list: it shows the first file it was made from, if any. */
+  const myVideos = (onFile) => open({
+    title: "Your videos",
+    note: 'Videos you made with <a href="new.html">New video</a>. They\'re kept for 24 hours after they\'re made.',
+    empty: 'You have no videos yet. <a href="new.html">Make one</a>, then come back here.',
+    load: async () => (await API.listRequests()).filter((r) => r.media !== "image" && r.status === "completed"),
+    thumb: (r) => (r.references[0] || r.reference_video)?.thumb || "",
+    label: (r) => `${r.output?.seconds ? `${r.output.seconds} s · ` : ""}${r.input.prompt || ""}`,
+    toFile: (r) => {
+      const p = (r.input.prompt || "").trim();
+      return asFile(API.videoUrl(r), p ? `Your video: ${p.length > 60 ? p.slice(0, 60) + "…" : p}` : "Your video", "video/mp4",
+        "Couldn't load that video. It may have been deleted.");
+    },
+  }, onFile);
+
+  return { prepare, scaled, isImage, imageName, mineFile, libraryFile, library, mine, myVideos };
 })();

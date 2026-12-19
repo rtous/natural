@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Video editor · Mandy Videos</title>
+  <link rel="icon" type="image/png" href="img/favicon.png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/age.js"></script>
+</head>
+<body data-auth="optional">
+  <header class="topbar">
+    <a class="brand" href="index.html"><img class="brand-mark" src="img/logo_black.png" alt=""> Mandy Videos</a>
+    <nav>
+      <a href="new.html">New video</a>
+      <a href="new-image.html">New image</a>
+      <a href="editor.html" class="active">Editor</a>
+      <a href="requests.html">My requests <span class="badge" id="nav-active" hidden></span></a>
+    </nav>
+    <div class="user" id="user-in" hidden>
+      <a class="user-link" href="account.html" id="user-link" aria-label="Account settings"><span class="avatar" id="user-avatar"></span><span class="user-name" id="user-name"></span></a>
+      <button class="link-btn small muted-link" id="sign-out">Sign out</button>
+    </div>
+    <div class="landing-actions" id="user-out" hidden>
+      <a class="btn btn-ghost-plain btn-sm" href="signin.html">Sign in</a>
+      <a class="btn btn-primary btn-sm" href="signup.html">Sign up free</a>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <h1>Video editor</h1>
+      <p class="muted">Join two videos into one. It's free, and it's done in your browser: your videos aren't uploaded.</p>
+    </div>
+
+    <div class="layout">
+      <div class="col-main">
+        <section class="card">
+          <div class="row-between">
+            <h2>Videos</h2>
+            <button type="button" class="btn btn-ghost btn-sm" id="swap">⇄ Swap order</button>
+          </div>
+          <div class="slots">
+            <div class="slot">
+              <div class="slot-title">First video</div>
+              <label class="dropzone">
+                <input type="file" accept="video/*" class="sr-only" aria-label="First video">
+                <div class="dz-empty">
+                  <div class="dz-icon">⬆</div>
+                  <div><b>Drop a video</b> or <span class="link">browse</span></div>
+                </div>
+              </label>
+              <div class="clip" hidden>
+                <video controls playsinline preload="metadata"></video>
+                <div class="dz-name small"></div>
+                <div class="clip-info muted small"></div>
+                <button type="button" class="btn btn-ghost btn-sm clip-remove">Remove</button>
+              </div>
+              <div class="dz-status muted small" role="status"></div>
+              <div class="field-error" role="alert" hidden></div>
+              <button type="button" class="link-btn small slot-mine" hidden>Use one of my videos</button>
+            </div>
+            <div class="slot">
+              <div class="slot-title">Second video</div>
+              <label class="dropzone">
+                <input type="file" accept="video/*" class="sr-only" aria-label="Second video">
+                <div class="dz-empty">
+                  <div class="dz-icon">⬆</div>
+                  <div><b>Drop a video</b> or <span class="link">browse</span></div>
+                </div>
+              </label>
+              <div class="clip" hidden>
+                <video controls playsinline preload="metadata"></video>
+                <div class="dz-name small"></div>
+                <div class="clip-info muted small"></div>
+                <button type="button" class="btn btn-ghost btn-sm clip-remove">Remove</button>
+              </div>
+              <div class="dz-status muted small" role="status"></div>
+              <div class="field-error" role="alert" hidden></div>
+              <button type="button" class="link-btn small slot-mine" hidden>Use one of my videos</button>
+            </div>
+          </div>
+          <div class="hint small" id="shape-note" hidden>The videos have different shapes. The result takes the first one's, so the second will have black borders.</div>
+        </section>
+
+        <section class="card" id="result" hidden>
+          <h2>Your video</h2>
+          <video id="result-video" controls playsinline></video>
+          <div class="row-between">
+            <span class="muted small" id="result-info"></span>
+            <a class="btn btn-primary" id="download" download="joined_video.mp4">⬇ Download</a>
+          </div>
+          <p class="muted small">It's only in this page: download it before you leave.</p>
+        </section>
+      </div>
+
+      <aside class="col-side">
+        <div class="card summary">
+          <h2>Summary</h2>
+          <dl class="kv">
+            <dt>Length</dt><dd id="sum-length">–</dd>
+            <dt>Size</dt><dd id="sum-size">–</dd>
+            <dt>Price</dt><dd>Free</dd>
+          </dl>
+          <button type="button" class="btn btn-primary btn-block" id="join" disabled>Join videos</button>
+          <div class="progress" id="join-progress" hidden><span></span></div>
+          <div class="field-error" id="join-error" role="alert" hidden></div>
+          <p class="muted small">Keep this page open while the videos are joined.</p>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="site-foot">
+    <nav class="legal-links small">
+      <a href="about.html">About</a>
+      <a href="terms.html">Terms</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="refunds.html">Credits &amp; refunds</a>
+      <a href="acceptable-use.html">Acceptable use</a>
+    </nav>
+  </footer>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="js/shapes.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/refs.js"></script>
+  <script src="js/join.js"></script>
+  <script src="js/editor.js"></script>
+</body>
+</html>
