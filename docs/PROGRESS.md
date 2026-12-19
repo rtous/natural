@@ -52,7 +52,7 @@ The product decision behind the defaults: the webapp's default is the **cheapest
 
 - **2026-12-15, library of reference images withdrawn:** added and removed the same day; it held no images. Its table is dropped (migration 0010), and Terms, Privacy and Acceptable Use are back to their previous text.
 - **2026-12-19, seed in the forms:** New video (Advanced settings) and New image show the seed that will be used and let the user change it; My requests shows it in the details. The endpoints already took `seed`, so they didn't change ([`webapp/README.md`](../webapp/README.md)).
-- **2026-12-19, image sizes:** New image offers the videos' sizes, Small by default (every image was Large since 2026-12-17). The price doesn't change with the size. Small and Medium not tried on the GPU.
+- **2026-12-19, image sizes:** New image offers the videos' sizes (every image was Large since 2026-12-17). The form shows only the best choice, Max at Large; the others are in Advanced settings, as *AI MODEL 1 (high quality)* and *AI MODEL 2 (medium / low quality)*. Max costs $0.59, $0.79 or $0.99 by size; Medium ($0.39) and Low (free) the same at any size. Small and Medium not tried on the GPU.
 
 ## Next steps
 

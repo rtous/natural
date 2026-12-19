@@ -35,7 +35,7 @@
       <p class="muted">Describe your image. Your request joins the queue and you can follow it in <a href="requests.html">My requests</a>.</p>
       <div class="credit-bar" id="credit" hidden>
         <span class="muted">Your credit</span> <b id="credit-amount"></b>
-        <span class="muted small">· Medium and Max quality images are paid from it; Low quality is free</span>
+        <span class="muted small">· each image's price is taken from it when you press Generate</span>
         <button type="button" class="btn btn-ghost btn-sm" id="credit-add">Add credit</button>
       </div>
       <div class="hint warn small" id="verify" hidden>
@@ -159,14 +159,57 @@
           <textarea id="technical-prompt" rows="4" maxlength="1000">An extremely photorealistic professional image. The image must look like an actual photograph taken with a professional camera, not a CGI render or AI-generated illustration. All people in the image with natural facial features, subtle skin imperfections, visible pores, realistic skin texture. Shot on a Sony A7R V with an 85mm f/1.4 portrait lens, aperture f/2.0, ISO 100.</textarea>
         </section>
 
-        <!-- 2. Quality -->
+        <!-- 3. Quality: only the choice in use, the best one unless changed in Advanced settings -->
         <section class="card">
           <h2><span class="step">3</span> Quality</h2>
+          <div class="option">
+            <input type="radio" name="in-use" value="yes" checked tabindex="-1" aria-hidden="true">
+            <div class="option-body">
+              <div class="option-title"><span id="now-model"></span> <span class="tag" id="now-best">Recommended</span></div>
+              <div class="option-dims" id="now-dims"></div>
+              <div class="muted small" id="now-desc"></div>
+            </div>
+          </div>
+          <p class="muted small" id="use-best" hidden>Chosen in Advanced settings, below. <button type="button" class="link-btn" id="use-best-btn">Use the recommended quality</button></p>
+        </section>
+
+        <!-- 4. Shape -->
+        <section class="card">
+          <h2><span class="step">4</span> Shape</h2>
+          <div class="segmented" id="aspect">
+            <label><input type="radio" name="aspect" value="landscape" checked><span><i class="shape shape-l"></i>Landscape<small>~16:9</small></span></label>
+            <label><input type="radio" name="aspect" value="portrait"><span><i class="shape shape-p"></i>Portrait<small>~9:16</small></span></label>
+            <label><input type="radio" name="aspect" value="square"><span><i class="shape shape-s"></i>Square<small>1:1</small></span></label>
+          </div>
+        </section>
+
+        <!-- Seed (js/common.js, SeedField) -->
+        <section class="card">
+          <h2><span class="step">5</span> Seed</h2>
+          <p class="muted small" id="seed-help">The number the image starts from. The same seed with the same settings gives practically the same image; change only the seed for a variation. You can see the seed of each request in its details, in <a href="requests.html">My requests</a>.</p>
+          <div class="seed-row">
+            <input id="seed" type="text" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="Seed" aria-describedby="seed-help seed-note">
+            <button type="button" class="btn btn-ghost btn-sm" id="seed-new">New random seed</button>
+          </div>
+          <p class="muted small" id="seed-note"></p>
+        </section>
+
+        <!-- Advanced settings: closed at first; its title line shows the current choices -->
+        <details class="advanced" id="advanced">
+          <summary class="card">
+            <span class="advanced-title">Advanced settings</span>
+            <span class="muted small" id="advanced-now"></span>
+          </summary>
+          <div class="advanced-body">
+
+        <!-- Model: the names users see (UI.IMAGE_QUALITY) -->
+        <section class="card">
+          <h2>AI model</h2>
           <div class="option-grid" id="quality">
             <label class="option">
               <input type="radio" name="quality" value="max" checked>
               <div class="option-body">
-                <div class="option-title">Max <span class="tag">Default</span></div>
+                <div class="option-title">AI MODEL 1 (high quality) <span class="tag">Default</span></div>
                 <div class="option-dims" data-price="max"></div>
                 <div class="muted small">Our best model. A few minutes once it starts.</div>
               </div>
@@ -174,7 +217,7 @@
             <label class="option">
               <input type="radio" name="quality" value="full">
               <div class="option-body">
-                <div class="option-title">Medium</div>
+                <div class="option-title">AI MODEL 2 (medium quality)</div>
                 <div class="option-dims" data-price="full"></div>
                 <div class="muted small">Fine detail. About a minute once it starts.</div>
               </div>
@@ -182,24 +225,24 @@
             <label class="option">
               <input type="radio" name="quality" value="turbo4">
               <div class="option-body">
-                <div class="option-title">Low</div>
+                <div class="option-title">AI MODEL 2 (low quality)</div>
                 <div class="option-dims" data-price="turbo4"></div>
                 <div class="muted small">Ready in seconds, smoother and less detailed. Good for trying out prompts.</div>
               </div>
             </label>
           </div>
-          <p class="muted small" id="ref-quality-note" hidden>With reference images, only Max is available: it's the model that keeps what's in them.</p>
+          <p class="muted small" id="ref-quality-note" hidden>With reference images, only AI MODEL 1 is available: it's the one that keeps what's in them.</p>
           <p class="muted small" id="free-note" hidden>Free images need a confirmed email, and you can make up to 50 a day.</p>
         </section>
 
-        <!-- 4. Size: the videos' (UI.imageDims) -->
+        <!-- Size: the videos' (UI.imageDims) -->
         <section class="card">
-          <h2><span class="step">4</span> Size</h2>
+          <h2>Image size</h2>
           <div class="option-grid" id="size">
             <label class="option">
-              <input type="radio" name="size" value="small" checked>
+              <input type="radio" name="size" value="small">
               <div class="option-body">
-                <div class="option-title">Small <span class="tag">Default</span></div>
+                <div class="option-title">Small</div>
                 <div class="option-dims" data-size="small">—</div>
                 <div class="muted small">320p. The fastest, with the least detail.</div>
               </div>
@@ -213,37 +256,18 @@
               </div>
             </label>
             <label class="option">
-              <input type="radio" name="size" value="large">
+              <input type="radio" name="size" value="large" checked>
               <div class="option-body">
-                <div class="option-title">Large</div>
+                <div class="option-title">Large <span class="tag">Default</span></div>
                 <div class="option-dims" data-size="large">—</div>
                 <div class="muted small">The sharpest, and the slowest.</div>
               </div>
             </label>
           </div>
-          <p class="muted small">The price is the same at every size.</p>
         </section>
 
-        <!-- 5. Shape -->
-        <section class="card">
-          <h2><span class="step">5</span> Shape</h2>
-          <div class="segmented" id="aspect">
-            <label><input type="radio" name="aspect" value="landscape" checked><span><i class="shape shape-l"></i>Landscape<small>~16:9</small></span></label>
-            <label><input type="radio" name="aspect" value="portrait"><span><i class="shape shape-p"></i>Portrait<small>~9:16</small></span></label>
-            <label><input type="radio" name="aspect" value="square"><span><i class="shape shape-s"></i>Square<small>1:1</small></span></label>
           </div>
-        </section>
-
-        <!-- Seed (js/common.js, SeedField) -->
-        <section class="card">
-          <h2><span class="step">6</span> Seed</h2>
-          <p class="muted small" id="seed-help">The number the image starts from. The same seed with the same settings gives practically the same image; change only the seed for a variation. You can see the seed of each request in its details, in <a href="requests.html">My requests</a>.</p>
-          <div class="seed-row">
-            <input id="seed" type="text" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="Seed" aria-describedby="seed-help seed-note">
-            <button type="button" class="btn btn-ghost btn-sm" id="seed-new">New random seed</button>
-          </div>
-          <p class="muted small" id="seed-note"></p>
-        </section>
+        </details>
       </div>
 
       <!-- Summary -->
@@ -252,7 +276,7 @@
           <h2>Summary</h2>
           <dl class="kv">
             <dt>Image</dt><dd id="sum-dims">—</dd>
-            <dt>Quality</dt><dd id="sum-quality">—</dd>
+            <dt>Model</dt><dd id="sum-quality">—</dd>
             <dt>Seed</dt><dd id="sum-seed">—</dd>
             <dt>Wait</dt><dd id="sum-time">—</dd>
             <dt>Price</dt><dd id="sum-price">—</dd>

@@ -251,7 +251,7 @@ function checkReference(r) {
 
 // ---------------------------------------------------------------------------- images
 
-const IMAGE_QUALITIES = ["turbo4", "full", "max"]; // the form's Low, Medium and Max
+const IMAGE_QUALITIES = ["turbo4", "full", "max"]; // Low, Medium and Max; the names users see: UI.IMAGE_QUALITY in webapp/js/common.js
 
 /** Which model makes an image, by its quality, and what its endpoint is sent:
  *   turbo4 (Low) and full (Medium): image_generation/ (Wan 2.2 T2V-A14B), on RUNPOD_IMAGE_ENDPOINT_ID.
@@ -283,7 +283,7 @@ export function imageJob(env, input, references = 0) {
 
 /** POST /api/requests {media: "image", input: {prompt, quality, size, aspect_ratio, camera_prompt,
  * technical_prompt[, seed][, guide]}[, image_use: "reference", upload_ids, references]}: queues an image.
- * The price doesn't depend on the size. Reference images (1 or 2, uploaded as a video's)
+ * Reference images (1 or 2, uploaded as a video's)
  * only with Max; with them, a guided prompt (webapp/js/guides.js) can replace the user's own. Free ones (Low quality) need a confirmed email, and are limited per day (MAX_FREE_IMAGES_PER_DAY),
  * since they cost GPU time and nothing else limits them. */
 async function createImage(request, env, user, body) {
@@ -301,7 +301,7 @@ async function createImage(request, env, user, body) {
   if (!IMAGE_QUALITIES.includes(i.quality)) fail(400, "Unknown quality.");
   if (!["small", "medium", "large"].includes(i.size)) fail(400, "Unknown size.");
   if (!["landscape", "portrait", "square"].includes(i.aspect_ratio)) fail(400, "Unknown shape.");
-  if (n && i.quality !== "max") fail(400, "Reference images need Max quality.");
+  if (n && i.quality !== "max") fail(400, "Reference images need AI MODEL 1 (high quality).");
   const { camera, technical } = checkLook(i);
   const input = { prompt, quality: i.quality, size: i.size, aspect_ratio: i.aspect_ratio, seed: checkSeed(i) };
   if (guide) input.guide = guide;
@@ -326,7 +326,7 @@ async function createImage(request, env, user, body) {
        AND COALESCE(json_extract(payment, '$.cents'), 0) = 0`,
     ).bind(user.id, now() - 86400e3).first("n");
     if (today >= limit(env, "MAX_FREE_IMAGES_PER_DAY", 50))
-      fail(429, "You've made a lot of free images today. Please try again tomorrow, or use Medium or Max quality.");
+      fail(429, "You've made a lot of free images today. Please try again tomorrow, or use a paid quality.");
   }
   await checkBusy(env);
   const ups = await takeUploads(env, user, uploadIds);

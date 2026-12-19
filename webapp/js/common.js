@@ -39,9 +39,9 @@ const UI = {
   // Large; Low 4 to 8 s. Max is a 1 s Full / Large video (backend/src/requests.js, imageJob): not yet
   // measured, an estimate.
   IMAGE_QUALITY: {
-    max: { label: "Max", wait: "About 3 to 5 min" },
-    full: { label: "Medium", wait: "About 1 to 2 min" },
-    turbo4: { label: "Low", wait: "A few seconds" },
+    max: { label: "AI MODEL 1 (high quality)", wait: "About 3 to 5 min" },
+    full: { label: "AI MODEL 2 (medium quality)", wait: "About 1 to 2 min" },
+    turbo4: { label: "AI MODEL 2 (low quality)", wait: "A few seconds" },
   },
   /** [width, height] of an image: the videos' sizes (Shapes.SIZES), except Large at Medium and Low
    * quality, which is the image model's own (backend/src/requests.js, imageJob). */

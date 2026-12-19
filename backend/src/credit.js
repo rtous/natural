@@ -12,12 +12,16 @@ const PRICES = {
 };
 const FRAMES = [22, 56, 73, 124, 243];
 
-// Images, by quality, whatever the size (the owner's decisions, 2026-12-17): Low (turbo4) is free,
-// Medium (full) $0.39, Max (the video model, src/requests.js imageJob) $0.99. As webapp/js/pricing.js, IMAGE_PRICES.
-const IMAGE_PRICES = { turbo4: 0, full: 39, max: 99 };
+// Images, by quality (the owner's decisions, 2026-12-17 and 19): Low (turbo4) is free, Medium (full)
+// $0.39 at any size, Max (the video model, src/requests.js imageJob) $0.59 to $0.99 by size. As webapp/js/pricing.js, IMAGE_PRICES.
+const IMAGE_PRICES = {
+  turbo4: { small: 0, medium: 0, large: 0 },
+  full: { small: 39, medium: 39, large: 39 },
+  max: { small: 59, medium: 79, large: 99 },
+};
 
 /** An image's price in cents. */
-export const imagePriceCents = (input) => IMAGE_PRICES[input.quality];
+export const imagePriceCents = (input) => IMAGE_PRICES[input.quality][input.size];
 
 /** Free credit a new account gets when its email is confirmed (auth.js). "$10" is also written in
  * src/email.js and webapp/: index, signup, new, about, refunds and terms.html. */

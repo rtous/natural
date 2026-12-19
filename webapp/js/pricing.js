@@ -36,11 +36,15 @@ const Pricing = (() => {
     return priceOf(input.quality, tier(input), input.frames);
   }
 
-  // Images, by quality, whatever the size (the owner's decisions, 2026-12-17): Low is free, Medium
-  // $0.39, Max $0.99. The backend's copy: backend/src/credit.js, IMAGE_PRICES.
-  const IMAGE_PRICES = { turbo4: 0, full: 39, max: 99 };
+  // Images, by quality and size (the owner's decisions, 2026-12-17 and 19): Low is free, Medium $0.39
+  // at any size, Max $0.59 to $0.99. The backend's copy: backend/src/credit.js, IMAGE_PRICES.
+  const IMAGE_PRICES = {
+    turbo4: { small: 0, medium: 0, large: 0 },
+    full: { small: 39, medium: 39, large: 39 },
+    max: { small: 59, medium: 79, large: 99 },
+  };
   /** An image's price in dollars. */
-  const imagePrice = (quality) => IMAGE_PRICES[quality] / 100;
+  const imagePrice = (quality, size) => IMAGE_PRICES[quality][size] / 100;
 
   const fmt = (n) => new Intl.NumberFormat("en-US", { style: "currency", currency: CURRENCY }).format(n);
 

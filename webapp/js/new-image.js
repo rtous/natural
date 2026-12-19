@@ -1,5 +1,5 @@
 // The "New image" form: from the prompt only or with up to two reference images, a prompt, a quality
-// (Max and Medium, paid; Low, free), a size and a shape. With references only Max is offered: the
+// and size (Max and Large unless changed in Advanced settings) and a shape. With references only Max is offered: the
 // backend sends them to the video model's references endpoint (Ref2VA). Simpler
 // than the video form (js/new.js), whose credit, email and sign-up handling it follows.
 (() => {
@@ -58,9 +58,9 @@
              camera_prompt: cameraPrompt.value.trim(), technical_prompt: technicalPrompt.value.trim() };
   }
 
-  const priceCents = (s) => Math.round(Pricing.imagePrice(s.quality) * 100);
+  const priceCents = (s) => Math.round(Pricing.imagePrice(s.quality, s.size) * 100);
   const hasCredit = (s, user) => (user.credit_cents || 0) >= priceCents(s);
-  const priceLabel = (q) => (Pricing.imagePrice(q) ? Pricing.fmt(Pricing.imagePrice(q)) : "Free");
+  const priceLabel = (quality, size) => (Pricing.imagePrice(quality, size) ? Pricing.fmt(Pricing.imagePrice(quality, size)) : "Free");
 
   // ---------------------------------------------------------------- render
   function render() {
@@ -79,7 +79,7 @@
     $("ref-quality-note").hidden = !s.reference;
     $("slots").hidden = !s.reference;
     $("mode-desc").textContent = s.reference
-      ? "The image keeps who or what is in them and puts it in the scene you describe. Max quality only."
+      ? "The image keeps who or what is in them and puts it in the scene you describe."
       : "No images: the picture is made from your prompt alone.";
     $("prompt-help").textContent = s.reference
       ? "Say what to take from each image, calling them “image 1” and “image 2”, then describe the scene, the light and the style. In English if you can."
@@ -102,20 +102,27 @@
     const n = prompt.value.length;
     $("prompt-count").textContent = `${n} character${n === 1 ? "" : "s"}`;
 
-    form.querySelectorAll("[data-price]").forEach((el) => (el.textContent = priceLabel(el.dataset.price)));
+    form.querySelectorAll("[data-price]").forEach((el) => (el.textContent = priceLabel(el.dataset.price, s.size)));
 
     $("free-note").hidden = s.quality !== "turbo4";
 
     const [w, h] = UI.imageDims(s.quality, s.size, s.aspect_ratio);
+    const best = s.quality === "max" && s.size === "large";
+    $("now-model").textContent = UI.IMAGE_QUALITY[s.quality].label;
+    $("now-dims").textContent = `${UI.SIZE[s.size]} · ${w}×${h} · ${priceLabel(s.quality, s.size)}`;
+    $("now-desc").textContent = qualityInput(s.quality).closest(".option").querySelector(".muted").textContent;
+    $("now-best").hidden = !best;
+    $("use-best").hidden = best;
+    $("advanced-now").textContent = `${UI.IMAGE_QUALITY[s.quality].label} · ${UI.SIZE[s.size]}`;
     form.querySelectorAll("[data-size]").forEach((el) =>
-      (el.textContent = UI.imageDims(s.quality, el.dataset.size, s.aspect_ratio).join("×")));
+      (el.textContent = `${UI.imageDims(s.quality, el.dataset.size, s.aspect_ratio).join("×")} · ${priceLabel(s.quality, el.dataset.size)}`));
     $("sum-dims").textContent = `${UI.SIZE[s.size]} · ${UI.SHAPE[s.aspect_ratio]} · ${w}×${h}` +
       (s.images.length ? ` · ${s.images.length} reference${s.images.length > 1 ? "s" : ""}` : "");
     $("sum-quality").textContent = UI.IMAGE_QUALITY[s.quality].label;
     SeedField.render();
     $("sum-time").textContent = UI.IMAGE_QUALITY[s.quality].wait;
 
-    // Credit: shown at the top for signed-in users; a Medium or Max image's price comes out of it.
+    // Credit: shown at the top for signed-in users; a paid image's price comes out of it.
     $("credit").hidden = !user;
     if (user) $("credit-amount").textContent = UI.money(user.credit_cents);
     // "=== false": a user cached before this existed doesn't say.
@@ -129,7 +136,7 @@
     const short = !!user && !free && !hasCredit(s, user);
     $("sum-price").innerHTML = free
       ? `<b>Free</b>${user?.verified === false ? ' <span class="warn-text small">· confirm your email first</span>' : ""}`
-      : `<b>${priceLabel(s.quality)}</b> <span class="${short ? "warn-text" : "muted"} small">${
+      : `<b>${priceLabel(s.quality, s.size)}</b> <span class="${short ? "warn-text" : "muted"} small">${
         short ? '· not enough credit · <button type="button" class="link-btn" id="price-add">Add credit</button>' : "from your credit"}</span>`;
     $("sum-pay-note").hidden = !!user;
   }
@@ -178,6 +185,10 @@
     if (ready) $("guide-preview").querySelector("pre").textContent = Guides.build(guide.id, guides.fields,
       { images: files.images, frames: 22, look: Guides.look(s.camera_prompt, s.technical_prompt) });
   }
+  $("use-best-btn").addEventListener("click", () => {
+    for (const [name, value] of [["quality", "max"], ["size", "large"]]) form.querySelector(`input[name="${name}"][value="${value}"]`).checked = true;
+    render();
+  });
   $("example").addEventListener("click", () => {
     const list = val("mode") === "reference" ? REF_EXAMPLES : EXAMPLES;
     prompt.value = list[example++ % list.length];
@@ -334,7 +345,7 @@
       return;
     }
     if (!hasCredit(s, user)) {
-      UI.toast(`This image costs ${priceLabel(s.quality)} and you have ${UI.money(user.credit_cents)}. Add credit, or use Low quality for free.`, "error");
+      UI.toast(`This image costs ${priceLabel(s.quality, s.size)} and you have ${UI.money(user.credit_cents)}. Add credit, or use ${UI.IMAGE_QUALITY.turbo4.label}, in Advanced settings, for free.`, "error");
       openCredit();
       return;
     }

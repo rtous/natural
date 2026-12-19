@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import { isThrowaway, plainAddress } from "../src/email.js";
 import { imageJob, tagFiles } from "../src/requests.js";
+import { imagePriceCents } from "../src/credit.js";
 import { jpegSize } from "../src/library.js";
 
 const BASE = process.argv[2] || "http://localhost:8787";
@@ -1075,16 +1076,16 @@ await check("images: Medium costs $0.39 at any size, goes to the image endpoint,
   assert.ok(!inBucket(row.video_key));
 });
 
-await check("images: Max costs $0.99 at any size, and is a frame of a 1 s Full video on FL2VA", async () => {
+await check("images: Max is priced by size, and is a frame of a 1 s Full video on FL2VA", async () => {
   const i = client(), to = "max" + email;
   await i("POST", "/api/auth/signup", { name: "Max", email: to, password: "12345678" });
   setCredit(to, 150);
   const r = await i("POST", "/api/requests", { media: "image",
     input: { prompt: "image max", quality: "max", size: "medium", aspect_ratio: "portrait" } });
   assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.equal(r.data.payment.cents, 99);
+  assert.equal(r.data.payment.cents, 79);
   assert.deepEqual([r.data.input.quality, r.data.input.size], ["max", "medium"]);
-  assert.equal((await i("GET", "/api/auth/me")).data.credit_cents, 51);
+  assert.equal((await i("GET", "/api/auth/me")).data.credit_cents, 71);
   const job = await jobFor("image max");
   assert.equal(job.endpoint, "fl2va");
   assert.deepEqual({ ...job.input, seed: 0 }, { prompt: "image max", quality: "full", size: "medium", aspect_ratio: "portrait",
@@ -1112,6 +1113,11 @@ await check("images: Max costs $0.99 at any size, and is a frame of a 1 s Full v
   assert.deepEqual(wan("medium", "square"), [undefined, 480, 480]);
   assert.deepEqual(wan("large", "landscape"), ["large", undefined, undefined]);
   assert.equal(imageJob(env, { ...max, size: "small" }).job.size, "small");
+  const prices = (f) => ["turbo4", "full", "max"].map((q) => ["small", "medium", "large"].map((size) => f(q, size)));
+  assert.deepEqual(prices((quality, size) => imagePriceCents({ quality, size })), [[0, 0, 0], [39, 39, 39], [59, 79, 99]]);
+  // The form's copy says the same.
+  const form = new Function(readFileSync(new URL("../../webapp/js/pricing.js", import.meta.url), "utf8") + "; return Pricing;")();
+  assert.deepEqual(prices((q, size) => Math.round(form.imagePrice(q, size) * 100)), [[0, 0, 0], [39, 39, 39], [59, 79, 99]]);
 });
 
 await check("images: Max with reference images goes to Ref2VA, with the files and the prompt's tags", async () => {
@@ -1139,7 +1145,7 @@ await check("images: Max with reference images goes to Ref2VA, with the files an
   assert.equal((await i("GET", `/api/requests/${done.id}/image?inline=1`)).headers.get("content-type"), "image/png");
   // Only with Max, and only as references.
   assert.equal((await make({ quality: "full" }, 1)).status, 400);
-  assert.match((await make({ quality: "turbo4" }, 1)).data.error, /Max quality/);
+  assert.match((await make({ quality: "turbo4" }, 1)).data.error, /need AI MODEL 1/);
   const frames = await i("POST", "/api/requests", { media: "image", image_use: "frames", upload_ids: [await uploadOne(i)], references: [REF],
     input: { prompt: "x", quality: "max", size: "large", aspect_ratio: "square" } });
   assert.equal(frames.status, 400);
