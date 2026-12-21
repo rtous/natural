@@ -1314,6 +1314,51 @@ await check("library: an admin's images stay when the admin's account is deleted
   assert.deepEqual(sql(`SELECT added_by FROM library WHERE id = '${id}'`), [{ added_by: null }]);
 });
 
+await check("minors: the words that are refused, and the ones that only look like it", async () => {
+  const { Minors } = globalThis;
+  for (const text of ["a baby sleeping", "Two KIDS playing", "a b\u200boy", "the boy's hat", "a girl", "25-year-old girl", "a schoolgirl", "a teen idol",
+    "a 15-year-old woman", "woman, 15 years old", "15yo", "15 y.o. model", "15 y/o", "a five year old", "aged 12", "age of 9", "a woman of sixteen", "8 months old",
+    "someone under 18", "under the age of 16", "a high-school student", "a minor walks in", "portrait of a minor", "portrait of a minor. Soft music.", "a minor who smiles", "two minors",
+    "un niño en la playa", "una nin\u0303a", "los ninos", "un bebé", "menor de edad", "una mujer de 15 años", "tiene 12 años de edad", "un nen", "noia de 16 anys", "menor d'edat",
+    "a baby-blue-eyed baby", "a baby blue eyed one", "a 10-year-old car next to a 10-year-old"])
+    assert.ok(Minors.find(text), text);
+  for (const text of ["", "a cowboy and his girlfriend", "a woman in a baby blue dress", "a baby grand piano", "a baby elephant", "10-year-old whisky", "a 5-year-old red car",
+    "a 25-year-old woman", "a twenty-five-year-old man", "an 18-year-old man", "a 3,000-year-old temple", "a 115 year old man", "15 years ago", "Sonata in A minor.", "Piano, A minor.",
+    "a minor detail", "a minor scratch", "Nina Simone sings", "una mujer bebe café", "una mujer de 25 años", "hace 15 años", "under 18 degrees", "Game Boy", "a kidney", "a woman aged 30", "f/1.8, 1/15 s"])
+    assert.equal(Minors.find(text), null, text);
+  // What the forms fill in or suggest passes.
+  for (const page of ["new", "new-image"]) {
+    const html = readFileSync(new URL(`../../webapp/${page}.html`, import.meta.url), "utf8");
+    for (const [, text] of html.matchAll(/<textarea[^>]*>([^<]*)</g)) assert.equal(Minors.find(text), null, text);
+    const js = readFileSync(new URL(`../../webapp/js/${page}.js`, import.meta.url), "utf8");
+    for (const [, text] of js.matchAll(/^\s+"([A-Z][^"]{40,})",?$/gm)) assert.equal(Minors.find(text), null, text);
+  }
+  for (const use of [null, "reference", "frames"]) for (const images of [0, 1, 2]) for (const video of [false, true])
+    for (const g of Guides.available({ use, images, video })) {
+      const fields = Object.fromEntries(g.fields.map((x) => [x.id, x.placeholder]));
+      assert.equal(Minors.find(Guides.modelPrompt({ guide: { task: g.id, fields }, images, video, frames: 22 })), null, g.id);
+    }
+});
+
+await check("minors: refused in any text, for videos and images, without charging, and logged without the prompt", async () => {
+  const credit = async () => (await c("GET", "/api/auth/me")).data.credit_cents;
+  const before = await credit();
+  assert.ok(Number.isInteger(before));
+  const guide = { task: "text", fields: { scene: "a secretplace with a boy", action: "He waves." } };
+  for (const over of [{ prompt: "a secretplace with a boy" }, { audio_prompt: "a boy sings" }, { camera_prompt: "a boy" }, { technical_prompt: "a boy" }, { guide }]) {
+    const r = await withImages(c, 0, null, over);
+    assert.equal(r.status, 400, JSON.stringify(over));
+    assert.match(r.data.error, /refer to a minor \(“boy”\)/);
+  }
+  const r = await c("POST", "/api/requests", { media: "image", input: { prompt: "a boy", quality: "max", size: "small", aspect_ratio: "square" } });
+  assert.equal(r.status, 400);
+  assert.match(r.data.error, /refer to a minor/);
+  assert.equal(await credit(), before);
+  const rows = sql("SELECT * FROM error_log WHERE source = 'prompt'");
+  assert.equal(rows.reduce((n, x) => n + x.count, 0), 6);
+  assert.ok(rows.every((x) => x.user_id && x.message === 'Refers to a minor: "boy"') && !JSON.stringify(rows).includes("secretplace"));
+});
+
 await check("sign out", async () => {
   assert.equal((await a("POST", "/api/auth/signout")).status, 200);
   assert.equal((await a("GET", "/api/requests")).status, 401);

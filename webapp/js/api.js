@@ -21,7 +21,7 @@
  *   deleteAccount(password)                     DELETE /api/account      (the account and everything in it, for good)
  *   adminStats()                    -> numbers  GET /api/admin/stats   (admins only; backend/src/admin.js)
  *   reportError(message, kind)                  POST /api/errors   (to the admin page's error log; best effort, never throws.
- *                                                  kind: "script" | "network" | "payment")
+ *                                                  kind: "script" | "network" | "payment" | "prompt")
  *   creditPacks()                   -> { enabled, test_mode, packs }   GET /api/credit/packs
  *   buyCredit(pack, back)                       POST /api/credit/checkout   (goes to Stripe Checkout; back "image":
  *                                                  comes back to new-image.html, else to new.html)

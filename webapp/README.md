@@ -55,6 +55,8 @@ See [`backend/README.md`](../backend/README.md) (`npm test`, or `wrangler dev` w
 
 **Prompt sent to the model** (`Guides.modelPrompt` in `js/guides.js`): *Advanced settings* shows it in both forms, read-only, as it changes. The backend sends what the same function writes, so they can't differ.
 
+**Prompts about minors** (`js/minors.js`): refused, by rules on words: terms ("child", "boy", "girl", "teenager"…), ages under 18 in digits or words, and the main ones in Spanish and Catalan, with exceptions ("baby blue", "A minor", "10-year-old whisky"). The backend checks the whole prompt sent to the model, before charging; the forms check first, to say it sooner. Both log the term, with the user but not the prompt, in the admin page's errors (*Refused prompts*). It doesn't look at the images or videos, and misspellings or indirect descriptions pass.
+
 **Variations:** after Generate, the form is kept in the tab (`Pending` in `js/common.js`, `sessionStorage`) with its files, and New video opens filled in with it, with a *Start over* link. It is cleared on signing out and never shown to another account.
 
 ## Images

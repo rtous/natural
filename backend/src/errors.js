@@ -9,7 +9,7 @@ const KEEP_MS = 90 * 86400e3;
 const MAX_BROWSER_PER_HOUR = 100;  // reports from pages (POST /api/errors) anyone can send
 
 /** Records an error. Never throws: logging must not break what the user is doing.
- * source: payment | generation | email | server | browser. */
+ * source: payment | generation | email | server | browser | prompt (refused: it refers to a minor). */
 export async function logError(env, source, message, { user_id = null, ...details } = {}) {
   message = String(message || "Unknown error").slice(0, 1000);
   const extra = Object.keys(details).length ? JSON.stringify(details).slice(0, 2000) : null;
@@ -47,9 +47,10 @@ export async function browserError(request, env) {
     .bind(now() - 3600e3).first("n");
   if (n < MAX_BROWSER_PER_HOUR) {
     const user = await sessionUser(request, env).catch(() => null);
-    // A page's payment trouble (back from Stripe, no credit) is listed with the server's.
+    // A page's payment trouble (back from Stripe, no credit) is listed with the server's, and so are
+    // the prompts it refused (js/minors.js).
     const kind = String(body.kind || "").slice(0, 40);
-    await logError(env, kind === "payment" ? "payment" : "browser", String(body.message || "").slice(0, 500), {
+    await logError(env, ["payment", "prompt"].includes(kind) ? kind : "browser", String(body.message || "").slice(0, 500), {
       user_id: user?.id ?? null, page: String(body.page || "").slice(0, 200), from: "browser", kind,
       agent: (request.headers.get("user-agent") || "").slice(0, 200),
     });

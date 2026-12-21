@@ -4,14 +4,15 @@
 
 import { archiveRequests } from "./admin.js";
 import { requireUser } from "./auth.js";
-import { logError, pruneErrors } from "./errors.js";
+import { logAndFail, logError, pruneErrors } from "./errors.js";
 import { reconcile } from "./stripe.js";
 import { charge, imagePriceCents, priceCents, tier } from "./credit.js";
 import { ACTIVE, applyJob, cancelJob, endpointFor, endpointOf, jobsInProgress, mediaOf, refreshFromRunpod, runJob, save } from "./runpod.js";
 import { fail, json, newId, now, origin, readJson, sign, verify } from "./util.js";
 import "../../webapp/js/guides.js"; // the guided prompts, shared with the form: a plain script, sets globalThis.Guides
+import "../../webapp/js/minors.js"; // the words that refer to minors, shared too: sets globalThis.Minors
 
-const { Guides } = globalThis;
+const { Guides, Minors } = globalThis;
 
 const IMAGE_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 // The browser sends reference videos already small: 320p, 24 fps, 10 s, ~1-2 MB (webapp/js/video.js).
@@ -129,6 +130,13 @@ function checkLook(i) {
   if (camera.length > 500) fail(400, "The camera prompt is too long (500 characters at most).");
   if (technical.length > 1000) fail(400, "The technical prompt is too long (1000 characters at most).");
   return { camera, technical };
+}
+
+/** Stops a request whose prompt refers to a minor (webapp/js/minors.js). `text`: the prompt as the model
+ * would get it, so with every text of the form. The admin's error log gets the term, not the prompt. */
+async function checkMinors(env, user, text, media) {
+  const term = Minors.find(text);
+  if (term) await logAndFail(env, 400, Minors.message(term), "prompt", `Refers to a minor: "${term}"`, { user_id: user.id, media });
 }
 
 const MAX_SEED = 2 ** 31 - 1; // as the forms' (webapp/js/common.js, SeedField)
@@ -284,6 +292,7 @@ async function createImage(request, env, user, body) {
   if (camera) input.camera_prompt = camera;
   if (technical) input.technical_prompt = technical;
   const modelPrompt = Guides.modelPrompt({ prompt, guide, camera, technical, images: n, frames: DEFAULT_FRAMES });
+  await checkMinors(env, user, modelPrompt, "image");
   const { guide: _g, camera_prompt: _c, technical_prompt: _t, ...sent } = input; // the endpoints take one prompt
   const { endpoint, job } = imageJob(env, { ...sent, prompt: modelPrompt }, n);
   if (!endpoint) fail(503, "Images aren't available yet.");
@@ -375,6 +384,10 @@ export async function create(request, env) {
   const input = checkInput(body.input, imageUse, uploadIds.length, !!refVideo);
   const endpoint = endpointFor(env, imageUse);
   if (!endpoint) fail(503, "Videos without a reference image aren't available yet.");
+  const { audio_prompt, camera_prompt, technical_prompt, guide, ...sent } = input; // the endpoint takes one prompt
+  const modelPrompt = Guides.modelPrompt({ prompt: input.prompt, guide, camera: camera_prompt, technical: technical_prompt,
+    audio: audio_prompt, images: uploadIds.length, video: !!refVideo, frames: input.frames });
+  await checkMinors(env, user, modelPrompt, "video");
 
   await checkBusy(env);
 
@@ -387,9 +400,7 @@ export async function create(request, env) {
   await charge(env, user.id, cents);
   const row = newRow(user, { media: "video", input, cents, endpoint, imageUse, references, imageUps, videoUp, refVideo });
   await insertAndRun(env, request, row, endpoint, async () => {
-    const { audio_prompt, camera_prompt, technical_prompt, guide, ...job } = input; // the endpoint takes one prompt
-    job.prompt = Guides.modelPrompt({ prompt: input.prompt, guide, camera: camera_prompt, technical: technical_prompt,
-      audio: audio_prompt, images: imageUps.length, video: !!videoUp, frames: input.frames });
+    const job = { ...sent, prompt: modelPrompt };
     if (job.aspect_ratio === "video") {
       Object.assign(job, dimsLike(job.size, refVideo.video));
       delete job.aspect_ratio;

@@ -610,6 +610,19 @@
   }
 
   // ---------------------------------------------------------------- submit
+  /** The user's texts refer to a minor (js/minors.js): says so by the prompt. The backend checks it too. */
+  function refersToMinor(s, guide) {
+    const term = Minors.find([...(guide ? Object.values(Guides.pick(guide.id, guides.fields)) : [s.prompt]),
+      s.camera_prompt, s.technical_prompt, s.audio_prompt].join("\n"));
+    if (!term) return false;
+    const box = $(guide ? "err-guide" : "err-prompt");
+    box.textContent = Minors.message(term);
+    box.hidden = false;
+    box.scrollIntoView({ behavior: "smooth", block: "center" });
+    API.reportError(`Refers to a minor: "${term}"`, "prompt");
+    return true;
+  }
+
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const s = state();
@@ -618,6 +631,7 @@
     $("err-image").hidden = imagesOk;
     const guide = guideFor(s);
     const problem = guide && Guides.problem(guide.id, guides.fields, filesOf(s));
+    $("err-prompt").textContent = "Please write a prompt.";
     $("err-prompt").hidden = !!(guide || s.prompt);
     $("err-guide").hidden = !problem;
     $("err-guide").textContent = problem || "";
@@ -625,6 +639,7 @@
       (!imagesOk ? $("images") : guide ? $("err-guide") : prompt).scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
+    if (refersToMinor(s, guide)) return;
     const request = {
       ...toInput(s),
       seed: SeedField.value(),

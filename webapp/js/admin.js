@@ -17,7 +17,7 @@
     size: { title: "Size", labels: { small: "Small", medium: "Medium", large: "Large" } },
   };
 
-  const SOURCES = { payment: "Payments", generation: "Generation", email: "Email", server: "Server", browser: "Browser" };
+  const SOURCES = { payment: "Payments", generation: "Generation", email: "Email", server: "Server", browser: "Browser", prompt: "Refused prompts" };
   const PURCHASE_STATUS = { paid: ["s-completed", "Paid"], pending: ["s-queued", "Pending"], failed: ["s-failed", "Failed"],
                             expired: ["s-cancelled", "Expired"] };
   // Details worth showing under an error, in this order (errors.js and its callers name them).
