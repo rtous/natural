@@ -444,8 +444,13 @@ html.age-gate body > *:not(.age-overlay) { filter: blur(14px); pointer-events: n
 }
 .age-icon { height: 44px; width: auto; margin: 0 auto 14px; display: block; }
 .age-card h1 { font-size: 22px; }
+/* Its own colors: on the landing the page's are white, for the picture. */
+.age-card { color: var(--text); }
+.age-card .btn-primary { background: var(--accent); color: var(--on-accent); }
+.age-card .btn-primary:hover:not(:disabled) { background: #333; }
 .age-card p { margin: 8px 0 20px; }
 .age-card .btn-block { margin: 6px 0; }
+.age-card .age-legal { margin: 14px 0 0; }
 
 /* ---------------------------------------------------------------- buying credit (new.html) */
 .credit-bar .btn { margin-left: 6px; align-self: center; }

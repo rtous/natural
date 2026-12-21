@@ -1,6 +1,6 @@
 // The site's library of reference images: one for everyone. Admins add, rename and delete them
-// (webapp/library.html); anyone, signed in or not, can list and pick them in the New video form. The
-// form then sends the image as any other (PUT /api/uploads), so a request never depends on the
+// (webapp/library.html); anyone, signed in or not, can list and pick them in the New video form. A
+// request uses its own copy of the image (POST /api/uploads, requests.js), so it never depends on the
 // library: deleting an image changes no request.
 //
 // The browser sends the image already small, as a JPEG (webapp/js/library.js): the model never works
@@ -89,7 +89,7 @@ export async function add(request, env) {
   return json(toApi(row));
 }
 
-async function findImage(env, id) {
+export async function findImage(env, id) {
   const row = await env.DB.prepare("SELECT * FROM library WHERE id = ?").bind(id).first();
   if (!row) fail(404, "This image isn't in the library (any more).");
   return row;

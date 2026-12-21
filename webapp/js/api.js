@@ -34,13 +34,13 @@
  *   libraryUrl(id, "image" | "thumb") -> url       GET /api/library/:id/image|thumb   (no sign-in needed)
  *
  * Every request belongs to a (free) account: it's where its progress and video are.
- *   createRequest(form)   -> request   PUT /api/uploads (each image, and the reference video), then POST /api/requests
+ *   createRequest(form)   -> request   POST /api/uploads (each image; PUT for the user's own files, if allowed), then POST /api/requests
  *                                             (its price is taken from the account's credit)
  *   listRequests({active})-> request[] GET    /api/requests[?active=1]      (the signed-in user's; active: queued/running only)
  *   cancelRequest(id)     -> request   POST   /api/requests/:id/cancel
  *   deleteRequest(id)                  DELETE /api/requests/:id
  *   videoUrl(request)     -> url       GET    /api/requests/:id/video
- *   createImage(input, images) -> request   PUT /api/uploads (each reference image), then POST /api/requests
+ *   createImage(input, images) -> request   POST /api/uploads (each reference image), then POST /api/requests
  *                                             {media: "image", input[, image_use: "reference", upload_ids, references]}
  *                                             (free at Low quality; references: Max only, on Ref2VA)
  *   imageUrl(request, inline) -> url   GET    /api/requests/:id/image[?inline=1]
@@ -123,6 +123,10 @@ const API = (() => {
                              credentials: "same-origin", keepalive: true }).catch(() => {});
     } catch { /* never */ }
   }
+
+  /** Puts a request's image (or video) on the server: copied there from its source (js/refs.js), or,
+   * a file of the user's own, uploaded. Returns {id}. */
+  const sendFile = (i) => (i.source ? call("POST", "/api/uploads", i.source) : call("PUT", "/api/uploads", dataUrlToBlob(i.dataUrl)));
 
   function dataUrlToBlob(dataUrl) {
     const [head, b64] = dataUrl.split(",");
@@ -218,10 +222,10 @@ const API = (() => {
       location.href = url;
     },
 
-    // The images go first (their bytes, to R2), then the request with the uploads' ids.
+    // The images go first (sendFile), then the request with the uploads' ids.
     async createRequest(form) {
       const { images, image_use, video, ...input } = form;
-      const ups = await Promise.all([...images, ...(video ? [video] : [])].map((i) => call("PUT", "/api/uploads", dataUrlToBlob(i.dataUrl))));
+      const ups = await Promise.all([...images, ...(video ? [video] : [])].map(sendFile));
       const references = images.map(({ name, width, height, thumb }) => ({ name, width, height, thumb }));
       const ids = ups.map((u) => u.id);
       const body = { input, image_use, upload_ids: ids.slice(0, images.length), references };
@@ -234,7 +238,7 @@ const API = (() => {
 
     async createImage(input, images = []) {
       if (!images.length) return call("POST", "/api/requests", { media: "image", input });
-      const ups = await Promise.all(images.map((i) => call("PUT", "/api/uploads", dataUrlToBlob(i.dataUrl))));
+      const ups = await Promise.all(images.map(sendFile));
       return call("POST", "/api/requests", { media: "image", input, image_use: "reference", upload_ids: ups.map((u) => u.id),
         references: images.map(({ name, width, height, thumb }) => ({ name, width, height, thumb })) });
     },

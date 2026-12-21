@@ -6,13 +6,16 @@ import { archiveRequests } from "./admin.js";
 import { requireUser } from "./auth.js";
 import { logAndFail, logError, pruneErrors } from "./errors.js";
 import { reconcile } from "./stripe.js";
+import { findImage } from "./library.js";
 import { charge, imagePriceCents, priceCents, tier } from "./credit.js";
 import { ACTIVE, applyJob, cancelJob, endpointFor, endpointOf, jobsInProgress, mediaOf, refreshFromRunpod, runJob, save } from "./runpod.js";
 import { fail, json, newId, now, origin, readJson, sign, verify } from "./util.js";
 import "../../webapp/js/guides.js"; // the guided prompts, shared with the form: a plain script, sets globalThis.Guides
-import "../../webapp/js/minors.js"; // the words that refer to minors, shared too: sets globalThis.Minors
+import "../../webapp/js/minors.js"; // the prompts that are refused, shared too: rules.js needs minors.js before it
+import "../../webapp/js/rules.js";
+import "../../webapp/js/uploads.js"; // whether users can send files of their own
 
-const { Guides, Minors } = globalThis;
+const { Guides, PromptRules, UserUploads } = globalThis;
 
 const IMAGE_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 // The browser sends reference videos already small: 320p, 24 fps, 10 s, ~1-2 MB (webapp/js/video.js).
@@ -51,9 +54,14 @@ const MAX_ASPECT = 3 * 1.06;
 
 // ---------------------------------------------------------------------------- uploads
 
-/** PUT /api/uploads, body: an image's bytes, or a reference video's (mp4). Stored in R2 as is; returns {id}. */
+/** Whether users can send their own files: webapp/js/uploads.js, or USER_UPLOADS "on" (the tests). */
+const uploadsAllowed = (env) => UserUploads.ENABLED || env.USER_UPLOADS === "on";
+
+/** PUT /api/uploads, body: an image's bytes, or a reference video's (mp4). Stored in R2 as is; returns {id}.
+ * Refused while users can't send files of their own. */
 export async function upload(request, env) {
   const user = await requireUser(request, env);
+  if (!uploadsAllowed(env)) fail(403, "Uploading files isn't available. Please choose an image from the library or one of your own images.");
   const type = (request.headers.get("content-type") || "").split(";")[0].trim();
   const isVideo = type === VIDEO_TYPE;
   const ext = isVideo ? "mp4" : IMAGE_TYPES[type];
@@ -62,17 +70,43 @@ export async function upload(request, env) {
   if (!size || !request.body) fail(411, "The file is empty.");
   if (isVideo && size > MAX_VIDEO_BYTES) fail(413, "That video is over 10 MB.");
   if (size > MAX_UPLOAD_BYTES) fail(413, "That image is over 20 MB.");
+  await checkUploadsToday(env, user);
+  return json({ id: await storeUpload(env, user, request.body, { type, ext, size }) });
+}
+
+/** POST /api/uploads {library: id} or {request: id}: a copy of a library image, or of an image the user
+ * made here, to use in a request; returns {id}, as an upload's. The file never comes from the browser. */
+export async function copyUpload(request, env) {
+  const user = await requireUser(request, env);
+  const body = await readJson(request);
+  let key;
+  if (body.library) key = (await findImage(env, String(body.library))).key;
+  else if (body.request) {
+    const row = await ownRequest(request, env, String(body.request));
+    if (mediaOf(row) !== "image" || row.status !== "completed") fail(400, "Only finished images can be used.");
+    key = row.video_key;
+  } else fail(400, "Please choose an image.");
+  await checkUploadsToday(env, user);
+  const obj = key && await env.BUCKET.get(key);
+  if (!obj) fail(404, "This image is no longer stored. Please choose another one.");
+  const [type, ext] = body.library ? ["image/jpeg", "jpg"] : ["image/png", "png"];
+  return json({ id: await storeUpload(env, user, obj.body, { type, ext, size: obj.size }) });
+}
+
+async function checkUploadsToday(env, user) {
   const day = await env.DB.prepare("SELECT COUNT(*) AS n FROM uploads WHERE user_id = ? AND created_at > ?")
     .bind(user.id, now() - 86400e3).first("n");
   // Uploads are free, unlike videos: a ceiling no real use reaches, against abuse of the storage.
   if (day >= limit(env, "MAX_UPLOADS_PER_DAY", 500)) fail(429, "Too many uploads today. Please try again tomorrow.");
+}
 
+async function storeUpload(env, user, data, { type, ext, size }) {
   const id = newId("up_");
   const key = `uploads/${id}.${ext}`;
-  await env.BUCKET.put(key, request.body, { httpMetadata: { contentType: type } });
+  await env.BUCKET.put(key, data, { httpMetadata: { contentType: type } });
   await env.DB.prepare("INSERT INTO uploads (id, user_id, key, content_type, size, created_at) VALUES (?, ?, ?, ?, ?, ?)")
     .bind(id, user.id, key, type, size, now()).run();
-  return json({ id });
+  return id;
 }
 
 /** GET /api/files/uploads/<name>?exp=&sig=: a reference image, for RunPod (signed link, no session). */
@@ -132,11 +166,12 @@ function checkLook(i) {
   return { camera, technical };
 }
 
-/** Stops a request whose prompt refers to a minor (webapp/js/minors.js). `text`: the prompt as the model
- * would get it, so with every text of the form. The admin's error log gets the term, not the prompt. */
-async function checkMinors(env, user, text, media) {
-  const term = Minors.find(text);
-  if (term) await logAndFail(env, 400, Minors.message(term), "prompt", `Refers to a minor: "${term}"`, { user_id: user.id, media });
+/** Stops a request whose prompt refers to a minor or to an act without consent (webapp/js/rules.js).
+ * `text`: the prompt as the model would get it, so with every text of the form. The admin's error log
+ * gets the words found, not the prompt. */
+async function checkRules(env, user, text, media) {
+  const broken = PromptRules.check(text);
+  if (broken) await logAndFail(env, 400, broken.message, "prompt", broken.log, { user_id: user.id, media });
 }
 
 const MAX_SEED = 2 ** 31 - 1; // as the forms' (webapp/js/common.js, SeedField)
@@ -292,7 +327,7 @@ async function createImage(request, env, user, body) {
   if (camera) input.camera_prompt = camera;
   if (technical) input.technical_prompt = technical;
   const modelPrompt = Guides.modelPrompt({ prompt, guide, camera, technical, images: n, frames: DEFAULT_FRAMES });
-  await checkMinors(env, user, modelPrompt, "image");
+  await checkRules(env, user, modelPrompt, "image");
   const { guide: _g, camera_prompt: _c, technical_prompt: _t, ...sent } = input; // the endpoints take one prompt
   const { endpoint, job } = imageJob(env, { ...sent, prompt: modelPrompt }, n);
   if (!endpoint) fail(503, "Images aren't available yet.");
@@ -387,7 +422,7 @@ export async function create(request, env) {
   const { audio_prompt, camera_prompt, technical_prompt, guide, ...sent } = input; // the endpoint takes one prompt
   const modelPrompt = Guides.modelPrompt({ prompt: input.prompt, guide, camera: camera_prompt, technical: technical_prompt,
     audio: audio_prompt, images: uploadIds.length, video: !!refVideo, frames: input.frames });
-  await checkMinors(env, user, modelPrompt, "video");
+  await checkRules(env, user, modelPrompt, "video");
 
   await checkBusy(env);
 

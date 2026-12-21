@@ -23,7 +23,7 @@
   ];
   let example = 0;
 
-  // Up to two reference images (Reference tab), each { name, width, height, dataUrl, thumb, url } (js/refs.js).
+  // Up to two reference images (Reference tab), each { name, width, height, dataUrl, thumb, url, source } (js/refs.js).
   const refImages = [null, null];
   const slots = [...form.querySelectorAll(".slot[data-slot]")];
   let qualityBeforeRef = null; // the quality chosen before the Reference tab, to give it back
@@ -208,24 +208,26 @@
   form.addEventListener("change", render);
 
   // ---------------------------------------------------------------- reference images
-  async function loadFile(n, file) {
+  async function loadFile(n, file, source) {
     if (!file) return;
     try {
-      refImages[n] = await Refs.prepare(file);
+      refImages[n] = { ...(await Refs.prepare(file)), source };
       $("err-image").hidden = true;
       render();
     } catch (err) {
       UI.toast(err.message, "error");
     }
   }
+  Refs.showUploads(form);
   slots.forEach((slot, n) => {
     const input = slot.querySelector("input[type=file]");
     const dz = slot.querySelector(".dropzone");
+    slot.querySelector('[data-act="remove"]').addEventListener("click", (e) => { e.preventDefault(); refImages[n] = null; render(); });
+    slot.querySelector('[data-act="library"]').addEventListener("click", () => Refs.library((f, source) => loadFile(n, f, source)));
+    slot.querySelector('[data-act="mine"]').addEventListener("click", () => Refs.mine((f, source) => loadFile(n, f, source)));
+    if (!UserUploads.ENABLED) return;
     input.addEventListener("change", () => { loadFile(n, input.files[0]); input.value = ""; });
     slot.querySelector('[data-act="change"]').addEventListener("click", (e) => { e.preventDefault(); input.click(); });
-    slot.querySelector('[data-act="remove"]').addEventListener("click", (e) => { e.preventDefault(); refImages[n] = null; render(); });
-    slot.querySelector('[data-act="library"]').addEventListener("click", () => Refs.library((f) => loadFile(n, f)));
-    slot.querySelector('[data-act="mine"]').addEventListener("click", () => Refs.mine((f) => loadFile(n, f)));
     ["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("drag"); }));
     ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("drag"); }));
     dz.addEventListener("drop", (e) => loadFile(n, e.dataTransfer.files[0]));
@@ -314,16 +316,16 @@
   }
 
   // ---------------------------------------------------------------- submit
-  /** The user's texts refer to a minor (js/minors.js): says so by the prompt. The backend checks it too. */
-  function refersToMinor(s, guide) {
-    const term = Minors.find([...(guide ? Object.values(Guides.pick(guide.id, guides.fields)) : [s.prompt]),
+  /** The user's texts are against the rules (js/rules.js): says so by the prompt. The backend checks it too. */
+  function againstRules(s, guide) {
+    const broken = PromptRules.check([...(guide ? Object.values(Guides.pick(guide.id, guides.fields)) : [s.prompt]),
       s.camera_prompt, s.technical_prompt].join("\n"));
-    if (!term) return false;
+    if (!broken) return false;
     const box = $(guide ? "err-guide" : "err-prompt");
-    box.textContent = Minors.message(term);
+    box.textContent = broken.message;
     box.hidden = false;
     box.scrollIntoView({ behavior: "smooth", block: "center" });
-    API.reportError(`Refers to a minor: "${term}"`, "prompt");
+    API.reportError(broken.log, "prompt");
     return true;
   }
 
@@ -349,7 +351,7 @@
       prompt.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
-    if (refersToMinor(s, guide)) return;
+    if (againstRules(s, guide)) return;
     // Signed out: a free account first, then back here with the form filled in, to press Generate.
     const user = API.currentUser();
     if (!user) {
@@ -413,7 +415,7 @@
   if (kept?.user && kept.user !== API.currentUser()?.email) Kept.clear();
   else if (kept) {
     prompt.value = kept.ui.prompt || "";
-    (kept.ui.images || []).forEach((i, n) => (refImages[n] = i && { ...i, url: i.dataUrl }));
+    (kept.ui.images || []).forEach((i, n) => (refImages[n] = Refs.allowed(i) ? { ...i, url: i.dataUrl } : null));
     if (kept.ui.guides) Object.assign(guides, kept.ui.guides);
     SeedField.restore(kept.ui.seed);
     if (kept.ui.camera != null) cameraPrompt.value = kept.ui.camera;

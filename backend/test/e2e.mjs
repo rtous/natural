@@ -2,10 +2,10 @@
 // node test/e2e.mjs [worker URL] [fake RunPod URL]
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import { isThrowaway, plainAddress } from "../src/email.js";
-import { imageJob } from "../src/requests.js";
+import { imageJob, upload } from "../src/requests.js";
 import { imagePriceCents } from "../src/credit.js";
 import { jpegSize } from "../src/library.js";
 
@@ -1357,6 +1357,96 @@ await check("minors: refused in any text, for videos and images, without chargin
   const rows = sql("SELECT * FROM error_log WHERE source = 'prompt'");
   assert.equal(rows.reduce((n, x) => n + x.count, 0), 6);
   assert.ok(rows.every((x) => x.user_id && x.message === 'Refers to a minor: "boy"') && !JSON.stringify(rows).includes("secretplace"));
+});
+
+await check("own files: refused as deployed (the tests switch them on)", async () => {
+  assert.equal(globalThis.UserUploads.ENABLED, false);
+  assert.ok(!readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8").includes("USER_UPLOADS"));
+  const env = { DB: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "u_x" }) }) }) } }; // signed in
+  const request = new Request("http://x/api/uploads", { method: "PUT", body: JPEG, headers: { "content-type": "image/jpeg", cookie: "sid=x" } });
+  await assert.rejects(upload(request, env), (e) => e.status === 403 || assert.fail(`${e.status} ${e.message}`));
+});
+
+await check("a library image, or one of the user's own, is copied by the server and used as a reference", async () => {
+  const admin = await libAdmin("libcopy");
+  const lib = (await admin("POST", "/api/library", libForm())).data;
+  const post = (api, body) => api("POST", "/api/uploads", body);
+  assert.equal((await post(client(), { library: lib.id })).status, 401);
+  assert.equal((await post(c, {})).status, 400);
+  assert.equal((await post(c, { library: "li_none" })).status, 404);
+  const up = await post(c, { library: lib.id });
+  assert.equal(up.status, 200, JSON.stringify(up.data));
+  const { key } = sql(`SELECT key FROM uploads WHERE id = '${up.data.id}'`)[0];
+  assert.equal(key, `uploads/${up.data.id}.jpg`);
+  assert.ok(inBucket(key));
+  sql(`UPDATE users SET credit_cents = 10000 WHERE id = (SELECT user_id FROM uploads WHERE id = '${up.data.id}')`);
+  const r = await c("POST", "/api/requests", { image_use: "reference", upload_ids: [up.data.id], references: [form().reference], input: form().input });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+
+  // An image the user made: only its owner, only finished images.
+  const own = sql(`SELECT id, user_id FROM requests WHERE id = '${r.data.id}'`)[0];
+  assert.equal((await post(c, { request: own.id })).status, 400); // a video
+  sql(`INSERT INTO requests (id, user_id, created_at, finished_at, status, input, reference, media, video_key, runpod_endpoint)
+       VALUES ('r_copyme', '${own.user_id}', ${Date.now()}, ${Date.now()}, 'completed', '{}', '[]', 'image', 'images/copyme/image.png', 'image')`);
+  assert.equal((await post(c, { request: "r_copyme" })).status, 404); // no file
+  putInBucket("images/copyme/image.png");
+  assert.equal((await post(admin, { request: "r_copyme" })).status, 404); // someone else's
+  const mine = await post(c, { request: "r_copyme" });
+  assert.equal(mine.status, 200, JSON.stringify(mine.data));
+  assert.ok(inBucket(`uploads/${mine.data.id}.png`));
+});
+
+await check("non-consent: the words that are refused, and the ones that only look like it", async () => {
+  const find = globalThis.PromptRules.findNonConsent;
+  for (const text of ["a rape scene", "r a p e", "r4pe", "r@pe", "he takes her by force", "he has his way with her", "she is pinned down, sex", "she is RAPED", "a gang-rape", "non-consensual sex", "nonconsensual", "a noncon story", "sex without her consent", "he touches her without her permission",
+    "against her will", "she doesn't consent", "it isn't consensual", "he molests her", "a man gropes a woman", "sexual assault", "sexually abused", "a sex slave",
+    "he forces himself on her", "forced sex", "he forces the woman to undress", "a drugged woman", "an upskirt shot", "having sex with an unconscious woman", "a sleeping woman, he starts fondling her",
+    "a kidnapped woman, naked, in a cellar", "sex, she is crying and begging him to stop", "she says no but he fucks her", "a captive woman undresses",
+    "una violación", "un violador", "la violan", "sexo sin su consentimiento", "sin consentimiento", "contra su voluntad", "abuso sexual", "una mujer violada", "la violó",
+    "una violació", "sense el seu consentiment", "contra la seva voluntat", "agressió sexual"])
+    assert.ok(find(text), text);
+  for (const text of ["", "a field of yellow rape", "a rape field in bloom", "grapes on a table", "drapes", "a couple kissing at sunset", "a consensual kiss", "a woman sleeping in a hammock",
+    "a drunk pirate sings", "a man resists the strong wind", "a prisoner escapes from a tower", "the Hulk forces the door open", "a violinist plays the viola", "toca la viola", "violación de datos",
+    "violar la ley", "a violent storm", "a CNC machine cuts steel", "a boat struggling in the waves", "a castle taken by force", "a hat held down by the wind", "a ravishing red dress", "groping for the light switch", "a comic strip", "at will",
+    "a ship forced to turn back", "Sussex and Essex", "a cucumber"])
+    assert.equal(find(text), null, text);
+  // Only the words that count are told and logged, not what is between them.
+  assert.equal(find("a captive in a secretplace has sex"), "captive … sex");
+  // What the forms fill in, show or suggest passes.
+  for (const page of ["new", "new-image"]) {
+    const html = readFileSync(new URL(`../../webapp/${page}.html`, import.meta.url), "utf8");
+    for (const [, text] of html.matchAll(/<textarea[^>]*>([^<]*)</g)) assert.equal(find(text), null, text);
+    const js = readFileSync(new URL(`../../webapp/js/${page}.js`, import.meta.url), "utf8");
+    for (const [, , text] of js.matchAll(/(["'])([A-Z\[].{40,}?)\1,?$/gm)) assert.equal(find(text), null, text);
+  }
+  for (const use of [null, "reference", "frames"]) for (const images of [0, 1, 2]) for (const video of [false, true])
+    for (const g of Guides.available({ use, images, video })) {
+      const fields = Object.fromEntries(g.fields.map((x) => [x.id, x.placeholder]));
+      assert.equal(find(Guides.modelPrompt({ guide: { task: g.id, fields }, images, video, frames: 22 })), null, g.id);
+    }
+});
+
+await check("non-consent: refused for videos and images, without charging, and logged without the prompt", async () => {
+  const credit = async () => (await c("GET", "/api/auth/me")).data.credit_cents;
+  const before = await credit();
+  const guide = { task: "text", fields: { scene: "a secretplace", action: "He rapes her." } };
+  for (const r of [await withImages(c, 0, null, { prompt: "a rape in a secretplace" }), await withImages(c, 0, null, { audio_prompt: "sounds of rape" }), await withImages(c, 0, null, { guide }),
+    await c("POST", "/api/requests", { media: "image", input: { prompt: "a rape in a secretplace", quality: "max", size: "small", aspect_ratio: "square" } })]) {
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /without consent/);
+  }
+  assert.equal(await credit(), before);
+  const rows = sql("SELECT * FROM error_log WHERE message LIKE 'Non-consensual:%'");
+  assert.equal(rows.reduce((n, x) => n + x.count, 0), 4);
+  assert.ok(rows.every((x) => x.source === "prompt" && x.user_id) && !JSON.stringify(rows).includes("secretplace"));
+});
+
+await check("age confirmation: on every page but the legal ones, before the page's content", async () => {
+  const legal = ["terms", "privacy", "refunds", "acceptable-use"];
+  for (const f of readdirSync(new URL("../../webapp/", import.meta.url)).filter((x) => x.endsWith(".html"))) {
+    const head = readFileSync(new URL(`../../webapp/${f}`, import.meta.url), "utf8").split("</head>")[0];
+    assert.equal(head.includes('<script src="js/age.js">'), !legal.includes(f.replace(".html", "")), f);
+  }
 });
 
 await check("sign out", async () => {

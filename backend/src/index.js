@@ -5,7 +5,7 @@ import { stats as adminStats } from "./admin.js";
 import { confirm, forgot, me, resend, reset, sessionUser, signIn, signOut, signUp } from "./auth.js";
 import { browserError, logError } from "./errors.js";
 import { add as libraryAdd, image as libraryImage, list as libraryList, remove as libraryRemove, rename as libraryRename } from "./library.js";
-import { cancel, create, cron, file, list, remove, upload, video, webhook } from "./requests.js";
+import { cancel, copyUpload, create, cron, file, list, remove, upload, video, webhook } from "./requests.js";
 import { checkout as creditCheckout, packs as creditPacks, webhook as stripeWebhook } from "./stripe.js";
 import { HttpError, json } from "./util.js";
 
@@ -21,6 +21,7 @@ const ROUTES = [
   ["POST", "/api/auth/reset", reset],
   ["DELETE", "/api/account", deleteAccount],
   ["PUT", "/api/uploads", upload],
+  ["POST", "/api/uploads", copyUpload],
   ["GET", "/api/requests", list],
   ["POST", "/api/requests", create],
   ["POST", `/api/requests/${ID}/cancel`, cancel],

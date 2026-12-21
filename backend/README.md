@@ -7,7 +7,8 @@ The webapp's backend: one **Cloudflare Worker** serving the pages ([`../webapp`]
 | accounts (email + password), sessions | `src/auth.js` · D1 `users`, `sessions` |
 | emails: confirming the address, forgotten password | `src/email.js` · D1 `email_tokens` |
 | deleting the account | `src/account.js` · D1 `welcome_claims` |
-| images (0 to 2 per video) and a reference video (mp4, up to 10 MB; the browser makes it small) | uploaded by the browser to R2 (`uploads/`), given to RunPod as a signed link valid 24 h |
+| **the user's own files are off since 2026-12-21** (`../webapp/js/uploads.js`; `PUT /api/uploads` answers 403) | images are copied in R2 from the library or the user's generated images (`POST /api/uploads` with `{library: id}` or `{request: id}`) |
+| when on: images (0 to 2 per video) and a reference video (mp4, up to 10 MB; the browser makes it small) | uploaded by the browser to R2 (`uploads/`), given to RunPod as a signed link valid 24 h |
 | video and image requests | `src/requests.js` · D1 `requests` (`media`: video or image) |
 | RunPod: jobs, status, progress, cancel | `src/runpod.js` |
 | videos | written to R2 by the endpoint (`<job id>/video.mp4`), streamed to their owner only |

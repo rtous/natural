@@ -56,7 +56,7 @@
         <div class="alert alert-danger" id="rules" role="note">
           <div class="alert-icon">⚠</div>
           <div>
-            <b>Prohibited content:</b> content involving minors, depictions of violence, and images or videos of real individuals, whether in their original or altered form.
+            <b>Prohibited content:</b> content involving minors, rape or any other non-consensual act, depictions of violence, and images or videos of real individuals, whether in their original or altered form.
             Requests that violate these terms will be refused and <b>may be reported to the competent authorities</b>.
             For full details, please consult our <a href="acceptable-use.html">Acceptable Use Policy</a>.
           </div>
@@ -77,16 +77,19 @@
               <label class="dropzone">
                 <input type="file" accept="image/png,image/jpeg,image/webp" hidden>
                 <div class="dz-empty">
-                  <div class="dz-icon">⬆</div>
-                  <div><b>Drop an image</b> or <span class="link">browse</span></div>
-                  <div class="muted small">JPG, PNG or WebP, up to 20 MB</div>
+                  <div data-upload hidden>
+                    <div class="dz-icon">⬆</div>
+                    <div><b>Drop an image</b> or <span class="link">browse</span></div>
+                    <div class="muted small">JPG, PNG or WebP, up to 20 MB</div>
+                  </div>
+                  <div class="muted small" data-no-upload>No image chosen</div>
                 </div>
                 <div class="dz-filled" hidden>
                   <img alt="">
                   <div class="dz-info">
                     <div class="dz-name"></div>
                     <div class="muted small dz-meta"></div>
-                    <button type="button" class="btn btn-ghost btn-sm" data-act="change">Change</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-act="change" data-upload hidden>Change</button>
                     <button type="button" class="btn btn-ghost btn-sm" data-act="remove">Remove</button>
                   </div>
                 </div>
@@ -101,16 +104,19 @@
               <label class="dropzone">
                 <input type="file" accept="image/png,image/jpeg,image/webp" hidden>
                 <div class="dz-empty">
-                  <div class="dz-icon">⬆</div>
-                  <div><b>Drop an image</b> or <span class="link">browse</span></div>
-                  <div class="muted small">JPG, PNG or WebP, up to 20 MB</div>
+                  <div data-upload hidden>
+                    <div class="dz-icon">⬆</div>
+                    <div><b>Drop an image</b> or <span class="link">browse</span></div>
+                    <div class="muted small">JPG, PNG or WebP, up to 20 MB</div>
+                  </div>
+                  <div class="muted small" data-no-upload>No image chosen</div>
                 </div>
                 <div class="dz-filled" hidden>
                   <img alt="">
                   <div class="dz-info">
                     <div class="dz-name"></div>
                     <div class="muted small dz-meta"></div>
-                    <button type="button" class="btn btn-ghost btn-sm" data-act="change">Change</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-act="change" data-upload hidden>Change</button>
                     <button type="button" class="btn btn-ghost btn-sm" data-act="remove">Remove</button>
                   </div>
                 </div>
@@ -320,6 +326,8 @@
   <script src="js/common.js"></script>
   <script src="js/guides.js"></script>
   <script src="js/minors.js"></script>
+  <script src="js/rules.js"></script>
+  <script src="js/uploads.js"></script>
   <script src="js/refs.js"></script>
   <script src="js/new-image.js"></script>
 </body>

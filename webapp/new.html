@@ -56,7 +56,7 @@
         <div class="alert alert-danger" id="rules" role="note">
           <div class="alert-icon">⚠</div>
           <div>
-            <b>Prohibited content:</b> content involving minors, depictions of violence, and images or videos of real individuals, whether in their original or altered form.
+            <b>Prohibited content:</b> content involving minors, rape or any other non-consensual act, depictions of violence, and images or videos of real individuals, whether in their original or altered form.
             Requests that violate these terms will be refused and <b>may be reported to the competent authorities</b>.
             For full details, please consult our <a href="acceptable-use.html">Acceptable Use Policy</a>.
           </div>
@@ -64,8 +64,8 @@
 
         <!-- 1. Images -->
         <section class="card" id="images">
-          <h2><span class="step">1</span> Images and video <span class="tag">Optional</span></h2>
-          <p class="muted small">Make your video from your prompt alone, or add images or a video to guide the result.</p>
+          <h2><span class="step">1</span> Images <span class="tag">Optional</span></h2>
+          <p class="muted small">Make your video from your prompt alone, or add images to guide the result: from the library, or made with <a href="new-image.html">New image</a>.</p>
           <div class="segmented" id="use">
             <label><input type="radio" name="use" value="reference" checked><span>References</span></label>
             <label><input type="radio" name="use" value="none"><span>Prompt only</span></label>
@@ -78,16 +78,19 @@
               <label class="dropzone">
                 <input type="file" accept="image/png,image/jpeg,image/webp" hidden>
                 <div class="dz-empty">
-                  <div class="dz-icon">⬆</div>
-                  <div><b>Drop an image</b> or <span class="link">browse</span></div>
-                  <div class="muted small">JPG, PNG or WebP, up to 20 MB</div>
+                  <div data-upload hidden>
+                    <div class="dz-icon">⬆</div>
+                    <div><b>Drop an image</b> or <span class="link">browse</span></div>
+                    <div class="muted small">JPG, PNG or WebP, up to 20 MB</div>
+                  </div>
+                  <div class="muted small" data-no-upload>No image chosen</div>
                 </div>
                 <div class="dz-filled" hidden>
                   <img alt="">
                   <div class="dz-info">
                     <div class="dz-name"></div>
                     <div class="muted small dz-meta"></div>
-                    <button type="button" class="btn btn-ghost btn-sm" data-act="change">Change</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-act="change" data-upload hidden>Change</button>
                     <button type="button" class="btn btn-ghost btn-sm" data-act="remove">Remove</button>
                   </div>
                 </div>
@@ -102,16 +105,19 @@
               <label class="dropzone">
                 <input type="file" accept="image/png,image/jpeg,image/webp" hidden>
                 <div class="dz-empty">
-                  <div class="dz-icon">⬆</div>
-                  <div><b>Drop an image</b> or <span class="link">browse</span></div>
-                  <div class="muted small">JPG, PNG or WebP, up to 20 MB</div>
+                  <div data-upload hidden>
+                    <div class="dz-icon">⬆</div>
+                    <div><b>Drop an image</b> or <span class="link">browse</span></div>
+                    <div class="muted small">JPG, PNG or WebP, up to 20 MB</div>
+                  </div>
+                  <div class="muted small" data-no-upload>No image chosen</div>
                 </div>
                 <div class="dz-filled" hidden>
                   <img alt="">
                   <div class="dz-info">
                     <div class="dz-name"></div>
                     <div class="muted small dz-meta"></div>
-                    <button type="button" class="btn btn-ghost btn-sm" data-act="change">Change</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-act="change" data-upload hidden>Change</button>
                     <button type="button" class="btn btn-ghost btn-sm" data-act="remove">Remove</button>
                   </div>
                 </div>
@@ -122,7 +128,7 @@
               </div>
             </div>
           </div>
-          <div class="slot slot-video" id="video-slot">
+          <div class="slot slot-video" id="video-slot" hidden>
             <div class="slot-title">Reference video (optional)</div>
             <label class="dropzone">
               <input type="file" accept="video/*" hidden>
@@ -141,7 +147,7 @@
                   <div class="dz-name"></div>
                   <div class="muted small dz-meta"></div>
                   <div class="small dz-trim" hidden></div>
-                  <button type="button" class="btn btn-ghost btn-sm" data-act="change">Change</button>
+                  <button type="button" class="btn btn-ghost btn-sm" data-act="change" data-upload hidden>Change</button>
                   <button type="button" class="btn btn-ghost btn-sm" data-act="remove">Remove</button>
                 </div>
               </div>
@@ -154,9 +160,9 @@
         <!-- 2. Prompt -->
         <section class="card">
           <h2><span class="step">2</span> Prompt</h2>
-          <p class="muted small">What do you want to make? The options depend on the files you added.</p>
+          <p class="muted small">What do you want to make? The options depend on the images you added.</p>
           <div class="option-grid two" id="guides" role="radiogroup" aria-label="Kind of video"></div>
-          <div class="hint small" id="guide-tip">The guided options write the prompt in the format recommended by the makers of the AI model, which usually gives much better results. Describe your files with some detail, in English if you can.</div>
+          <div class="hint small" id="guide-tip">The guided options write the prompt in the format recommended by the makers of the AI model, which usually gives much better results. Describe your images with some detail, in English if you can.</div>
           <div id="guide-fields"></div>
           <div class="hint warn small" id="guide-full" hidden>This works much better at Full quality. <button type="button" class="link-btn" id="switch-full">Use Full</button></div>
           <div class="field-error" id="err-guide" hidden></div>
@@ -379,7 +385,7 @@
           <button type="submit" class="btn btn-primary btn-block" id="submit">Generate</button>
           <p class="muted small center" id="sum-pay-note" hidden>Signing up is <b>free, and you get $10 of credit</b> when you confirm your email. Your account is where you follow your video's progress and download it.</p>
           <p class="muted small center">Requests are processed in order. You can cancel yours until it finishes.</p>
-          <p class="muted small center">Your video is kept for <b>24 hours</b> after it's ready, then deleted with your prompt. The files you upload are deleted as soon as it's done.</p>
+          <p class="muted small center">Your video is kept for <b>24 hours</b> after it's ready, then deleted with your prompt. The copies of the images you chose are deleted as soon as it's done.</p>
         </div>
       </aside>
     </form>
@@ -411,6 +417,8 @@
   <script src="js/video.js"></script>
   <script src="js/guides.js"></script>
   <script src="js/minors.js"></script>
+  <script src="js/rules.js"></script>
+  <script src="js/uploads.js"></script>
   <script src="js/refs.js"></script>
   <script src="js/new.js"></script>
 </body>

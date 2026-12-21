@@ -79,5 +79,5 @@ globalThis.Minors = (() => {
   const message = (term) => `Your prompt seems to refer to a minor (“${term}”). Content involving minors isn't allowed. ` +
     "If you mean an adult, please use words like “man” or “woman”.";
 
-  return { find, message };
+  return { find, message, normalize, words }; // the last two for js/rules.js
 })();

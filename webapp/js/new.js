@@ -17,14 +17,14 @@
 
   // Up to two images, in two slots, used as references or as the video's first and last frame. The
   // backend picks the model: references -> Ref2VA; frames, or nothing at all -> FL2VA.
-  const images = [null, null]; // each { name, width, height, dataUrl, thumb, url }
+  const images = [null, null]; // each { name, width, height, dataUrl, thumb, url, source } (source: js/refs.js)
   const slots = [...form.querySelectorAll(".slot[data-slot]")];
 
   const TEXT = {
     reference: {
       use: "The people, objects or places the video should feature. The model places them freely in a new scene.",
       slots: ["Image 1", "Image 2 (optional)"],
-      prompt: "Describe the subject as it looks in the image, then what happens. Refer to your files as “image 1”, “image 2” and “video 1”.",
+      prompt: "Describe the subject as it looks in the image, then what happens. Refer to your images as “image 1” and “image 2”.",
       placeholder: 'The woman in image 1 walks along a beach at sunset, smiles at the camera and says "What a beautiful evening."',
       example: 'The person in image 1 walks slowly toward the camera along a city street at dusk, keeping their look and clothes from image 1, then stops, smiles and says "Good evening."',
     },
@@ -53,7 +53,7 @@
       example: 'The scene comes to life: a light breeze moves the hair and the clothes, the camera slowly moves closer, and the light gets warmer.',
     },
     none: {
-      use: "No images or video: the video is made from your prompt alone, so describe everything in it.",
+      use: "No images: the video is made from your prompt alone, so describe everything in it.",
       prompt: "Describe the whole scene: who or what is in it, the place, what happens and the camera.",
       placeholder: 'A red fox walks through a snowy forest at dawn, stops and looks at the camera. The camera follows it at ground level.',
       example: 'A small wooden boat drifts on a misty lake at sunrise, seen from the shore. The camera slowly moves toward it as the fog clears.',
@@ -142,7 +142,7 @@
   }
 
   // ---------------------------------------------------------------- images
-  function loadFile(n, file) {
+  function loadFile(n, file, source) {
     if (!file) return;
     if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return UI.toast("Please use a JPG, PNG or WebP image.", "error");
     if (file.size > 20 * 1024 * 1024) return UI.toast("That image is over 20 MB.", "error");
@@ -159,6 +159,7 @@
         dataUrl: scaled(img, 1024, 0.9, "short"),
         thumb: scaled(img, 240, 0.8),
         url,
+        source,
       };
       $("err-image").hidden = true;
       // Preselect the closest standard shape for "Choose a shape".
@@ -183,15 +184,17 @@
     return c.toDataURL("image/jpeg", q);
   }
 
+  Refs.showUploads(form);
   slots.forEach((slot, n) => {
     const input = slot.querySelector("input[type=file]");
     const dz = slot.querySelector(".dropzone");
+    slot.querySelector('[data-act="remove"]').addEventListener("click", (e) => { e.preventDefault(); images[n] = null; $("err-image").hidden = true; render(); });
+    if (!UserUploads.ENABLED) return;
     input.addEventListener("change", () => {
       loadFile(n, input.files[0]);
       input.value = ""; // so the same file can be chosen again after removing it
     });
     slot.querySelector('[data-act="change"]').addEventListener("click", (e) => { e.preventDefault(); input.click(); });
-    slot.querySelector('[data-act="remove"]').addEventListener("click", (e) => { e.preventDefault(); images[n] = null; $("err-image").hidden = true; render(); });
     ["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("drag"); }));
     ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("drag"); }));
     dz.addEventListener("drop", (e) => loadFile(n, e.dataTransfer.files[0]));
@@ -200,8 +203,8 @@
   // ---------------------------------------------------------------- the library and the user's images
   // js/refs.js: the picked image comes back as a file, taken as if the user had chosen it.
   slots.forEach((slot, n) => {
-    slot.querySelector('[data-act="library"]').addEventListener("click", () => Refs.library((f) => loadFile(n, f)));
-    slot.querySelector('[data-act="mine"]').addEventListener("click", () => Refs.mine((f) => loadFile(n, f)));
+    slot.querySelector('[data-act="library"]').addEventListener("click", () => Refs.library((f, source) => loadFile(n, f, source)));
+    slot.querySelector('[data-act="mine"]').addEventListener("click", () => Refs.mine((f, source) => loadFile(n, f, source)));
   });
 
   // "Prompt only": the files are set aside, not deleted, and come back with the other tabs. Meanwhile
@@ -226,7 +229,7 @@
 
   // ---------------------------------------------------------------- video
   async function loadVideo(file) {
-    if (!file) return;
+    if (!file || !UserUploads.ENABLED) return;
     if (!file.type.startsWith("video/") && !/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name)) return UI.toast("Please use a video file.", "error");
     preparing = file;
     showProgress(0);
@@ -253,7 +256,7 @@
     videoSlot.querySelector(".progress span").style.width = `${p * 100}%`;
   }
 
-  {
+  if (UserUploads.ENABLED) {
     const input = videoSlot.querySelector("input[type=file]");
     const dz = videoSlot.querySelector(".dropzone");
     input.addEventListener("change", () => { const f = input.files[0]; input.value = ""; loadVideo(f); });
@@ -390,7 +393,7 @@
       slot.querySelector(".dz-name").textContent = i.name;
       slot.querySelector(".dz-meta").textContent = `${i.width}×${i.height} · ${Shapes.describe(i.width, i.height)} · ${Shapes.ratioLabel(i.width, i.height)}`;
     });
-    videoSlot.hidden = use !== "reference";
+    videoSlot.hidden = use !== "reference" || !UserUploads.ENABLED;
     const [empty, busy] = videoSlot.querySelectorAll(".dz-empty");
     empty.hidden = !!(video || preparing);
     busy.hidden = !preparing;
@@ -610,16 +613,16 @@
   }
 
   // ---------------------------------------------------------------- submit
-  /** The user's texts refer to a minor (js/minors.js): says so by the prompt. The backend checks it too. */
-  function refersToMinor(s, guide) {
-    const term = Minors.find([...(guide ? Object.values(Guides.pick(guide.id, guides.fields)) : [s.prompt]),
+  /** The user's texts are against the rules (js/rules.js): says so by the prompt. The backend checks it too. */
+  function againstRules(s, guide) {
+    const broken = PromptRules.check([...(guide ? Object.values(Guides.pick(guide.id, guides.fields)) : [s.prompt]),
       s.camera_prompt, s.technical_prompt, s.audio_prompt].join("\n"));
-    if (!term) return false;
+    if (!broken) return false;
     const box = $(guide ? "err-guide" : "err-prompt");
-    box.textContent = Minors.message(term);
+    box.textContent = broken.message;
     box.hidden = false;
     box.scrollIntoView({ behavior: "smooth", block: "center" });
-    API.reportError(`Refers to a minor: "${term}"`, "prompt");
+    API.reportError(broken.log, "prompt");
     return true;
   }
 
@@ -639,7 +642,7 @@
       (!imagesOk ? $("images") : guide ? $("err-guide") : prompt).scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
-    if (refersToMinor(s, guide)) return;
+    if (againstRules(s, guide)) return;
     const request = {
       ...toInput(s),
       seed: SeedField.value(),
@@ -715,8 +718,8 @@
       const r = form.querySelector(`input[name="${name}"][value="${value}"]`);
       if (r) r.checked = true;
     }
-    (ui.images || []).forEach((i, n) => (images[n] = i && { ...i, url: i.dataUrl }));
-    video = ui.video ? { ...ui.video, url: ui.video.dataUrl } : null;
+    (ui.images || []).forEach((i, n) => (images[n] = Refs.allowed(i) ? { ...i, url: i.dataUrl } : null));
+    video = ui.video && UserUploads.ENABLED ? { ...ui.video, url: ui.video.dataUrl } : null;
   }
 
   SeedField.init(() => render());
@@ -741,7 +744,7 @@
       if (!item) return UI.toast("That image isn't in the library any more.", "error");
       form.querySelector('input[name="use"][value="reference"]').checked = true;
       const n = images[0] && !images[1] ? 1 : 0;
-      return Refs.libraryFile(item).then((f) => loadFile(n, f));
+      return Refs.libraryFile(item).then((f) => loadFile(n, f, { library: item.id }));
     }).catch((err) => UI.toast(err.message, "error"));
   }
 
@@ -752,7 +755,7 @@
       const r = rs.find((x) => x.id === fromImage && Refs.isImage(x));
       if (!r) return UI.toast("That image is no longer available.", "error");
       form.querySelector('input[name="use"][value="reference"]').checked = true;
-      return Refs.mineFile(r).then((f) => loadFile(0, f));
+      return Refs.mineFile(r).then((f) => loadFile(0, f, { request: r.id }));
     }).catch((err) => UI.toast(err.message || "Couldn't load your image.", "error"));
   }
 

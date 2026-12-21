@@ -2,8 +2,9 @@
 // from the site's library (library.html) or from the user's own generated images (and, for the Video
 // editor, videos). The dialog is made
 // here, so a page only needs this script. A picked image becomes a File, taken as if the user had
-// chosen it: it's uploaded with the request like any other, so the request never depends on where
-// it came from (a library image deleted later, or a generated one deleted after 24 h).
+// chosen it, with its source ({library: id} or {request: id}): when the request is sent the server
+// makes its own copy from there, so the request never depends on it (a library image deleted later,
+// or a generated one deleted after 24 h). Files of the user's own: only if js/uploads.js allows them.
 const Refs = (() => {
   // ---------------------------------------------------------------- preparing a file
   /** A JPEG copy whose long edge (or short edge, with edge "short") is at most `max` px. */
@@ -32,6 +33,15 @@ const Refs = (() => {
       img.src = url;
     });
   }
+
+  /** Shows a form's upload controls, or takes its file inputs away (js/uploads.js). */
+  function showUploads(form) {
+    if (!UserUploads.ENABLED) return form.querySelectorAll("input[type=file]").forEach((x) => x.remove());
+    form.querySelectorAll("[data-upload]").forEach((x) => (x.hidden = false));
+    form.querySelectorAll("[data-no-upload]").forEach((x) => (x.hidden = true));
+  }
+  /** Whether an image kept with a form can still be used: one uploaded before that was switched off can't. */
+  const allowed = (i) => !!i && (UserUploads.ENABLED || !!i.source);
 
   // ---------------------------------------------------------------- where an image comes from
   /** A finished image of the user's (new-image.html). */
@@ -65,8 +75,8 @@ const Refs = (() => {
   }
 
   /** Opens the dialog: load() -> items; each shown with thumb(item) and label(item); picking one
-   * calls toFile(item), then onFile(file) and closes. */
-  async function open({ title, note, empty, load, thumb, label, toFile }, onFile) {
+   * calls toFile(item), then onFile(file, source(item)) and closes. */
+  async function open({ title, note, empty, load, thumb, label, toFile, source = () => null }, onFile) {
     const d = theDialog();
     d.querySelector("#refs-title").textContent = title;
     d.querySelector("#refs-note").innerHTML = note;
@@ -90,9 +100,10 @@ const Refs = (() => {
       if (!b || b.classList.contains("busy")) return;
       b.classList.add("busy");
       try {
-        const file = await toFile(items[Number(b.dataset.i)]);
+        const item = items[Number(b.dataset.i)];
+        const file = await toFile(item);
         d.close();
-        onFile(file);
+        onFile(file, source(item));
       } catch (err) {
         UI.toast(err.message, "error");
       }
@@ -104,7 +115,7 @@ const Refs = (() => {
   const library = (onFile) => open({
     title: "Library", note: "Reference images ready to use.", empty: "The library is empty for now.",
     load: async () => (await API.listLibrary()).images,
-    thumb: (i) => API.libraryUrl(i.id, "thumb"), label: (i) => i.name, toFile: libraryFile,
+    thumb: (i) => API.libraryUrl(i.id, "thumb"), label: (i) => i.name, toFile: libraryFile, source: (i) => ({ library: i.id }),
   }, onFile);
 
   /** The user's own finished images (signed in only). */
@@ -113,7 +124,7 @@ const Refs = (() => {
     note: 'Images you made with <a href="new-image.html">New image</a>. They\'re kept for 24 hours after they\'re made.',
     empty: 'You have no images yet. <a href="new-image.html">Make one</a>, then come back here.',
     load: async () => (await API.listRequests()).filter(isImage),
-    thumb: (r) => API.imageUrl(r, true), label: (r) => r.input.prompt || "", toFile: mineFile,
+    thumb: (r) => API.imageUrl(r, true), label: (r) => r.input.prompt || "", toFile: mineFile, source: (r) => ({ request: r.id }),
   }, onFile);
 
   /** The user's own finished videos (signed in only), for the Video editor. A video has no picture of
@@ -132,5 +143,5 @@ const Refs = (() => {
     },
   }, onFile);
 
-  return { prepare, scaled, isImage, imageName, mineFile, libraryFile, library, mine, myVideos };
+  return { prepare, scaled, showUploads, allowed, isImage, imageName, mineFile, libraryFile, library, mine, myVideos };
 })();
