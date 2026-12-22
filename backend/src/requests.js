@@ -4,19 +4,18 @@
 
 import { archiveRequests } from "./admin.js";
 import { requireUser } from "./auth.js";
-import { logAndFail, logError, pruneErrors } from "./errors.js";
+import { logError, pruneErrors } from "./errors.js";
 import { reconcile } from "./stripe.js";
 import { pruneVisitors } from "./visits.js";
+import { checkPrompt } from "./moderation.js";
 import { findImage } from "./library.js";
 import { charge, imagePriceCents, priceCents, tier } from "./credit.js";
 import { ACTIVE, applyJob, cancelJob, endpointFor, endpointOf, jobsInProgress, mediaOf, refreshFromRunpod, runJob, save } from "./runpod.js";
 import { fail, json, newId, now, origin, readJson, sign, verify } from "./util.js";
 import "../../webapp/js/guides.js"; // the guided prompts, shared with the form: a plain script, sets globalThis.Guides
-import "../../webapp/js/minors.js"; // the prompts that are refused, shared too: rules.js needs minors.js before it
-import "../../webapp/js/rules.js";
 import "../../webapp/js/uploads.js"; // whether users can send files of their own
 
-const { Guides, PromptRules, UserUploads } = globalThis;
+const { Guides, UserUploads } = globalThis;
 
 const IMAGE_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 // The browser sends reference videos already small: 320p, 24 fps, 10 s, ~1-2 MB (webapp/js/video.js).
@@ -166,14 +165,6 @@ function checkLook(i) {
   if (camera.length > 500) fail(400, "The camera prompt is too long (500 characters at most).");
   if (technical.length > 1000) fail(400, "The technical prompt is too long (1000 characters at most).");
   return { camera, technical };
-}
-
-/** Stops a request whose prompt refers to a minor or to an act without consent (webapp/js/rules.js).
- * `text`: the prompt as the model would get it, so with every text of the form. The admin's error log
- * gets the words found, not the prompt. */
-async function checkRules(env, user, text, media) {
-  const broken = PromptRules.check(text);
-  if (broken) await logAndFail(env, 400, broken.message, "prompt", broken.log, { user_id: user.id, media });
 }
 
 const MAX_SEED = 2 ** 31 - 1; // as the forms' (webapp/js/common.js, SeedField)
@@ -329,7 +320,7 @@ async function createImage(request, env, user, body) {
   if (camera) input.camera_prompt = camera;
   if (technical) input.technical_prompt = technical;
   const modelPrompt = Guides.modelPrompt({ prompt, guide, camera, technical, images: n, frames: DEFAULT_FRAMES });
-  await checkRules(env, user, modelPrompt, "image");
+  await checkPrompt(env, user, modelPrompt, "image");
   const { guide: _g, camera_prompt: _c, technical_prompt: _t, ...sent } = input; // the endpoints take one prompt
   const { endpoint, job } = imageJob(env, { ...sent, prompt: modelPrompt }, n);
   if (!endpoint) fail(503, "Images aren't available yet.");
@@ -427,7 +418,7 @@ export async function create(request, env) {
   const { audio_prompt, camera_prompt, technical_prompt, guide, ...sent } = input; // the endpoint takes one prompt
   const modelPrompt = Guides.modelPrompt({ prompt: input.prompt, guide, camera: camera_prompt, technical: technical_prompt,
     audio: audio_prompt, images: uploadIds.length, video: !!refVideo, frames: input.frames });
-  await checkRules(env, user, modelPrompt, "video");
+  await checkPrompt(env, user, modelPrompt, "video");
 
   await checkBusy(env);
 

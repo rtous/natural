@@ -31,6 +31,9 @@
   // Locally they aren't sent: wrangler dev writes them to files and logs where.
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@mandyvideos.com"] }],
 
+  // The prompt filter's language model (src/moderation.js). Always Cloudflare's, also in wrangler dev.
+  "ai": { "binding": "AI" },
+
   // Fallback for job updates (RunPod's webhook is the main way): every 5 minutes.
   "triggers": { "crons": ["*/5 * * * *"] },
 

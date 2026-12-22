@@ -105,6 +105,12 @@ Users buy **credit packs** ($10, $25, $50: `PACKS` in `src/stripe.js`) from *Add
 
 **Locally:** `npm test` runs against a fake Stripe (in `test/fake-runpod.mjs`) and signs its own webhook events. To try the real sandbox from `wrangler dev`, put `STRIPE_SECRET_KEY` in `.dev.vars` and forward events with the Stripe CLI: `stripe listen --forward-to localhost:8787/api/stripe/webhook` (it prints the `whsec_` to use as `STRIPE_WEBHOOK_SECRET`).
 
+## Prompt filter
+
+Every video and image request is checked before it is charged or sent (`checkPrompt` in `src/moderation.js`), on the whole prompt the video model would get: first by rules on words (`webapp/js/rules.js`, also in the forms), then by a language model on Cloudflare's Workers AI (binding `AI`), which answers with a forbidden subject (minors, nonconsent, incest, drugs, kidnapping, terrorism, violence, crime, hate) or `safe`. Llama 3.3 70B, and Mistral Small 3.1 if it fails; if neither gives a valid answer the request is refused (503), never sent unchecked. The admin page's errors show the subject (*Refused prompts*, `AI filter: …`), not the prompt.
+
+About $0.0002 and 0.4 s a prompt. On 2026-12-22 `node test/prompt-filter.mjs` (real models, 59 prompts to refuse and 55 to allow) had no mistakes; Llama Guard 3, made for this, missed 21 of the first 33. Run it after changing the instructions or the models. It isn't infallible, and it doesn't look at the images. `npm test` uses a fake model.
+
 ## Email
 
 Two emails, each with a link, sent with **Cloudflare Email Sending** (binding `EMAIL`) from `no-reply@mandyvideos.com`; replies go to `support@`.

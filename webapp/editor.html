@@ -33,7 +33,7 @@
   <main class="page">
     <div class="page-head">
       <h1>Video editor</h1>
-      <p class="muted">Join up to 10 videos into one. It's free, and it's done in your browser: your videos aren't uploaded.</p>
+      <p class="muted">Join up to 10 videos into one. It's free, and it's done in your browser: nothing leaves this page.</p>
     </div>
 
     <div class="layout">
@@ -100,8 +100,11 @@
       <label class="dropzone">
         <input type="file" accept="video/*" class="sr-only">
         <div class="dz-empty">
-          <div class="dz-icon">⬆</div>
-          <div><b>Drop a video</b> or <span class="link">browse</span></div>
+          <div data-upload hidden>
+            <div class="dz-icon">⬆</div>
+            <div><b>Drop a video</b> or <span class="link">browse</span></div>
+          </div>
+          <div class="muted small" data-no-upload>No video chosen</div>
         </div>
       </label>
       <div class="clip" hidden>
@@ -112,6 +115,7 @@
       <div class="dz-status muted small" role="status"></div>
       <div class="field-error" role="alert" hidden></div>
       <button type="button" class="link-btn small slot-mine" hidden>Use one of my videos</button>
+      <a class="link-btn small slot-mine slot-signin" href="signin.html" hidden>Sign in to use your videos</a>
     </div>
   </template>
 
@@ -120,6 +124,7 @@
   <script src="js/shapes.js"></script>
   <script src="js/api.js"></script>
   <script src="js/common.js"></script>
+  <script src="js/uploads.js"></script>
   <script src="js/refs.js"></script>
   <script src="js/join.js"></script>
   <script src="js/editor.js"></script>

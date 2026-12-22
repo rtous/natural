@@ -43,6 +43,12 @@ const server = http.createServer(async (req, res) => {
   const send = (code, data) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(data)); };
   let body = "";
   for await (const c of req) body += c;
+  // The prompt filter's model: "aisays X" in a prompt is its answer, "aifirstdown" fails only the first model, "aidown" both.
+  if (req.url.startsWith("/ai/")) {
+    const text = JSON.parse(body).messages.at(-1).content;
+    if (/aidown/.test(text) || (/aifirstdown/.test(text) && req.url.includes("llama"))) return send(500, {});
+    return send(200, { response: text.match(/aisays (\w+)/)?.[1] ?? "safe" });
+  }
   if (req.url === "/_jobs") return send(200, [...jobs.values()]);
   if (req.url === "/_sessions") return send(200, sessions);
   if (req.url === "/_stripe_fail" && req.method === "POST") { stripeFail = true; return send(200, {}); }

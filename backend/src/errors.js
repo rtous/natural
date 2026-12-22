@@ -9,7 +9,7 @@ const KEEP_MS = 90 * 86400e3;
 const MAX_BROWSER_PER_HOUR = 100;  // reports from pages (POST /api/errors) anyone can send
 
 /** Records an error. Never throws: logging must not break what the user is doing.
- * source: payment | generation | email | server | browser | prompt (refused: webapp/js/rules.js). */
+ * source: payment | generation | email | server | browser | prompt (refused: moderation.js). */
 export async function logError(env, source, message, { user_id = null, ...details } = {}) {
   message = String(message || "Unknown error").slice(0, 1000);
   const extra = Object.keys(details).length ? JSON.stringify(details).slice(0, 2000) : null;

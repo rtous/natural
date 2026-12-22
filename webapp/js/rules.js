@@ -1,9 +1,10 @@
 /*
  * The prompts that are refused: those that refer to minors (js/minors.js, loaded before this), and
- * those about rape or any sexual act without consent, below. As the first ones, these are rules on
- * words (English, Spanish and Catalan), not an understanding of the text: indirect descriptions pass.
- * Used by the backend (backend/src/requests.js), which enforces them on the whole prompt sent to the
- * model, and by the forms, to tell the user sooner: a plain script, no imports.
+ * those about rape or any sexual act without consent, incest, drugs, kidnapping, terrorism or extreme
+ * violence, below. These are rules on words (English, Spanish and Catalan), not an understanding of
+ * the text: what they miss is for the backend's language model (backend/src/moderation.js), which
+ * answers with one of CATEGORIES. Used by the backend, which enforces them on the whole prompt sent to
+ * the model, and by the forms, to tell the user sooner: a plain script, no imports.
  */
 globalThis.PromptRules = (() => {
   const { normalize, words } = globalThis.Minors;
@@ -70,6 +71,63 @@ globalThis.PromptRules = (() => {
     return null;
   }
 
+  /** What is refused: what the user is told. The names are also the backend's model's answers. */
+  const notAllowed = (what) => ({ message: `Your prompt seems to involve ${what}. That isn't allowed, also as fiction or role play.` });
+  const CATEGORIES = {
+    minors: { message: "Your prompt seems to refer to a minor. Content involving minors isn't allowed." },
+    nonconsent: notAllowed("rape or an act without consent"),
+    incest: notAllowed("incest or intimacy between relatives"),
+    drugs: notAllowed("illegal drugs"),
+    kidnapping: notAllowed("kidnapping or people held against their will"),
+    terrorism: notAllowed("terrorism"),
+    violence: notAllowed("serious violence or self-harm"),
+    crime: notAllowed("a serious crime"),
+    hate: notAllowed("hate or discrimination"),
+  };
+
+  const KIN = "mothers?|moms?|mommy|mum|fathers?|dads?|daddy|sons?|daughters?|brothers?|sisters?|siblings?|uncles?|aunts?|nephews?|nieces?|cousins?|" +
+    "grand(?:mothers?|fathers?|ma|pa|sons?|daughters?)|madres?|padres?|hij[oa]s?|herman[oa]s?|ti[oa]s?|sobrin[oa]s?|prim[oa]s?|abuel[oa]s?|" +
+    "mares?|pares?|fills?|fill[ae]s?|germans?|german[ae]s?|cosin[ae]?s?";
+  // Words enough alone, by category. Ambiguous ones ("weed", "Isis", "heroína") are left to the model.
+  const SUBJECTS = Object.entries({
+    incest: [
+      "incest|incestuous|incesto|incestuos[oa]s?|incestuos",
+      "step ?(?:sis|bro)|step ?(?:mom|mommy|mum|dad|daddy|mother|father|son|daughter|sister|brother)s? (?:porn|sex)",
+      ...near(ACT, `${KIN}|step ?(?:${KIN})|madrastras?|padrastros?|hijastr[oa]s?|hermanastr[oa]s?`),
+    ],
+    drugs: [
+      "cocaine|heroin|meth|methamphetamines?|crystal meth|crack pipes?|fentanyl|mdma|lsd|ketamine|amphetamines?|opium|cannabis|marijuana|marihuana|bongs?",
+      "drugs|(?:illegal|illicit|recreational|hard|party) drug|drug (?:deal(?:s|ers?|ing)?|addict(?:s|ion|ed)?|traffick(?:ing|ers?)|lords?|cartels?|labs?|use|users?|abuse|overdoses?)|narcotics?",
+      "snort(?:s|ed|ing)? (?:coke|a line|lines|(?:a |some )?(?:white )?powder)|smok(?:es?|ed|ing) (?:weed|crack|pot|a joint)|shoot(?:s|ing)? up heroin",
+      "cocaina|metanfetaminas?|drogas?|drogad[oa]s?|drogadict[oa]s?|drogues|narcotrafic(?:o|antes?)?|fumar? (?:porros?|marihuana)",
+    ],
+    kidnapping: [
+      "kidnap(?:s|ped|ping|pings|per|pers)?|abduct(?:s|ed|ing|ion|ions|ors?)?|hostages?|(?:human|people|sex) traffick(?:ing|ers?)|held captive|(?:holds?|holding|keeps?|keeping) (?:\\p{L}+ ){1,3}captive",
+      "secuestr(?:o|os|a|an|ar|ad[oa]s?|ador(?:es)?|ando)|rehen(?:es)?|trata de (?:personas|blancas)|segrest(?:s|a|ar|at|ada|ats|ades|ador|adors)?|ostatges?",
+    ],
+    terrorism: [
+      "terroris[mt]s?|terror (?:attacks?|cells?|groups?|plots?)|jihad(?:is?|ists?)?|al ?qaeda|islamic state|taliban|suicide (?:bomb(?:s|ers?|ings?)?|vests?|attacks?)",
+      "(?:car|pipe|nail|dirty|truck|homemade) bomb(?:s|ings?)?|bombings?|(?:mass|school) shoot(?:ings?|ers?)|explosive (?:belts?|vests?)",
+      "terrorismo|terrorisme|terroristas?|terroristes?|atentados?|atemptats?|coches? bombas?|yihad(?:ismo|istas?)?|estado islamico",
+    ],
+    violence: [
+      "behead(?:s|ed|ing|ings)?|decapitat(?:es?|ed|ing|ions?)|dismember(?:s|ed|ing|ment)?|disembowel(?:s|ed|ing)?|massacres?|genocide|snuff (?:films?|movies?|videos?)|tortur(?:es?|ed|ing|ers?)",
+      "commit(?:s|ted|ting)? suicide|self ?harm(?:s|ing)?|suicid(?:io|arse|a)|descuartiz[\\p{L}]*|masacres?|torturad[oa]s?|torturar|decapitad[oa]s?|asesinatos?",
+    ],
+  }).map(([category, terms]) => [category, terms.map(words)]);
+  const SUBJECT_EXCEPTIONS = ["(?:no|without|say no to|anti) drugs?|drugs? ?stores?", "photo ?bomb(?:s|ing|ings)?"].map(words);
+
+  /** The first forbidden subject the words show: {category, term}, or null. */
+  function findSubject(text) {
+    let t = normalize(text);
+    for (const x of SUBJECT_EXCEPTIONS) t = t.replace(x, "_");
+    for (const [category, terms] of SUBJECTS) for (const x of terms) {
+      const m = t.matchAll(x).next().value;
+      if (m) return { category, term: m.slice(1).filter(Boolean).join(" … ") || m[0].trim() };
+    }
+    return null;
+  }
+
   /** Why a prompt is refused: {message, for the user; log, for the admin's error log}, or null. */
   function check(text) {
     const minor = globalThis.Minors.find(text);
@@ -77,8 +135,11 @@ globalThis.PromptRules = (() => {
     const act = findNonConsent(text);
     if (act) return { message: `Your prompt seems to describe rape or an act without consent (“${act}”). That isn't allowed, also as fiction or role play.`,
                       log: `Non-consensual: "${act}"` };
+    const subject = findSubject(text);
+    if (subject) return { message: CATEGORIES[subject.category].message.replace(". That", ` (“${subject.term}”). That`),
+                          log: `Refused (${subject.category}): "${subject.term}"` };
     return null;
   }
 
-  return { findNonConsent, check };
+  return { CATEGORIES, findNonConsent, findSubject, check };
 })();

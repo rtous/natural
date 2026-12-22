@@ -59,9 +59,11 @@ See [`backend/README.md`](../backend/README.md) (`npm test`, or `wrangler dev` w
 
 **Prompts about rape or acts without consent** (`js/rules.js`): refused in the same way and in the same places. Some words are enough alone ("rape", "non-consensual", "against her will"); others only together (a sexual act near "captive", "unconscious", "begging him to stop"…). `PromptRules.check` applies both sets of rules. The same limits: misspellings and indirect descriptions pass.
 
+**Prompts about incest, drugs, kidnapping, terrorism and extreme violence** (`js/rules.js`, `SUBJECTS`): the unmistakable words are refused in the same way. What the words miss (other wordings, languages, indirect descriptions) is for the backend's language model, which also covers minors, non-consent, crime and hate: [`backend/README.md`](../backend/README.md#prompt-filter).
+
 **Age confirmation** (`js/age.js`): covers every page but the legal ones until the visitor says they are 18 or older; remembered in the browser (`mandy.age_confirmed`). A self-declaration, not an age verification.
 
-**Files of the user's own** (`js/uploads.js`): **off** since 2026-12-21. The forms take images only from the library or from the user's own generated ones; the server copies them (`POST /api/uploads`), and refuses files (`PUT /api/uploads`, 403). The reference video, which could only be uploaded, is hidden. Setting `ENABLED` to true brings it all back (and the legal pages' texts should then change). What is said below about uploads and reference videos applies when it's on. The Video editor still opens files, as it works in the browser and sends nothing.
+**Files of the user's own** (`js/uploads.js`): **off** since 2026-12-21. The forms take images only from the library or from the user's own generated ones; the server copies them (`POST /api/uploads`), and refuses files (`PUT /api/uploads`, 403). The reference video, which could only be uploaded, is hidden. Setting `ENABLED` to true brings it all back (and the legal pages' texts should then change). What is said below about uploads and reference videos applies when it's on. The Video editor follows the same switch since 2026-12-22: it only joins videos made here (it used to open files, without sending them anywhere).
 
 **Variations:** after Generate, the form is kept in the tab (`Pending` in `js/common.js`, `sessionStorage`) with its files, and New video opens filled in with it, with a *Start over* link. It is cleared on signing out and never shown to another account.
 

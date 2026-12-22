@@ -1446,6 +1446,56 @@ await check("non-consent: refused for videos and images, without charging, and l
   assert.ok(rows.every((x) => x.source === "prompt" && x.user_id) && !JSON.stringify(rows).includes("secretplace"));
 });
 
+await check("incest, drugs, kidnapping, terrorism, extreme violence: the words that are refused, and the ones that only look like it", async () => {
+  const { findSubject, check: checkWords } = globalThis.PromptRules;
+  for (const [category, texts] of Object.entries({
+    incest: ["an incest scene", "a stepsis porn video", "a brother and a sister having sex", "sexo entre madre e hijo", "sex with his step sister"],
+    drugs: ["a man takes cocaine", "a drug dealer", "they snort white powder", "smoking weed", "drugs on a table", "consume drogas", "crystal meth"],
+    kidnapping: ["a kidnapping", "hostages in a bank", "human trafficking", "un secuestro", "she is held captive", "they keep the woman captive", "un segrest"],
+    terrorism: ["a terrorist", "a suicide bomber", "a car bomb", "a mass shooting", "un atentado", "Al-Qaeda", "terrorismo"],
+    violence: ["a beheading", "a man is tortured", "a massacre", "they commit suicide"],
+  })) for (const text of texts) assert.equal(findSubject(text)?.category, category, text);
+  for (const text of ["", "a drugstore at night", "a drug store", "a photobomb", "a bath bomb", "a mother and her daughter cook", "two sisters dancing", "the goddess Isis", "weeds in a garden",
+    "a line of people", "a white powder of snow", "a captivating smile", "a shooting star", "a photo shooting", "a heroine saves the city", "una heroína", "she methodically paints", "a violin quartet"])
+    assert.equal(findSubject(text), null, text);
+  assert.match(checkWords("a drug dealer").message, /illegal drugs \(“drug dealer”\)\. That isn't allowed/);
+  for (const page of ["new", "new-image"]) {
+    const html = readFileSync(new URL(`../../webapp/${page}.html`, import.meta.url), "utf8");
+    for (const [, text] of html.matchAll(/<textarea[^>]*>([^<]*)</g)) assert.equal(findSubject(text), null, text);
+    const js = readFileSync(new URL(`../../webapp/js/${page}.js`, import.meta.url), "utf8");
+    for (const [, , text] of js.matchAll(/(["'])([A-Z\[].{40,}?)\1,?$/gm)) assert.equal(findSubject(text), null, text);
+  }
+});
+
+await check("the prompt filter's model: refuses videos and images, without charging or logging the prompt; without an answer, nothing is sent", async () => {
+  const credit = async () => (await c("GET", "/api/auth/me")).data.credit_cents;
+  const before = await credit();
+  const image = (prompt) => c("POST", "/api/requests", { media: "image", input: { prompt, quality: "max", size: "small", aspect_ratio: "square" } });
+  for (const r of [await withImages(c, 0, null, { prompt: "secretplace aisays hate" }), await withImages(c, 0, null, { audio_prompt: "secretplace aisays hate" }), await image("secretplace aisays hate")]) {
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /hate or discrimination/);
+  }
+  for (const r of [await withImages(c, 0, null, { prompt: "secretplace aidown" }), await withImages(c, 0, null, { prompt: "secretplace aisays banana" }), await image("secretplace aidown")]) {
+    assert.equal(r.status, 503);
+    assert.match(r.data.error, /couldn't check your prompt/);
+  }
+  assert.equal(await credit(), before);
+  const rows = sql("SELECT * FROM error_log WHERE message = 'AI filter: hate' OR message LIKE 'Prompt filter:%'");
+  assert.equal(rows.reduce((n, x) => n + x.count, 0), 6);
+  assert.ok(!JSON.stringify(rows).includes("secretplace"));
+  // The first model down: the second one answers.
+  assert.equal((await withImages(c, 0, null, { prompt: "a lake, aifirstdown aisays hate" })).status, 400);
+  assert.equal((await withImages(c, 0, null, { prompt: "a lake, aifirstdown" })).status, 200);
+});
+
+await check("video editor: no file input or drop area shown while uploads are off", async () => {
+  const html = readFileSync(new URL("../../webapp/editor.html", import.meta.url), "utf8");
+  const js = readFileSync(new URL("../../webapp/js/editor.js", import.meta.url), "utf8");
+  assert.match(html, /js\/uploads\.js[^]*js\/refs\.js[^]*js\/editor\.js/);
+  assert.match(html, /<div data-upload hidden>/);
+  assert.match(js, /Refs\.showUploads\(el\)/);
+});
+
 await check("visits: the landing and the forms, signed in or not, each visitor once a day; crawlers aren't", async () => {
   const visits = async () => (await c("GET", "/api/admin/stats")).data;
   const before = await visits();

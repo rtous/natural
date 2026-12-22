@@ -1,4 +1,5 @@
-// The Video editor page: for now, it joins videos, the user's own or files (js/join.js does it).
+// The Video editor page: for now, it joins videos the user made here (js/join.js does it), and
+// files too if js/uploads.js allows them.
 // Everything happens in the browser: nothing is uploaded, stored or charged.
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -29,7 +30,7 @@
     slots.forEach(({ el, clip: c }, n) => {
       const find = (x) => el.querySelector(x);
       find(".slot-name").textContent = `Video ${n + 1}`;
-      find("input").setAttribute("aria-label", `Video ${n + 1}`);
+      find("input")?.setAttribute("aria-label", `Video ${n + 1}`);
       el.querySelectorAll("button, input").forEach((x) => (x.disabled = joining));
       find(".slot-earlier").disabled = joining || n === 0;
       find(".slot-later").disabled = joining || n === slots.length - 1;
@@ -127,12 +128,14 @@
     const slot = { el, clip: null, reading: 0 };
     const input = el.querySelector("input");
     input.addEventListener("change", () => { take(slot, input.files[0]); input.value = ""; });
+    Refs.showUploads(el); // takes the input away when uploads are off
     const zone = el.querySelector(".dropzone");
-    el.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("drag"); });
+    el.addEventListener("dragover", (e) => { e.preventDefault(); if (UserUploads.ENABLED) zone.classList.add("drag"); });
     el.addEventListener("dragleave", () => zone.classList.remove("drag"));
     el.addEventListener("drop", (e) => {
-      e.preventDefault();
+      e.preventDefault(); // also when uploads are off: the browser would open the file
       zone.classList.remove("drag");
+      if (!UserUploads.ENABLED) return;
       take(slot, e.dataTransfer.files[0]);
     });
     el.querySelector(".slot-earlier").addEventListener("click", () => move(slot, -1));
@@ -140,6 +143,7 @@
     el.querySelector(".slot-remove").addEventListener("click", () => remove(slot));
     const mine = el.querySelector(".slot-mine");
     mine.hidden = !API.currentUser();
+    el.querySelector(".slot-signin").hidden = !!API.currentUser() || UserUploads.ENABLED;
     mine.addEventListener("click", () => Refs.myVideos((file) => take(slot, file)));
     slots.push(slot);
     $("slots").append(el);
