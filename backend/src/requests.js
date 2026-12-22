@@ -6,6 +6,7 @@ import { archiveRequests } from "./admin.js";
 import { requireUser } from "./auth.js";
 import { logAndFail, logError, pruneErrors } from "./errors.js";
 import { reconcile } from "./stripe.js";
+import { pruneVisitors } from "./visits.js";
 import { findImage } from "./library.js";
 import { charge, imagePriceCents, priceCents, tier } from "./credit.js";
 import { ACTIVE, applyJob, cancelJob, endpointFor, endpointOf, jobsInProgress, mediaOf, refreshFromRunpod, runJob, save } from "./runpod.js";
@@ -90,7 +91,7 @@ export async function copyUpload(request, env) {
   const obj = key && await env.BUCKET.get(key);
   if (!obj) fail(404, "This image is no longer stored. Please choose another one.");
   const [type, ext] = body.library ? ["image/jpeg", "jpg"] : ["image/png", "png"];
-  return json({ id: await storeUpload(env, user, obj.body, { type, ext, size: obj.size }) });
+  return json({ id: await storeUpload(env, user, obj.body, { type, ext, size: obj.size, libraryId: body.library ? String(body.library) : null }) });
 }
 
 async function checkUploadsToday(env, user) {
@@ -100,12 +101,13 @@ async function checkUploadsToday(env, user) {
   if (day >= limit(env, "MAX_UPLOADS_PER_DAY", 500)) fail(429, "Too many uploads today. Please try again tomorrow.");
 }
 
-async function storeUpload(env, user, data, { type, ext, size }) {
+/** libraryId: the library image it's a copy of, counted when a request uses it (insertAndRun). */
+async function storeUpload(env, user, data, { type, ext, size, libraryId = null }) {
   const id = newId("up_");
   const key = `uploads/${id}.${ext}`;
   await env.BUCKET.put(key, data, { httpMetadata: { contentType: type } });
-  await env.DB.prepare("INSERT INTO uploads (id, user_id, key, content_type, size, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(id, user.id, key, type, size, now()).run();
+  await env.DB.prepare("INSERT INTO uploads (id, user_id, key, content_type, size, library_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, user.id, key, type, size, libraryId, now()).run();
   return id;
 }
 
@@ -376,6 +378,9 @@ async function insertAndRun(env, request, row, endpoint, makeJob, ups) {
       env.DB.prepare(`INSERT INTO requests (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`)
         .bind(...Object.values(row)),
       ...ups.map((up) => env.DB.prepare("UPDATE uploads SET used = 1 WHERE id = ?").bind(up.id)),
+      // The library images it uses: for the admin dashboard (admin.js). Gone from the library meanwhile: nothing.
+      ...ups.filter((up) => up.library_id).map((up) =>
+        env.DB.prepare("UPDATE library SET uses = uses + 1, last_used_at = ? WHERE id = ?").bind(row.created_at, up.library_id)),
     ]);
   } catch (e) {
     const { cents } = JSON.parse(row.payment);
@@ -628,5 +633,6 @@ export async function cron(env) {
   await env.DB.prepare("DELETE FROM email_tokens WHERE expires_at < ? AND created_at < ?").bind(t, t - 86400e3).run();
   await archiveRequests(env, t - 2 * 86400e3);
   await pruneErrors(env, t);
+  await pruneVisitors(env, t);
   await reconcile(env).catch((e) => logError(env, "payment", `The pending purchases check failed: ${e.message || e}`));
 }

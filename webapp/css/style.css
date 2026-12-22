@@ -531,6 +531,8 @@ html.age-gate body > *:not(.age-overlay) { filter: blur(14px); pointer-events: n
 .table-wrap th, .table-wrap td { text-align: left; padding: 9px 14px; white-space: nowrap; border-bottom: 1px solid var(--line); }
 .table-wrap th { color: var(--muted); font-weight: 500; }
 .table-wrap tbody tr:last-child td { border-bottom: 0; }
+.table-wrap caption { text-align: left; padding: 9px 14px 0; }
+.dash-thumb { display: block; width: 40px; height: 40px; object-fit: cover; border-radius: 6px; }
 @media (max-width: 900px) {
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dash-charts { grid-template-columns: 1fr; }

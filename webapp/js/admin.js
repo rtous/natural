@@ -10,7 +10,11 @@
     { key: "requests", title: "Requests", format: num },
     { key: "signups", title: "Sign-ups", format: num },
     { key: "sales_cents", title: "Credit sold", format: UI.money },
+    { key: "landing_visitors", title: "Landing page visitors", format: num },
+    { key: "new_video_visitors", title: "New video form, not signed in", format: num },
+    { key: "new_image_visitors", title: "New image form, not signed in", format: num },
   ];
+  const PAGES = { landing: "Landing page", "new-video": "New video form", "new-image": "New image form" };
   const BREAKDOWN = {
     kind: { title: "Made from", labels: { reference: "References", frames: "First / last frame", prompt: "Prompt only", image: "Image" } },
     quality: { title: "Quality", labels: { full: "Full", turbo8: "Balanced", turbo4: "Fast" } },
@@ -30,7 +34,7 @@
     `<div class="card stat"><div class="small muted">${label}</div><div class="stat-value">${value}</div>` +
     notes.map((n) => `<div class="small muted">${n}</div>`).join("") + "</div>";
 
-  function tiles({ users, requests: r, sales, days }) {
+  function tiles({ users, requests: r, sales, days, visits }) {
     const recent = (key, format) => {
       const sum = (n) => days.slice(-n).reduce((t, d) => t + d[key], 0);
       return `${format(sum(1))} today · ${format(sum(7))} in 7 days`;
@@ -45,6 +49,10 @@
       tile("Credit spent on videos", UI.money(r.spent_cents), "Free credit included, refunds not"),
       tile("Unspent credit", UI.money(users.credit_cents), "In all accounts, free credit included"),
       tile("Average generation", r.avg_run_ms ? UI.duration(r.avg_run_ms) : "–", "Completed videos, without the queue"),
+      tile("Landing page visitors", num(visits.landing.signed_out.visitors + visits.landing.signed_in.visitors),
+           recent("landing_visitors", num), "Per day, added up"),
+      tile("New video form, not signed in", num(visits["new-video"].signed_out.visitors), recent("new_video_visitors", num), "Visitors per day, added up"),
+      tile("New image form, not signed in", num(visits["new-image"].signed_out.visitors), recent("new_image_visitors", num), "Visitors per day, added up"),
     ].join("");
   }
 
@@ -116,6 +124,25 @@
     }));
   }
 
+  function visitRows(visits) {
+    const since = Object.values(visits).flatMap((v) => [v.signed_out.since, v.signed_in.since]).filter(Boolean).sort()[0];
+    if (!since) return '<tbody><tr><td class="muted">No visits counted yet.</td></tr></tbody>';
+    return `<caption class="small muted">Since ${dayLabel(since)}.</caption>` +
+      table(["Page", "Visitors, not signed in", "Views, not signed in", "Visitors, signed in", "Views, signed in"],
+      Object.entries(PAGES).map(([k, label]) => {
+        const { signed_out: o, signed_in: i } = visits[k];
+        return [label, num(o.visitors), num(o.views), num(i.visitors), num(i.views)];
+      }));
+  }
+
+  function libraryRows(library) {
+    if (!library.length) return '<tbody><tr><td class="muted">The library is empty.</td></tr></tbody>';
+    return table(["", "Reference", "Uses", "Last used", "Added"], library.map((l) => [
+      `<img class="dash-thumb" src="${API.libraryUrl(l.id, "thumb")}" alt="" loading="lazy">`, UI.esc(l.name), num(l.uses),
+      l.last_used_at ? when(l.last_used_at) : '<span class="muted">Never</span>', when(l.created_at),
+    ]), ["", "wrap"]);
+  }
+
   function render(s) {
     last = s;
     $("tiles").innerHTML = tiles(s);
@@ -130,6 +157,8 @@
     errorFilters(s.errors);
     $("errors").innerHTML = errorRows(s.errors);
     $("purchases").innerHTML = purchaseRows(s.purchases);
+    $("visits").innerHTML = visitRows(s.visits);
+    $("library").innerHTML = libraryRows(s.library);
     $("updated").textContent = `Updated at ${new Date(s.generated_at).toLocaleTimeString()}. Days are in UTC.`;
     $("dash").hidden = false;
   }

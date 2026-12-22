@@ -13,6 +13,7 @@ The webapp's backend: one **Cloudflare Worker** serving the pages ([`../webapp`]
 | RunPod: jobs, status, progress, cancel | `src/runpod.js` |
 | videos | written to R2 by the endpoint (`<job id>/video.mp4`), streamed to their owner only |
 | admin dashboard | `src/admin.js`, `src/errors.js` · D1 `users.is_admin`, `request_stats`, `error_log` |
+| visits to the landing and the New video / New image forms; library image uses | `src/visits.js` (`POST /api/visit`, sent by `webapp/js/api.js`) · D1 `page_views`, `page_visitors`; `library.uses`, counted in `insertAndRun` from `uploads.library_id` |
 | routes | `src/index.js` · schema: `migrations/` · settings: `wrangler.jsonc` |
 
 ## Images

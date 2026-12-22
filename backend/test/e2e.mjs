@@ -1382,6 +1382,11 @@ await check("a library image, or one of the user's own, is copied by the server 
   sql(`UPDATE users SET credit_cents = 10000 WHERE id = (SELECT user_id FROM uploads WHERE id = '${up.data.id}')`);
   const r = await c("POST", "/api/requests", { image_use: "reference", upload_ids: [up.data.id], references: [form().reference], input: form().input });
   assert.equal(r.status, 200, JSON.stringify(r.data));
+  // Counted as a use of the library image, for the admin page; an upload never used isn't.
+  await post(c, { library: lib.id });
+  const used = (await c("GET", "/api/admin/stats")).data.library.find((l) => l.id === lib.id);
+  assert.equal(used.uses, 1);
+  assert.ok(used.last_used_at >= r.data.created_at);
 
   // An image the user made: only its owner, only finished images.
   const own = sql(`SELECT id, user_id FROM requests WHERE id = '${r.data.id}'`)[0];
@@ -1439,6 +1444,42 @@ await check("non-consent: refused for videos and images, without charging, and l
   const rows = sql("SELECT * FROM error_log WHERE message LIKE 'Non-consensual:%'");
   assert.equal(rows.reduce((n, x) => n + x.count, 0), 4);
   assert.ok(rows.every((x) => x.source === "prompt" && x.user_id) && !JSON.stringify(rows).includes("secretplace"));
+});
+
+await check("visits: the landing and the forms, signed in or not, each visitor once a day; crawlers aren't", async () => {
+  const visits = async () => (await c("GET", "/api/admin/stats")).data;
+  const before = await visits();
+  const send = (api, page, agent = "Mozilla/5.0 test") => api("POST", "/api/visit", { page }, { "user-agent": agent });
+  const anon = client();
+  assert.equal((await send(anon, "landing")).status, 200);
+  await send(anon, "landing");
+  await send(anon, "landing", "Mozilla/5.0 another browser");
+  await send(anon, "landing", "Googlebot/2.1");
+  await send(anon, "new-video");
+  await send(c, "new-video");
+  await send(c, "new-image");
+  assert.equal((await send(anon, "admin")).status, 400);
+  const after = await visits();
+  const diff = (page, who, k) => after.visits[page][who][k] - before.visits[page][who][k];
+  assert.equal(diff("landing", "signed_out", "views"), 3);
+  assert.equal(diff("landing", "signed_out", "visitors"), 2);
+  assert.equal(diff("new-video", "signed_out", "visitors"), 1);
+  assert.equal(diff("new-video", "signed_in", "visitors"), 1);
+  assert.equal(diff("new-image", "signed_out", "visitors"), 0);
+  assert.equal(diff("new-image", "signed_in", "views"), 1);
+  const today = (s) => s.days.at(-1);
+  assert.equal(today(after).landing_visitors - today(before).landing_visitors, 2);
+  assert.equal(today(after).new_video_visitors - today(before).new_video_visitors, 1); // not signed in only
+  assert.equal(today(after).new_image_visitors - today(before).new_image_visitors, 0);
+  // The page sends it, for these pages only (js/api.js).
+  const js = readFileSync(new URL("../../webapp/js/api.js", import.meta.url), "utf8");
+  assert.ok(js.includes('"/api/visit"'));
+  // Who was counted is erased by the cron after two days; the counts stay.
+  sql("UPDATE page_visitors SET day = '2000-01-01'");
+  await fetch(`${BASE}/__scheduled?cron=*/5+*+*+*+*`);
+  for (let i = 0; i < 50 && sql("SELECT COUNT(*) AS n FROM page_visitors")[0].n; i++) await sleep(100);
+  assert.equal(sql("SELECT COUNT(*) AS n FROM page_visitors")[0].n, 0);
+  assert.equal((await visits()).visits.landing.signed_out.views, after.visits.landing.signed_out.views);
 });
 
 await check("age confirmation: on every page but the legal ones, before the page's content", async () => {

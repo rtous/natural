@@ -20,6 +20,7 @@
  *                                                  (admin: true, only for admins: shows the Admin button)
  *   deleteAccount(password)                     DELETE /api/account      (the account and everything in it, for good)
  *   adminStats()                    -> numbers  GET /api/admin/stats   (admins only; backend/src/admin.js)
+ *   (on loading the landing, new.html or new-image.html: POST /api/visit {page}, counted for the admin page)
  *   reportError(message, kind)                  POST /api/errors   (to the admin page's error log; best effort, never throws.
  *                                                  kind: "script" | "network" | "payment" | "prompt")
  *   creditPacks()                   -> { enabled, test_mode, packs }   GET /api/credit/packs
@@ -156,6 +157,16 @@ const API = (() => {
     })
     .catch(() => {});
   refreshUser();
+
+  // A visit to the landing or to a New video / New image form, counted for the admin page (backend/src/visits.js;
+  // the server knows from the session cookie whether the visitor is signed in). Best effort.
+  const VISITED = { "": "landing", index: "landing", new: "new-video", "new-image": "new-image" };
+  const visited = VISITED[location.pathname.replace(/^\/|\.html$/g, "")];
+  if (visited) {
+    fetch("/api/visit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ page: visited }),
+                          credentials: "same-origin", keepalive: true }).catch(() => {});
+  }
+
   // Another tab read a newer one (the email's link opens in its own tab): the pages here show it too.
   window.addEventListener("storage", (e) => {
     if (e.key !== USER || !e.newValue || !e.oldValue) return;

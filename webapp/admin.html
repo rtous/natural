@@ -54,6 +54,12 @@
         <div class="table-wrap"><table id="days"></table></div>
       </details>
 
+      <h2 class="dash-title">Visits</h2>
+      <p class="small muted dash-note">Each visitor counts once per page and day: the same browser at the same IP address. No cookie is
+        used. Crawlers are left out, and so are visitors whose browser runs no scripts. Days added up, so someone who comes back on another
+        day counts again.</p>
+      <div class="table-wrap"><table id="visits"></table></div>
+
       <h2 class="dash-title">Requests by type</h2>
       <div class="dash-charts" id="breakdown"></div>
 
@@ -70,6 +76,11 @@
         are users who left Stripe's page. Every hour the server asks Stripe about those over 15 minutes old: one that was paid
         means the webhook didn't arrive. It goes into Errors, and the credit is added.</p>
       <div class="table-wrap"><table id="purchases"></table></div>
+
+      <h2 class="dash-title">Library of references: uses</h2>
+      <p class="small muted dash-note">How many requests (videos and images) used each reference, failed and cancelled ones included.
+        Counted since 22 Dec 2026.</p>
+      <div class="table-wrap"><table id="library"></table></div>
 
       <h2 class="dash-title">Latest sign-ups</h2>
       <div class="table-wrap"><table id="users"></table></div>

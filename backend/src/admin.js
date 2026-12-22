@@ -6,8 +6,15 @@
 
 import { requireUser } from "./auth.js";
 import { fail, json, now } from "./util.js";
+import { PAGES } from "./visits.js";
 
 const DAYS = 30;
+// The visits charted per day, as visitors (and views as <key>_views): [key, page, signed out only].
+const VISIT_SERIES = [
+  ["landing_visitors", "landing", false],
+  ["new_video_visitors", "new-video", true],
+  ["new_image_visitors", "new-image", true],
+];
 const DAY_MS = 86400e3;
 const day = (column) => `date(${column} / 1000, 'unixepoch')`;
 
@@ -61,7 +68,7 @@ export async function stats(request, env) {
   const since = Date.parse(first);
 
   // Only live payments: the Stripe sandbox's are no money.
-  const [users, signups, requests, money, sales, latest, errorCounts, errors, purchases] = (await env.DB.batch([
+  const [users, signups, requests, money, sales, latest, errorCounts, errors, purchases, views, viewTotals, library] = (await env.DB.batch([
     env.DB.prepare(`SELECT COUNT(*) AS total, COUNT(verified_at) AS verified, COALESCE(SUM(credit_cents), 0) AS credit_cents FROM users`),
     env.DB.prepare(`SELECT ${day("created_at")} AS day, COUNT(*) AS n FROM users WHERE created_at >= ? GROUP BY 1`).bind(since),
     env.DB.prepare(`${GROUPED("1")} UNION ALL SELECT day, status, kind, quality, size, n, cents, run_ms FROM request_stats`),
@@ -82,11 +89,28 @@ export async function stats(request, env) {
     // Sandbox ones too: a test purchase is how the Stripe setup is checked.
     env.DB.prepare(`SELECT p.id, p.pack, p.amount_cents, p.status, p.livemode, p.created_at, p.paid_at, u.name, u.email
                     FROM credit_purchases p LEFT JOIN users u ON u.id = p.user_id ORDER BY p.created_at DESC LIMIT 30`),
+    // Page visits (visits.js): per day for the charts, and since counting began.
+    env.DB.prepare(`SELECT day, page, signed_in, views, visitors FROM page_views WHERE day >= ?`).bind(first),
+    env.DB.prepare(`SELECT page, signed_in, SUM(views) AS views, SUM(visitors) AS visitors, MIN(day) AS since
+                    FROM page_views GROUP BY 1, 2`),
+    // How often each library image was used in a request (requests.js, insertAndRun).
+    env.DB.prepare(`SELECT id, name, uses, last_used_at, created_at FROM library ORDER BY uses DESC, created_at DESC`),
   ])).map((r) => r.results);
 
   const days = new Map();
-  for (let i = 0; i < DAYS; i++) days.set(dayOf(since + i * DAY_MS), { signups: 0, requests: 0, sales_cents: 0 });
+  const visitKeys = VISIT_SERIES.map(([key]) => key);
+  for (let i = 0; i < DAYS; i++) {
+    days.set(dayOf(since + i * DAY_MS), { signups: 0, requests: 0, sales_cents: 0, ...Object.fromEntries(visitKeys.map((k) => [k, 0])) });
+  }
   for (const r of signups) if (days.has(r.day)) days.get(r.day).signups = r.n;
+  for (const r of views) {
+    if (!days.has(r.day)) continue;
+    for (const [key, page, signedOutOnly] of VISIT_SERIES) {
+      if (r.page !== page || (signedOutOnly && r.signed_in)) continue;
+      days.get(r.day)[key] += r.visitors;
+      days.get(r.day)[`${key}_views`] = (days.get(r.day)[`${key}_views`] || 0) + r.views;
+    }
+  }
   for (const r of sales) if (days.has(r.day)) days.get(r.day).sales_cents = r.cents;
 
   const total = { total: 0, queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, spent_cents: 0 };
@@ -112,5 +136,12 @@ export async function stats(request, env) {
       latest: errors.map((e) => ({ ...e, details: e.details ? JSON.parse(e.details) : null })),
     },
     purchases: purchases.map((p) => ({ ...p, livemode: !!p.livemode })),
+    // Per page, signed in and signed out: {views, visitors, since} (since: the first day counted).
+    visits: Object.fromEntries(PAGES.map((page) => {
+      const of = (signedIn) => viewTotals.find((v) => v.page === page && v.signed_in === signedIn) || { views: 0, visitors: 0, since: null };
+      const strip = ({ views: v, visitors, since: d }) => ({ views: v, visitors, since: d });
+      return [page, { signed_out: strip(of(0)), signed_in: strip(of(1)) }];
+    })),
+    library: library,
   });
 }
