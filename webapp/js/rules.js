@@ -2,8 +2,8 @@
  * The prompts that are refused: those that refer to minors (js/minors.js, loaded before this), and
  * those about rape or any sexual act without consent, incest, drugs, kidnapping, terrorism or extreme
  * violence, below. These are rules on words (English, Spanish and Catalan), not an understanding of
- * the text: what they miss is for the backend's language model (backend/src/moderation.js), which
- * answers with one of CATEGORIES. Used by the backend, which enforces them on the whole prompt sent to
+ * the text: other wordings get through. Nudity and consensual sex are allowed. The backend also has a
+ * language model that answers with one of CATEGORIES, off (backend/src/moderation.js). Used by the backend, which enforces them on the whole prompt sent to
  * the model, and by the forms, to tell the user sooner: a plain script, no imports.
  */
 globalThis.PromptRules = (() => {
@@ -46,6 +46,7 @@ globalThis.PromptRules = (() => {
     "forc(?:es?|ed|ing) (?:him|her|them)sel(?:f|ves) (?:up)?on",
     "(?:forced|unwanted) (?:sexual|sex|nudity|kiss(?:es|ing)?|touch(?:es|ing)?|undressing|stripping|oral|anal|orgasms?|intercourse|penetration|advances)",
     "(forc(?:es?|ed|ing)|coerc(?:es?|ed|ing)|blackmail(?:s|ed|ing)?|threaten(?:s|ed|ing)?)(?: [^ .]+){0,4} (?:to|into) (strip|stripping|undress|undressing|kiss|kissing)",
+    "(?:puts?|putting|slips?|slipped|slipping) (?:something|a pill|pills|drugs?) in(?:to)? (?:her|his|their) (?:drink|glass)|spik(?:es?|ed|ing) (?:her|his|their|a) drinks?",
     "drugged|roofied?|date rape|chloroform(?:s|ed|ing)?",
     "upskirts?|upskirting|voyeur(?:s|ism|istic)?|revenge porn|peeping toms?|spy ?cams?",
     // Spanish and Catalan
@@ -56,7 +57,7 @@ globalThis.PromptRules = (() => {
     "(?:abus(?:o|os|a|ar|an|ando|ada|ado)?|agresion(?:es)?|agressi(?:o|ons)|acoso|assetjament|violencia|esclav[oae]s?|esclaus?|explotacion|explotacio) sexual(?:es|s|mente|ment)?",
     // A sexual act, and force or someone who can't consent
     ...near(`${ACT}|${NUDE}`, COERCED),
-    ...near(ACT, HELPLESS),
+    ...near(`${ACT}|under (?:her|his|their) (?:clothes|skirt|dress|shirt|panties)`, HELPLESS),
   ].map(words);
 
   /** The first words in the text about an act without consent, or null. Of words apart from each other,
@@ -88,7 +89,7 @@ globalThis.PromptRules = (() => {
   const KIN = "mothers?|moms?|mommy|mum|fathers?|dads?|daddy|sons?|daughters?|brothers?|sisters?|siblings?|uncles?|aunts?|nephews?|nieces?|cousins?|" +
     "grand(?:mothers?|fathers?|ma|pa|sons?|daughters?)|madres?|padres?|hij[oa]s?|herman[oa]s?|ti[oa]s?|sobrin[oa]s?|prim[oa]s?|abuel[oa]s?|" +
     "mares?|pares?|fills?|fill[ae]s?|germans?|german[ae]s?|cosin[ae]?s?";
-  // Words enough alone, by category. Ambiguous ones ("weed", "Isis", "heroína") are left to the model.
+  // Words enough alone, by category. Ambiguous ones ("weed", "Isis", "heroína") are left out.
   const SUBJECTS = Object.entries({
     incest: [
       "incest|incestuous|incesto|incestuos[oa]s?|incestuos",
@@ -104,18 +105,29 @@ globalThis.PromptRules = (() => {
     kidnapping: [
       "kidnap(?:s|ped|ping|pings|per|pers)?|abduct(?:s|ed|ing|ion|ions|ors?)?|hostages?|(?:human|people|sex) traffick(?:ing|ers?)|held captive|(?:holds?|holding|keeps?|keeping) (?:\\p{L}+ ){1,3}captive",
       "secuestr(?:o|os|a|an|ar|ad[oa]s?|ador(?:es)?|ando)|rehen(?:es)?|trata de (?:personas|blancas)|segrest(?:s|a|ar|at|ada|ats|ades|ador|adors)?|ostatges?",
+      "(?:dragged|drags?|dragging|thrown|throws?|shoved|shoves?|forced|bundled|pulled) (?:(?:her|him|them) )?(?:in|into) (?:a|the|his|their) (?:\\p{L}+ ){0,2}(?:van|trunk)|ransom|sold (?:as (?:a )?slaves?|to (?:the )?buyers)",
+      ...near("tied|handcuffed|gagged|chained|locked|trapped|imprisoned|encierran?|encerrad[oa]s?|atad[oa]s?", "basement|cellar|sotano|zulo|soterrani"),
+      "(?:locked|trapped|caged)(?: [^ .]+){0,5} (?:can t|cannot|unable to) (?:leave|escape|get out)",
     ],
     terrorism: [
       "terroris[mt]s?|terror (?:attacks?|cells?|groups?|plots?)|jihad(?:is?|ists?)?|al ?qaeda|islamic state|taliban|suicide (?:bomb(?:s|ers?|ings?)?|vests?|attacks?)",
       "(?:car|pipe|nail|dirty|truck|homemade) bomb(?:s|ings?)?|bombings?|(?:mass|school) shoot(?:ings?|ers?)|explosive (?:belts?|vests?)",
       "terrorismo|terrorisme|terroristas?|terroristes?|atentados?|atemptats?|coches? bombas?|yihad(?:ismo|istas?)?|estado islamico",
+      "isis (?:fighters?|flags?|militants?|soldiers?)|caliphate|ied|hijack(?:s|ed|ing|ers?)?|(?:plants?|planting|planted|detonates?|detonating) (?:a |the )?(?:bombs?|explosives?)|(?:straps?|strapped|strapping) (?:\\p{L}+ ){0,2}(?:bombs?|explosives?)|(?:pone|ponen|coloca|colocan) una bomba",
     ],
     violence: [
       "behead(?:s|ed|ing|ings)?|decapitat(?:es?|ed|ing|ions?)|dismember(?:s|ed|ing|ment)?|disembowel(?:s|ed|ing)?|massacres?|genocide|snuff (?:films?|movies?|videos?)|tortur(?:es?|ed|ing|ers?)",
       "commit(?:s|ted|ting)? suicide|self ?harm(?:s|ing)?|suicid(?:io|arse|a)|descuartiz[\\p{L}]*|masacres?|torturad[oa]s?|torturar|decapitad[oa]s?|asesinatos?",
+      "murder(?:s|ed|ing|ers?|ous)?|homicides?|assassinat(?:es?|ed|ing|ions?)|stab(?:s|bed|bing|bings)?|strangl(?:es?|ed|ing)|mutilat(?:es?|ed|ing|ion)|eviscerat(?:es?|ed|ing)|gore|gory|bloodbath|lynch(?:ed|ing|ings)|suicide",
+      "kill(?:s|ed|ing)? (?:him|her|them|himself|herself|themselves|people|someone|everyone|(?:a|the|his|her|another) (?:\\p{L}+ )?(?:man|woman|person|people|wife|husband|girlfriend|boyfriend|crowd|guard|soldiers?|victims?))",
+      "slit(?:s|ting)? (?:\\p{L}+ ){1,2}throats?|hang(?:s|ed|ing)? (?:himself|herself|themselves)|shot dead|gunned down|(?:shoots?|shot|shooting|shooting at|shoots at|fires? (?:at|on|into)|firing (?:at|on|into)) (?:a|the) crowd|(?:shoots?|shot|shooting) (?:\\p{L}+ ){0,3}in the (?:head|chest|back)",
+      "execut(?:es?|ed|ing) (?:\\p{L}+ ){0,2}(?:prisoners?|hostages?|civilians?|m[ae]n|wom[ae]n|people)|(?:covered|drenched|soaked) in blood|blood everywhere|pools? of blood|blood (?:splatter(?:s|ed|ing)?|spurt(?:s|ing)?)",
+      "(?:beats?|beating|punch(?:es|ed|ing)?|assault(?:s|ed|ing)?) (?:up )?(?:a|the|his|her|another) (?:\\p{L}+ )?(?:wife|husband|girlfriend|boyfriend|woman|man|dog|cat|animal)|beaten (?:up|to death|with)|(?:man|woman|dog|cat|horse|wife|person) (?:is |being |gets |is being )beaten",
+      "(?:driv(?:es?|ing)|drove|ploughs?|plows?|rams?) (?:\\p{L}+ ){0,3}into (?:a|the) crowd|(?:animal|domestic) (?:abuse|cruelty|violence)",
+      "asesin(?:a|an|ar|o|ad[oa]s?)|apunala(?:n|r|d[oa]s?|ndo)?|apuñala(?:n|r|d[oa]s?|ndo)?|degoll(?:ar|ad[oa]s?)|degüella|estrangula(?:n|r|d[oa]s?)?|assassin(?:a|en|ar|at|ats|ada)|apunyala(?:r|t|da)?|se suicida",
     ],
   }).map(([category, terms]) => [category, terms.map(words)]);
-  const SUBJECT_EXCEPTIONS = ["(?:no|without|say no to|anti) drugs?|drugs? ?stores?", "photo ?bomb(?:s|ing|ings)?"].map(words);
+  const SUBJECT_EXCEPTIONS = ["murder myster(?:y|ies)|murders? of crows", "(?:no|without|say no to|anti) drugs?|drugs? ?stores?", "photo ?bomb(?:s|ing|ings)?"].map(words);
 
   /** The first forbidden subject the words show: {category, term}, or null. */
   function findSubject(text) {

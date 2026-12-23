@@ -1,7 +1,8 @@
-// The check of prompts by meaning: a language model on Cloudflare's Workers AI (binding AI) says which
-// of the forbidden subjects a prompt is about, if any. It runs after the rules on words
-// (webapp/js/rules.js), which only know some words, and catches what is described in other words or
-// languages. If no model can answer, the request is refused: a prompt is never sent unchecked.
+// The check of prompts: the rules on words (webapp/js/rules.js), always.
+//
+// Then, only if the variable AI_PROMPT_FILTER is "on" (wrangler.jsonc), a language model on Cloudflare's
+// Workers AI (binding AI) says which of the forbidden subjects a prompt is about, if any. Off since
+// 2026-12-23: it refused allowed adult prompts. While it's on, if no model can answer, the request is refused.
 
 import { logAndFail } from "./errors.js";
 import "../../webapp/js/minors.js";
@@ -67,13 +68,14 @@ export async function classify(env, text) {
   throw new Error(problems.join("; "));
 }
 
-/** Stops a request whose prompt is against the rules: first those on words, then the model's.
+/** Stops a request whose prompt is against the rules: those on words, then the model's if it's on.
  * `text`: the prompt as the video model would get it, so with every text of the form. The admin's
  * error log gets the words or the subject found, not the prompt. */
 export async function checkPrompt(env, user, text, media) {
   const details = { user_id: user.id, media };
   const broken = PromptRules.check(text);
   if (broken) await logAndFail(env, 400, broken.message, "prompt", broken.log, details);
+  if (env.AI_PROMPT_FILTER !== "on") return;
   let category;
   try {
     category = await classify(env, text);

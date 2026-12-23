@@ -56,6 +56,7 @@ The product decision behind the defaults: the webapp's default is the **cheapest
 - **2026-12-21, prompts about minors:** refused by rules on words, in the backend and the forms ([`webapp/README.md`](../webapp/README.md)). Reference images and videos are not checked.
 - **2026-12-21, for TrafficJunky's rules:** (1) users can't send files of their own any more (`webapp/js/uploads.js`): references are the library's images or the user's generated ones, copied by the server, and reference videos are off; (2) prompts about rape or acts without consent are refused (`webapp/js/rules.js`); (3) the age confirmation is on, on every page but the legal ones. It's a self-declaration, not an age verification.
 - **2026-12-22, TrafficJunky's re-review:** the Video editor no longer opens files (same switch), and prompts are also checked by a language model, for incest, drugs, kidnapping, terrorism, violence, crime and hate besides minors and non-consent ([`backend/README.md`](../backend/README.md#prompt-filter)).
+- **2026-12-23, prompts:** the language model is off (`AI_PROMPT_FILTER`), as it refused allowed adult prompts; only the rules on words are used, with more of them for violence, kidnapping, terrorism and minors.
 
 ## Next steps
 

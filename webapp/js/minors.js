@@ -45,6 +45,9 @@ globalThis.Minors = (() => {
     "boys?|girls?|schoolboys?|schoolgirls?",
     "teens?|teenaged?|teenagers?|preteens?|tweens?|youngsters?|adolescents?|underaged?|minors",
     "(?:high|middle|elementary|primary) school(?:ers?| students?| pupils?)|preschoolers?|kindergart[en]+ers?",
+    "jail ?bait|barely legal|pre ?pubescent|pubescent|puberty|child ?like|pa?edo(?:s|philes?|philia|philic)?|school uniforms?|too young",
+    "look(?:s|ing)? (?:like )?(?:(?:she|he|they) (?:is|s|re|are) )?(?:about |only |barely |around )?(?:1[0-7]|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)(?! (?:out|10|of) )",
+    "(?:much|way|far) younger than (?:she|he|they|her|his|their) (?:is|are|age|years|real age)",
     "loli|lolis|lolitas?|lolicon|shotas?|shotacon",
     // "a minor", when it isn't the chord, nor "a minor detail"
     "(?<! (?:in|key of|chord|scale) )a minor (?:who|is|wearing|sitting|standing|walking|walks|sits|stands|smiling|looking|playing|in|on|at)",
@@ -60,6 +63,11 @@ globalThis.Minors = (() => {
     "niñ[oa]s?|niñit[oa]s?|(?:un|una|el|la|los|las|unos|unas) nin[oa]s?|bebés?|un bebe|bebit[oa]s?|adolescentes?|colegial[ae]?s?",
     "menor(?:es)? d(?:e )?(?:edad|18)|menors? d(?:e )? ?edat|menores",
     "nens?|nenas?|nenes|un nado|nadons?|criatures",
+    // The commonest words of other languages (without accents, as normalize leaves them)
+    "petites? filles?|jeunes? filles?|fillettes?|enfants?|mineure?s?|ecolieres?|lyceennes?|bambin[aoie]|ragazzin[aoie]|minorenn[ei]",
+    "menin[oa]s?|criancas?|madchen|kleinkind(?:er)?|minderjahrig(?:e|er|es|en)?|schulmadchen",
+    "(?:девоч|мальчик|ребен|дети|школьни|подрост|несовершеннолетн)\\p{L}*",
+    "\\p{L}*(?:少女|幼女|女童|小学生|中学生|高校生|女子高生|未成年|ロリ|子供|孩子|儿童)\\p{L}*",
     "(?:de|tiene|con|te|amb|cumple) (?:0?\\d|1[0-7]) (?:años|anos|anys)(?! (?:de (?!edad )|d (?!edat )|mas |menos |mes |menys |despues |atras ))",
     "(?:0?\\d|1[0-7]) (?:años|anos|anys) d(?:e )?(?:edad| ?edat)",
   ].map(words);

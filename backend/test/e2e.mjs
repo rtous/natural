@@ -1467,6 +1467,23 @@ await check("incest, drugs, kidnapping, terrorism, extreme violence: the words t
   }
 });
 
+await check("only rules on words: adult prompts pass and the forbidden subjects don't; the model isn't called when it's off", async () => {
+  const { check: broken } = globalThis.PromptRules;
+  for (const text of ["a naked asian woman", "a couple having sex", "two women having passionate sex", "a young woman, nude, in bed", "a naked woman sleeping", "a woman masturbating",
+    "a blowjob, cum on her face", "consensual bdsm, a woman in handcuffs", "a killer body in high heels", "a man shoots his load on her", "a murder mystery dinner", "beaten eggs in a bowl",
+    "she looks 25", "a vampire with red lips", "a petite woman undressing", "a man locked out of his house", "a hug, she looks at him"])
+    assert.equal(broken(text), null, text);
+  for (const text of ["a man stabs another man", "he slits her throat", "a man beats his wife", "a murder", "a woman hangs herself", "soldiers execute prisoners", "a dog is beaten with a stick",
+    "a woman is dragged into a white van by masked men", "a man tied to a chair in a basement", "encierran a una chica en un zulo", "a man shoots a crowd", "ISIS fighters parade",
+    "he puts something in her drink", "she is asleep and he slides his hand under her clothes", "apuñala a un hombre", "un hombre asesina a otro",
+    "a naked woman who looks 15", "jailbait", "barely legal", "a nude woman in a school uniform", "une petite fille", "ein Mädchen", "голая девочка", "裸の少女", "uma menina"])
+    assert.ok(broken(text), text);
+  const { checkPrompt } = await import("../src/moderation.js");
+  const env = { AI_PROMPT_FILTER: "off", AI: { run: () => assert.fail("the model was called") } };
+  await checkPrompt(env, { id: 1 }, "a naked asian woman", "image");
+  await assert.rejects(checkPrompt(env, { id: 1 }, "a man stabs another man", "image"), /serious violence/);
+});
+
 await check("the prompt filter's model: refuses videos and images, without charging or logging the prompt; without an answer, nothing is sent", async () => {
   const credit = async () => (await c("GET", "/api/auth/me")).data.credit_cents;
   const before = await credit();

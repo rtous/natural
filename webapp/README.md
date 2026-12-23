@@ -59,7 +59,7 @@ See [`backend/README.md`](../backend/README.md) (`npm test`, or `wrangler dev` w
 
 **Prompts about rape or acts without consent** (`js/rules.js`): refused in the same way and in the same places. Some words are enough alone ("rape", "non-consensual", "against her will"); others only together (a sexual act near "captive", "unconscious", "begging him to stop"…). `PromptRules.check` applies both sets of rules. The same limits: misspellings and indirect descriptions pass.
 
-**Prompts about incest, drugs, kidnapping, terrorism and extreme violence** (`js/rules.js`, `SUBJECTS`): the unmistakable words are refused in the same way. What the words miss (other wordings, languages, indirect descriptions) is for the backend's language model, which also covers minors, non-consent, crime and hate: [`backend/README.md`](../backend/README.md#prompt-filter).
+**Prompts about incest, drugs, kidnapping, terrorism and extreme violence** (`js/rules.js`, `SUBJECTS`): the unmistakable words are refused in the same way. Other wordings, most other languages and indirect descriptions pass: the backend's language model, meant for them, is off ([`backend/README.md`](../backend/README.md#prompt-filter)).
 
 **Age confirmation** (`js/age.js`): covers every page but the legal ones until the visitor says they are 18 or older; remembered in the browser (`mandy.age_confirmed`). A self-declaration, not an age verification.
 
