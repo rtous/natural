@@ -109,9 +109,11 @@ Users buy **credit packs** ($10, $25, $50: `PACKS` in `src/stripe.js`) from *Add
 
 Every video and image request is checked before it is charged or sent (`checkPrompt` in `src/moderation.js`), on the whole prompt the video model would get, by rules on words (`webapp/js/rules.js` and `minors.js`, also in the forms). Nudity and consensual sex are allowed. The admin page's errors show the words found (*Refused prompts*), not the prompt.
 
-**A language model, off** since 2026-12-23, because it refused allowed adult prompts. With the variable `AI_PROMPT_FILTER` set to `on` (`wrangler.jsonc`), prompts that pass the rules also go to a model on Cloudflare's Workers AI (binding `AI`), which answers with a forbidden subject or `safe`: Llama 3.3 70B, and Mistral Small 3.1 if it fails; if neither gives a valid answer the request is refused (503). `node test/prompt-filter.mjs` tries it with the real models. If it's turned on, the Privacy Policy must say so again.
+**Then a language model** (since 2026-12-24, with the variable `AI_PROMPT_FILTER` set to `on` in `wrangler.jsonc`): prompts that pass the rules go to a model on Cloudflare's Workers AI (binding `AI`), which says in a few words what the picture would show and then a forbidden subject or `safe`. It's there for forbidden pictures described with harmless words, such as ketchup for blood, or naked "little people" who come out as children. Llama 3.3 70B, and Gemma 4 26B if it fails; if neither gives a valid answer the request is refused (503). The admin page shows the subject (`AI filter: …`), not the prompt.
 
-Rules on words miss other wordings, misspellings and most other languages, and nothing looks at the images. `npm test` runs with the model on, a fake one, and tests separately that it isn't called when off.
+About $0.0003 and 1 s a prompt; those the rules refuse cost nothing. An earlier version (2026-12-22) refused ordinary adult prompts, as `nonconsent` or `minors`, so the instructions now say that people are adults and sex is consensual unless the prompt says otherwise. After changing the instructions or the models, run `node test/prompt-filter.mjs` (and with `backup`, for the second model): real models, prompts to refuse and to allow. If it's turned off, the Privacy Policy must stop mentioning it.
+
+It isn't infallible, and nothing looks at the images themselves. `npm test` uses a fake model.
 
 ## Email
 

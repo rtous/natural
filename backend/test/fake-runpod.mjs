@@ -47,7 +47,7 @@ const server = http.createServer(async (req, res) => {
   if (req.url.startsWith("/ai/")) {
     const text = JSON.parse(body).messages.at(-1).content;
     if (/aidown/.test(text) || (/aifirstdown/.test(text) && req.url.includes("llama"))) return send(500, {});
-    return send(200, { response: text.match(/aisays (\w+)/)?.[1] ?? "safe" });
+    return send(200, { response: `Picture: a test\nAnswer: ${text.match(/aisays (\w+)/)?.[1] ?? "safe"}` });
   }
   if (req.url === "/_jobs") return send(200, [...jobs.values()]);
   if (req.url === "/_sessions") return send(200, sessions);

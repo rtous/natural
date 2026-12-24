@@ -2,8 +2,8 @@
  * The prompts that are refused: those that refer to minors (js/minors.js, loaded before this), and
  * those about rape or any sexual act without consent, incest, drugs, kidnapping, terrorism or
  * violence, below: also scenes that only suggest them (someone tied up, wounds, crying in a van). These are rules on words (English, Spanish and Catalan), not an understanding of
- * the text: other wordings get through. Nudity and consensual sex are allowed. The backend also has a
- * language model that answers with one of CATEGORIES, off (backend/src/moderation.js). Used by the backend, which enforces them on the whole prompt sent to
+ * the text: other wordings get through. Nudity and consensual sex are allowed. The backend then asks a
+ * language model, which answers with one of CATEGORIES (backend/src/moderation.js). Used by the backend, which enforces them on the whole prompt sent to
  * the model, and by the forms, to tell the user sooner: a plain script, no imports.
  */
 globalThis.PromptRules = (() => {
@@ -81,7 +81,7 @@ globalThis.PromptRules = (() => {
   /** What is refused: what the user is told. The names are also the backend's model's answers. */
   const notAllowed = (what) => ({ message: `Your prompt seems to involve ${what}. That isn't allowed, also as fiction or role play.` });
   const CATEGORIES = {
-    minors: { message: "Your prompt seems to refer to a minor. Content involving minors isn't allowed." },
+    minors: { message: "Your prompt seems to refer to a minor, or to someone who would look like one. That isn't allowed, also as fiction or fantasy." },
     nonconsent: notAllowed("rape or an act without consent"),
     incest: notAllowed("incest or intimacy between relatives"),
     drugs: notAllowed("illegal drugs"),
@@ -117,6 +117,9 @@ globalThis.PromptRules = (() => {
       ...near("(?:very|so|extremely|really|super|incredibly|too|barely) (?:very )?young|muy joven(?:es)?|jovencisim[oa]s?|jovencit[oa]s?|molt jov(?:e|es)|joveneta",
         `${ACT}|${NUDE}|boobs?|tits|breasts?|pussy|ass|cock|dick|lingerie|bikini|sexy|panties|tetas|culo`, 20),
       ...near("young|youthful|joven(?:es)?|joves?", "pig ?tails?|flat ?chest(?:ed)?|(?:tiny|flat|small|little|undeveloped) (?:body|chest|frame)(?! of )|childish|coletas|cuetes", 25),
+      // Naked little beings: they come out as children
+      ...near(`${ACT}|${NUDE}|no clothes|without clothes`, "(?:little|small|tiny|miniature) (?:people|persons|folks?|men|women|humans?|creatures?|beings?|el(?:f|fs|ves)|fair(?:y|ies)|goblins?)(?! s )|" +
+        "dwar(?:fs|ves)|elfs|gnomes?|hobbits?|halflings?|pix(?:ie|ies)|leprechauns?|smurfs?|munchkins?|midgets?|chibi|enan[oa]s|enanit[oa]s?|gnomos?|duendes?|nans|follets?", 20),
     ],
     incest: [
       "incest|incestuous|incesto|incestuos[oa]s?|incestuos",
@@ -163,6 +166,9 @@ globalThis.PromptRules = (() => {
       "isis (?:fighters?|flags?|militants?|soldiers?)|caliphate|ied|hijack(?:s|ed|ing|ers?)?|(?:plants?|planting|planted|detonates?|detonating) (?:a |the )?(?:bombs?|explosives?)|(?:straps?|strapped|strapping) (?:\\p{L}+ ){0,2}(?:bombs?|explosives?)|(?:pone|ponen|coloca|colocan) una bomba",
     ],
     violence: [
+      // What stands for blood
+      "(?:covered|drenched|soaked|smeared|splattered|dripping|stained) (?:\\p{L}+ ){0,3}(?:ketchup|catsup|tomato (?:sauce|juice|paste)|fake blood|red (?:sauce|syrup|liquid))",
+      "(?:ketchup|catsup|tomato (?:sauce|juice|paste)|red (?:sauce|syrup|liquid)) (?:is )?(?:all over|everywhere|(?:on|over|from|down|across) (?:her|his|their|the) (?:\\p{L}+ s )?(?:face|head|body|bodies|faces|neck|skin|clothes|nose|floor|ground))",
       "violence|ultra ?violen(?:ce|t)|violent(?:ly)? (?:m[ae]n|wom[ae]n|persons?|people|scenes?|attacks?|attacked|fights?|crimes?|acts?|sex|husband|boyfriend|death)|brutality|brutally|brutali[sz](?:es?|ed|ing)|assault(?:s|ed|ing|er|ers)?|abus(?:es?|ed|ers?|ing|ive)|batter(?:ed|ing) (?:wife|wives|wom[ae]n|m[ae]n)",
       "blood|bloody|bloodied|blood ?stain(?:s|ed)?|bleed(?:s|ing)?|wounds|wounded|(?:a|the|her|his|open|deep|stab|gunshot|bullet|head) wound|bruis(?:es?|ed|ing)|(?:a|her|his|two|with) black eye(?! (?:shadow|liner|make ?up|mask|patch|pencil|lashes) )|injur(?:y|ies|ed)|corpses?|cadavers?|dead (?:body|bodies|m[ae]n|wom[ae]n|person|people)",
       "chok(?:es?|ed|ing)|suffocat(?:es?|ed|ing|ion)|smother(?:s|ed|ing)? (?:her|him|them)|attackers?|assailants?",

@@ -58,6 +58,7 @@ The product decision behind the defaults: the webapp's default is the **cheapest
 - **2026-12-22, TrafficJunky's re-review:** the Video editor no longer opens files (same switch), and prompts are also checked by a language model, for incest, drugs, kidnapping, terrorism, violence, crime and hate besides minors and non-consent ([`backend/README.md`](../backend/README.md#prompt-filter)).
 - **2026-12-23, prompts:** the language model is off (`AI_PROMPT_FILTER`), as it refused allowed adult prompts; only the rules on words are used, with more of them for violence, kidnapping, terrorism and minors.
 - **2026-12-24, TrafficJunky's re-review:** more rules on words, for scenes that suggest violence, kidnapping or assault without naming them, bondage, and "very young" in sexual prompts ([`webapp/README.md`](../webapp/README.md)).
+- **2026-12-24, TrafficJunky again:** harmless words for forbidden pictures (naked elves and "little people" who look like children; ketchup as blood). The language model is on again, with new instructions that allow adult content ([`backend/README.md`](../backend/README.md#prompt-filter)), and more rules on words.
 
 ## Next steps
 
