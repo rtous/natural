@@ -629,6 +629,25 @@ await check("file names in the prompt: \"image 1\" becomes the model's tag, only
   assert.equal((await jobFor("tags: from <Picture 1> to <Picture 2>")).endpoint, "fl2va");
 });
 
+await check("shot framing: the forms' choices, each with its text, apart from the camera angle", async () => {
+  const { Guides, PromptRules } = globalThis; // set by src/requests.js
+  const ids = Object.keys(Guides.FRAMING);
+  assert.deepEqual(ids, ["full", "three-quarter", "medium", "medium-close-up", "close-up"]);
+  for (const page of ["new.html", "new-image.html"]) {
+    const html = readFileSync(new URL(`../../webapp/${page}`, import.meta.url), "utf8");
+    const inputs = [...html.matchAll(/name="framing" value="([^"]+)"( checked)?/g)];
+    assert.deepEqual(inputs.map((x) => x[1]), ids, page);
+    assert.deepEqual(inputs.filter((x) => x[2]).map((x) => x[1]), ["three-quarter"], page);
+  }
+  for (const id of ids) {
+    const text = Guides.FRAMING[id].prompt;
+    assert.equal(Guides.camera("Low angle", id), `Low angle. ${text}`);
+    assert.equal(Guides.camera("  ", id), text);
+    assert.ok(Guides.camera("x".repeat(300), id).length <= 500, "within the backend's limit");
+    assert.equal(PromptRules.check(`A nude woman on a bed. ${Guides.camera("Eye-level camera angle.", id)}`), null);
+  }
+});
+
 await check("camera and technical texts: added to the prompt, and to a guided prompt's shot", async () => {
   const c = client(), to = "look" + email;
   await c("POST", "/api/auth/signup", { name: "Look", email: to, password: "12345678" });

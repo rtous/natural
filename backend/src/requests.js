@@ -157,7 +157,7 @@ function checkGuide(i, files) {
   return { task, fields: Guides.pick(task, fields) };
 }
 
-/** The camera and technical texts (both forms fill them in; editable), checked: added to the prompt,
+/** The camera (angle and framing, Guides.camera) and technical texts of both forms, checked: added to the prompt,
  * or to a guided prompt's description of the shot, when the job is made. */
 function checkLook(i) {
   const camera = String(i.camera_prompt || "").trim();

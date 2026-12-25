@@ -29,9 +29,10 @@
   let qualityBeforeRef = null; // the quality chosen before the Reference tab, to give it back
 
   const val = (name) => form.querySelector(`input[name="${name}"]:checked`).value;
-  // The camera and technical texts, filled in (new-image.html) and editable: the backend adds them
-  // to the prompt, or to a guided prompt's description of the shot.
-  const cameraPrompt = $("camera-prompt");
+  // The camera angle and technical texts, filled in (new-image.html) and editable. The angle and the
+  // framing chosen are sent as one camera text (Guides.camera). The backend adds them to the prompt,
+  // or to a guided prompt's description of the shot.
+  const cameraAngle = $("camera-angle");
   const technicalPrompt = $("technical-prompt");
 
   // With reference images, the kind of image (js/guides.js, the video form's guides for 1 or 2
@@ -55,7 +56,7 @@
     const quality = reference ? "max" : val("quality");
     return { prompt: prompt.value.trim(), quality, size: val("size"), aspect_ratio: val("aspect"),
              images: reference ? refImages.filter(Boolean) : [], reference,
-             camera_prompt: cameraPrompt.value.trim(), technical_prompt: technicalPrompt.value.trim() };
+             camera_prompt: Guides.camera(cameraAngle.value, val("framing")), technical_prompt: technicalPrompt.value.trim() };
   }
 
   const priceCents = (s) => Math.round(Pricing.imagePrice(s.quality, s.size) * 100);
@@ -84,6 +85,7 @@
     $("prompt-help").textContent = s.reference
       ? "Say what to take from each image, calling them “image 1” and “image 2”, then describe the scene, the light and the style. In English if you can."
       : "Describe the whole image: who or what is in it, the place, the light and the style. In English if you can.";
+    $("framing-desc").textContent = Guides.FRAMING[val("framing")].desc;
     prompt.placeholder = s.reference ? REF_EXAMPLES[0] : EXAMPLES[0];
     renderGuides(s);
     renderSentPrompt(s);
@@ -143,7 +145,7 @@
   }
 
   prompt.addEventListener("input", () => { $("err-prompt").hidden = true; render(); });
-  [cameraPrompt, technicalPrompt].forEach((x) => x.addEventListener("input", () => render()));
+  [cameraAngle, technicalPrompt].forEach((x) => x.addEventListener("input", () => render()));
 
   // ---------------------------------------------------------------- guided prompts
   $("guides").addEventListener("change", (e) => {
@@ -402,7 +404,7 @@
     const user = API.currentUser()?.email || null;
     const images = refImages.map((i) => i && { ...i, url: undefined });
     // The browser keeps ~5 MB: without the images if they don't fit.
-    const ui = { prompt: prompt.value, radios, guides, seed: SeedField.save(sent), camera: cameraPrompt.value, technical: technicalPrompt.value };
+    const ui = { prompt: prompt.value, radios, guides, seed: SeedField.save(sent), angle: cameraAngle.value, technical: technicalPrompt.value };
     try { Kept.save({ ui: { ...ui, images }, user }); } catch {
       try { Kept.save({ ui, user }); } catch { Kept.clear(); }
     }
@@ -418,7 +420,7 @@
     (kept.ui.images || []).forEach((i, n) => (refImages[n] = Refs.allowed(i) ? { ...i, url: i.dataUrl } : null));
     if (kept.ui.guides) Object.assign(guides, kept.ui.guides);
     SeedField.restore(kept.ui.seed);
-    if (kept.ui.camera != null) cameraPrompt.value = kept.ui.camera;
+    if (kept.ui.angle != null) cameraAngle.value = kept.ui.angle;
     if (kept.ui.technical != null) technicalPrompt.value = kept.ui.technical;
     for (const [name, value] of Object.entries(kept.ui.radios || {})) {
       const r = form.querySelector(`input[name="${name}"][value="${value}"]`);

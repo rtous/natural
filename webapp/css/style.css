@@ -168,7 +168,7 @@ fieldset { border: 0; padding: 0; margin: 0; }
 
 .sub { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 #match-choice[hidden] + .sub { margin-top: 4px; padding-top: 0; border-top: 0; }
-#use-desc { margin: 8px 0 0; }
+#use-desc, #framing-desc { margin: 8px 0 0; }
 .sub-label { font-weight: 500; font-size: 13px; margin: 14px 0 8px; }
 .sub > .sub-label:first-child { margin-top: 0; }
 

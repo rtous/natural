@@ -4,9 +4,10 @@
   const form = $("form");
   const prompt = $("prompt");
   const audioPrompt = $("audio-prompt"); // music and sounds: the backend adds it after the prompt
-  // The camera and technical texts, filled in (new.html) and editable: the backend adds them to the
-  // prompt, or to a guided prompt's description of the shot (js/guides.js, build).
-  const cameraPrompt = $("camera-prompt");
+  // The camera angle and technical texts, filled in (new.html) and editable. The angle and the framing
+  // chosen are sent as one camera text (Guides.camera). The backend adds them to the prompt, or to a
+  // guided prompt's description of the shot (js/guides.js, build).
+  const cameraAngle = $("camera-angle");
   const technicalPrompt = $("technical-prompt");
 
   // A reference video, besides the images: { name, width, height, seconds, dataUrl, thumb, url }, made
@@ -100,7 +101,7 @@
     const s = {
       prompt: prompt.value.trim(),
       audio_prompt: audioPrompt.value.trim(),
-      camera_prompt: cameraPrompt.value.trim(),
+      camera_prompt: Guides.camera(cameraAngle.value, val("framing")),
       technical_prompt: technicalPrompt.value.trim(),
       quality: val("quality"),
       size: val("size"),
@@ -283,7 +284,7 @@
     el.querySelector("button").addEventListener("click", () => insertAtCursor(el.dataset.insert === "video" ? "video 1" : `image ${Number(el.dataset.insert) + 1}`)));
   const textFor = (s) => TEXT[!s.withVideo ? s.imageUse || "none" : !s.refImages ? "video" : images[1] ? "swap2" : "swap"];
   $("example").addEventListener("click", () => { prompt.value = textFor(state()).example; render(); });
-  [audioPrompt, cameraPrompt, technicalPrompt].forEach((t) => t.addEventListener("input", () => render()));
+  [audioPrompt, cameraAngle, technicalPrompt].forEach((t) => t.addEventListener("input", () => render()));
 
   $("guides").addEventListener("change", (e) => {
     guides.chosen[filesKey(filesOf(state()))] = e.target.value; // then the form's "change" renders
@@ -374,6 +375,8 @@
     const shaper = s.withVideo ? video : image; // the file that gives the video's shape, when matched
     const matched = ["image", "video"].includes(s.aspect_ratio);
     const text = textFor(s);
+
+    $("framing-desc").textContent = Guides.FRAMING[val("framing")].desc;
 
     // images
     const use = val("use");
@@ -694,7 +697,7 @@
   function snapshot(sent) {
     const radios = {};
     form.querySelectorAll("input[type=radio]:checked").forEach((r) => (radios[r.name] = r.value));
-    return { prompt: prompt.value, guides, seed: SeedField.save(sent), audio: audioPrompt.value, camera: cameraPrompt.value, technical: technicalPrompt.value, radios, images: images.map((i) => i && { ...i, url: undefined }), video: video && { ...video, url: undefined } };
+    return { prompt: prompt.value, guides, seed: SeedField.save(sent), audio: audioPrompt.value, angle: cameraAngle.value, technical: technicalPrompt.value, radios, images: images.map((i) => i && { ...i, url: undefined }), video: video && { ...video, url: undefined } };
   }
 
   /** sent: the request was sent, so the next one gets another random seed. */
@@ -712,7 +715,7 @@
     Object.assign(guides, ui.guides);
     SeedField.restore(ui.seed);
     if (ui.audio != null) audioPrompt.value = ui.audio;
-    if (ui.camera != null) cameraPrompt.value = ui.camera;
+    if (ui.angle != null) cameraAngle.value = ui.angle;
     if (ui.technical != null) technicalPrompt.value = ui.technical;
     for (const [name, value] of Object.entries(ui.radios)) {
       const r = form.querySelector(`input[name="${name}"][value="${value}"]`);

@@ -67,6 +67,22 @@ globalThis.Guides = (() => {
     return `${prompt}${/[.!?…"”'’)\]]$/.test(prompt) ? "" : "."} ${audio}`;
   }
 
+  // ---------------------------------------------------------------- the framing
+  /** How much of the subject is seen, by the value of the forms' "Shot framing". desc: for the user;
+   * prompt: for the model, up to 190 characters (with the angle's 300, within the backend's 500). */
+  const FRAMING = {
+    full: { desc: "From head to toe, with some space around.",
+      prompt: "Full-body shot: the entire subject is visible from head to toe, feet included, with some space above and below." },
+    "three-quarter": { desc: "From the head to about the knees.",
+      prompt: "Three-quarter body shot: the subject is visible from the top of the head down to about the knees, with the lower legs and feet out of frame." },
+    medium: { desc: "From the head to the waist.",
+      prompt: "Medium shot, waist-up: the subject is visible from the top of the head down to the waist, with the hips and legs out of frame." },
+    "medium-close-up": { desc: "From the head to the middle of the chest.",
+      prompt: "Medium close-up: the subject is visible from the top of the head down to mid-chest, with the waist and everything below out of frame." },
+    "close-up": { desc: "The face fills most of the picture.",
+      prompt: "Close-up: the subject's head and face fill most of the frame, cropped at the top of the shoulders, with the body out of frame." },
+  };
+
   // ---------------------------------------------------------------- the fields
   const WHO = { id: "who", label: "Who or what is in image 1?", hint: "Their look: hair, face, clothes, colours.",
     placeholder: "a woman with long dark hair, a high forehead and a dark green dress" };
@@ -226,6 +242,7 @@ globalThis.Guides = (() => {
 
   return {
     MAX_FIELD,
+    FRAMING,
     /** The guides for the files given: { use, images, video }. */
     available: (files) => LIST.filter((g) => !g.off && g.when(files)),
     /** A field's label, which can depend on how many images there are. */
@@ -268,6 +285,9 @@ globalThis.Guides = (() => {
       const p = g.build(f, { images, frames });
       return refPrompt({ ...p, summary: clean(p.summary), description: add(p.description) }, tag(audio));
     },
+
+    /** The camera text (`camera_prompt`): the user's angle, which can be empty, and the framing chosen. */
+    camera: (angle, framing) => join(sentence(angle), FRAMING[framing].prompt),
 
     /** The camera and technical texts as one, for build()'s `look`. */
     look: (camera, technical) => join(sentence(camera), sentence(technical)),

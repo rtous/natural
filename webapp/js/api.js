@@ -59,7 +59,7 @@
  *     input: {                  // what is sent to the RunPod endpoint as "input" (Ref2VA with
  *                              // reference images; FL2VA with a first/last frame, or no images)
  *       prompt, audio_prompt, quality,
- *       camera_prompt, technical_prompt,   // the form's Camera and Technical texts (filled in, editable): the backend
+ *       camera_prompt, technical_prompt,   // the form's camera angle and framing as one text (Guides.camera), and its Technical text: the backend
  *                              // adds them after the prompt, or to a guided prompt's description of the shot
  *       guide: { task, fields },   // a guided prompt (js/guides.js), instead of the user's own: the backend
  *                              // writes what the model gets, and `prompt` is its summary to show

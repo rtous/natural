@@ -184,9 +184,21 @@
           <div class="field-error" id="err-prompt" hidden>Please write a prompt.</div>
           </div>
 
-          <label class="field-label" for="camera-prompt">Camera <span class="muted small">Optional</span></label>
-          <p class="muted small">The camera angle and framing. It's added to your prompt.</p>
-          <textarea id="camera-prompt" rows="2" maxlength="500">Eye-level camera angle, medium close-up composition.</textarea>
+          <label class="field-label" for="camera-angle">Camera angle <span class="muted small">Optional</span></label>
+          <p class="muted small">Where the camera looks from. It's added to your prompt.</p>
+          <textarea id="camera-angle" rows="1" maxlength="300">Eye-level camera angle.</textarea>
+
+          <!-- The values are the ones of Guides.FRAMING (js/guides.js), which has the text added to the prompt -->
+          <div class="field-label" id="framing-label">Shot framing</div>
+          <p class="muted small">How much of the subject is in the picture. It's added to your prompt.</p>
+          <div class="segmented" id="framing" role="radiogroup" aria-labelledby="framing-label" aria-describedby="framing-desc">
+            <label><input type="radio" name="framing" value="full"><span>Full Body</span></label>
+            <label><input type="radio" name="framing" value="three-quarter" checked><span>Three-Quarter Body</span></label>
+            <label><input type="radio" name="framing" value="medium"><span>Medium Shot (Waist-Up)</span></label>
+            <label><input type="radio" name="framing" value="medium-close-up"><span>Medium Close-Up</span></label>
+            <label><input type="radio" name="framing" value="close-up"><span>Close-Up</span></label>
+          </div>
+          <p class="muted small" id="framing-desc"></p>
 
           <label class="field-label" for="technical-prompt">Technical <span class="muted small">Optional</span></label>
           <p class="muted small">The look of the picture: realism, camera and lens. It's added to your prompt.</p>
