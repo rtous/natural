@@ -7,7 +7,6 @@
 // above that, so nothing bigger is stored. The size is read from the file, not trusted.
 
 import { requireAdmin } from "./admin.js";
-import { sessionUser } from "./auth.js";
 import { fail, json, newId, now, readJson } from "./util.js";
 
 export const LIBRARY_MAX = 500;         // images in all
@@ -37,16 +36,14 @@ export function jpegSize(b) {
   return null;
 }
 
-/** What the pages see of a library image. The description is for the admins only: forAdmin() has it. */
-const toApi = (r) => ({ id: r.id, name: r.name, kind: r.kind, width: r.width, height: r.height, created_at: r.created_at });
-const forAdmin = (r) => ({ ...toApi(r), description: r.description });
+/** What the pages see of a library image. The description fills in New image's form. */
+const toApi = (r) => ({ id: r.id, name: r.name, kind: r.kind, width: r.width, height: r.height, created_at: r.created_at,
+  description: r.description });
 
-/** GET /api/library: the images, newest first, and how many there can be. Open to everyone; admins
- * get the descriptions too. */
+/** GET /api/library: the images, newest first, and how many there can be. Open to everyone. */
 export async function list(request, env) {
   const { results } = await env.DB.prepare("SELECT * FROM library ORDER BY created_at DESC").all();
-  const user = await sessionUser(request, env).catch(() => null);
-  return json({ max: LIBRARY_MAX, images: results.map(user?.is_admin ? forAdmin : toApi) });
+  return json({ max: LIBRARY_MAX, images: results.map(toApi) });
 }
 
 // Names are ref_00000.jpg, ref_00001.png...: the next number, and the extension of the file added, whose
@@ -106,7 +103,7 @@ export async function add(request, env) {
     await env.BUCKET.delete([row.key, row.thumb_key]);
     fail(409, full);
   }
-  return json(forAdmin(await findImage(env, id)));
+  return json(toApi(await findImage(env, id)));
 }
 
 export async function findImage(env, id) {
@@ -130,7 +127,7 @@ export async function update(request, env, id) {
   // Only what was sent, so a rename and a move at the same time don't undo each other.
   await env.DB.prepare("UPDATE library SET name = COALESCE(?, name), kind = COALESCE(?, kind), description = COALESCE(?, description) WHERE id = ?")
     .bind(name, kind, description, row.id).run();
-  return json(forAdmin(await findImage(env, row.id)));
+  return json(toApi(await findImage(env, row.id)));
 }
 
 /** DELETE /api/library/:id. Admins only. */

@@ -629,7 +629,7 @@
   // ---------------------------------------------------------------- submit
   /** The user's texts are against the rules (js/rules.js): says so by the prompt. The backend checks it too. */
   function againstRules(s, guide) {
-    const broken = PromptRules.check([...(guide ? Object.values(Guides.pick(guide.id, guides.fields)) : [s.prompt]),
+    const broken = PromptRules.check([...(guide ? Object.values(Guides.pick(guide.id, guides.fields, filesOf(s))) : [s.prompt]),
       s.camera_prompt, s.technical_prompt, s.audio_prompt].join("\n"));
     if (!broken) return false;
     const box = $(guide ? "err-guide" : "err-prompt");
@@ -663,7 +663,7 @@
       ...Object.fromEntries(["prompt", "audio_prompt", "camera_prompt", "technical_prompt"].map((k) => [k, sent(input[k])])),
       seed: SeedField.value(),
       // With a guide the backend writes the prompt.
-      ...(guide ? { prompt: undefined, guide: { task: guide.id, fields: sentFields(Guides.pick(guide.id, guides.fields)) } } : {}),
+      ...(guide ? { prompt: undefined, guide: { task: guide.id, fields: sentFields(Guides.pick(guide.id, guides.fields, filesOf(s))) } } : {}),
       image_use: s.imageUse,
       images: images.filter(Boolean).map(({ url, ...i }) => i),
       video: s.withVideo ? video : null,

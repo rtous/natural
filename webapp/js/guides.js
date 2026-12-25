@@ -8,7 +8,7 @@
  * last frame, or no files), in https://huggingface.co/MiniMaxAI/MiniMax-H3.
  */
 globalThis.Guides = (() => {
-  const MAX_FIELD = 500; // characters
+  const MAX_FIELD = 1000; // characters: as the library's descriptions, which can fill a field
 
   // ---------------------------------------------------------------- the official format
   const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
@@ -99,6 +99,8 @@ globalThis.Guides = (() => {
   // ---------------------------------------------------------------- the guides
   // when(files): files = { use: "reference" | "frames" | null, images: 0..2, video: true | false, still }.
   // still: true for an image (New image), where "What happens?" can be left empty.
+  // A field with notStill isn't asked for an image. In New image a field can start filled in: with
+  // `still`, a text, or with the library's description of the image `from` (0 the first).
   // build(f, ctx): f = the fields' texts; ctx = { frames, images }. `full`: much better at Full quality.
   const refs = (images, video) => (x) => x.use === "reference" && x.images === images && x.video === video;
   const LIST = [
@@ -115,19 +117,21 @@ globalThis.Guides = (() => {
     {
       id: "person", title: "Replace the person in image 1 with image 2", desc: "The whole person: face, hair, body and clothes. The scene and the action of the first image are kept.",
       when: refs(2, false), full: true,
-      fields: [{ id: "scene", label: "What is in image 1?", hint: "The place, the action and the framing.", placeholder: "a man riding a brown horse on a beach, seen from the side" },
-        { ...WHO, id: "old", label: "Who is replaced in image 1?", hint: "How they look, and where they are if there are more people.", placeholder: "the man with short grey hair and a red jacket" },
-        { ...WHO, id: "who2", label: "Who is in image 2?", hint: "Their whole look: face, hair, body and clothes. An image of the whole body works best.", placeholder: "a young woman with short black hair, a blue dress and white shoes" },
-        { ...WHAT, hint: "What the new person does, the camera, and what they say.", placeholder: "She gallops along the shore. The camera follows her." }],
+      fields: [{ id: "scene", notStill: true, label: "What is in image 1?", hint: "The place, the action and the framing.", placeholder: "a man riding a brown horse on a beach, seen from the side" },
+        { ...WHO, id: "old", still: "the woman", label: "Who is replaced in image 1?", hint: "How they look, and where they are if there are more people.", placeholder: "the man with short grey hair and a red jacket" },
+        { ...WHO, id: "who2", from: 1, label: "Who is in image 2?", hint: "Their whole look: face, hair, body and clothes. An image of the whole body works best.", placeholder: "a young woman with short black hair, a blue dress and white shoes" },
+        { ...WHAT, from: 0, hint: "What the new person does, the camera, and what they say.", placeholder: "She gallops along the shore. The camera follows her." }],
       build: (f) => ({
         subjects: [`<Subject 1> is the person from <Picture 2>: ${phrase(f.who2)}.`,
           `<Subject 2> is the person in <Picture 1> who is replaced: ${phrase(f.old)}. Only their position, pose and action stay.`,
-          `<Picture 1> is the starting image: ${phrase(f.scene)}.`],
+          `<Picture 1> is the starting image: ${phrase(f.scene) || "a scene"}.`],
         summary: `[reference generation] <Subject 1> completely replaces <Subject 2> in the scene of <Picture 1>, doing the same action. <Subject 2> does not appear. ${sentence(f.action)}`,
         retention: ["<Subject 1> (appears in [Shot 1]): fully_preserved - face, hair, body and clothes of <Picture 2>.",
           "<Subject 2> (appears in [Shot 1]): weak_reference - only the position, pose and action are kept; the face, hair, body and clothes are replaced.",
           "<Picture 1> (appears in [Shot 1]): partially_preserved - the place, objects, light and framing are kept; the person is replaced."],
-        description: `[Shot 1] The scene is the one of <Picture 1>, ${phrase(f.scene)}, with <Subject 1>, ${phrase(f.who2)}, in the position and pose of <Subject 2>. ${sentence(f.action)}`,
+        // For an image the scene isn't asked: "a scene" did best in the owner's tests (2026-12-25). A look of
+        // several sentences doesn't fit inside this one: it's in the definitions already.
+        description: `[Shot 1] The scene is the one of <Picture 1>, ${phrase(f.scene) || "a scene"}, with <Subject 1>${/[.!?]\s/.test(phrase(f.who2)) ? "" : `, ${phrase(f.who2)},`} in the position and pose of <Subject 2>. ${sentence(f.action)}`,
       }),
     },
     {
@@ -245,6 +249,8 @@ globalThis.Guides = (() => {
   ];
 
   const isOptional = (field, files) => !!(field.optional || (files.still && field.id === "action"));
+  /** The fields a guide asks for with these files. */
+  const fieldsFor = (g, files) => g.fields.filter((x) => !(x.notStill && files.still));
   const find = (id) => LIST.find((g) => g.id === id && !g.off) || null;
 
   return {
@@ -255,6 +261,7 @@ globalThis.Guides = (() => {
     /** A field's label, which can depend on how many images there are. */
     label: (field, images) => (images > 1 && field.labelTwo) || field.label,
     find,
+    fieldsFor,
     isOptional,
 
     /** A warning to show with a field, or null: with references, users tend to leave what happens
@@ -267,7 +274,7 @@ globalThis.Guides = (() => {
     problem(id, fields, files) {
       const g = find(id);
       if (!g || !g.when(files)) return "That option doesn't go with these files. Please choose another.";
-      for (const x of g.fields) {
+      for (const x of fieldsFor(g, files)) {
         const text = clean(fields?.[x.id]);
         if (!text && !isOptional(x, files)) return `Please fill in “${this.label(x, files.images)}”.`;
         if (text.length > MAX_FIELD) return `“${this.label(x, files.images)}” is too long (${MAX_FIELD} characters at most).`;
@@ -275,8 +282,8 @@ globalThis.Guides = (() => {
       return null;
     },
 
-    /** Only the guide's own fields, trimmed. */
-    pick: (id, fields) => Object.fromEntries(find(id).fields.map((x) => [x.id, clean(fields[x.id])]).filter(([, t]) => t)),
+    /** Only the fields the guide asks for with these files, trimmed. */
+    pick: (id, fields, files) => Object.fromEntries(fieldsFor(find(id), files).map((x) => [x.id, clean(fields[x.id])]).filter(([, t]) => t)),
 
     /** The prompt for the model. ctx: { images, frames, audio, look }; look: the form's camera and
      * technical texts, added to the description of the shot. tag: turns the "image 1" that users

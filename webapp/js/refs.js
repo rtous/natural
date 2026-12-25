@@ -76,7 +76,7 @@ const Refs = (() => {
   }
 
   /** Opens the dialog: load() -> items; each shown with thumb(item) and label(item); picking one
-   * calls toFile(item), then onFile(file, source(item)) and closes. sections: with the library's tabs
+   * calls toFile(item), then onFile(file, source(item), item) and closes. sections: with the library's tabs
    * (UI.LIBRARY), showing the images of one at a time. */
   async function open({ title, note, empty, load, thumb, label, toFile, source = () => null, sections = false }, onFile) {
     const d = theDialog();
@@ -114,7 +114,7 @@ const Refs = (() => {
         const item = items[Number(b.dataset.i)];
         const file = await toFile(item);
         d.close();
-        onFile(file, source(item));
+        onFile(file, source(item), item);
       } catch (err) {
         UI.toast(err.message, "error");
       }

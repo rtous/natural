@@ -736,7 +736,7 @@ await check("guided prompt: refused when it doesn't go with the files or is inco
   await refused({ task: "nope", fields: {} }, 1, /doesn't go with these files/);
   await refused({ task: "scene" }, 1, /Please fill in the guided prompt/);
   await refused({ task: "scene", fields: { who: "a", action: "  " } }, 1, /Please fill in “What happens\?”/);
-  await refused({ task: "scene", fields: { who: "a".repeat(501), action: "b" } }, 1, /too long/);
+  await refused({ task: "scene", fields: { who: "a".repeat(1001), action: "b" } }, 1, /too long/);
 });
 
 await check("without a seed, each video gets its own random one", async () => {
@@ -1220,9 +1220,20 @@ await check("images: camera and technical texts, and guided prompts with referen
   const stillJob = (await (await fetch(FAKE + "/_jobs")).json()).find((j) => j.input.prompt?.includes("stillimglook"));
   assert.match(stillJob.input.prompt, /appears in a new scene\.\n\n/);
   assert.match(stillJob.input.prompt, /looks exactly as in <Picture 1>\. Eye-level camera angle\./);
-  const two = Guides.build("person", { scene: "a", old: "b", who2: "c" }, { images: 2, frames: 22 });
+  // Replacing a person: for an image what is in image 1 isn't asked ("a scene"); for a video it is.
+  const pair = { use: "reference", images: 2, video: false }, forImage = { ...pair, still: true };
+  const two = Guides.build("person", { old: "the woman", who2: "c" }, { images: 2, frames: 22 });
   assert.ok(!/undefined| {2}| \n/.test(two), two);
-  assert.equal(Guides.problem("person", { scene: "a", old: "b", who2: "c" }, { use: "reference", images: 2, video: false, still: true }), null);
+  assert.match(two, /<Picture 1> is the starting image: a scene\.\n/);
+  assert.match(two, /The scene is the one of <Picture 1>, a scene, with <Subject 1>, c, in the position/);
+  assert.equal(Guides.problem("person", { old: "b", who2: "c" }, forImage), null);
+  assert.match(Guides.problem("person", { old: "b", who2: "c", action: "d" }, pair), /What is in image 1/);
+  assert.deepEqual(Guides.pick("person", { scene: "a", old: "b", who2: "c" }, forImage), { old: "b", who2: "c" });
+  assert.deepEqual(Guides.pick("person", { scene: "a", old: "b", who2: "c" }, pair), { scene: "a", old: "b", who2: "c" });
+  // A description of several sentences isn't put inside another one.
+  const long = Guides.build("person", { old: "b", who2: "A tall woman. She has red hair." }, { images: 2, frames: 22 });
+  assert.match(long, /<Picture 2>: A tall woman\. She has red hair\.\n/);
+  assert.match(long, /a scene, with <Subject 1> in the position/);
   assert.match(Guides.problem("scene", { who: "a" }, { use: "reference", images: 1, video: false }), /What happens/);
   for (const r of [own, guided, still]) await until(i, r.data.id, (x) => x.status === "completed");
 });
@@ -1298,8 +1309,7 @@ await check("library: one for everyone; admins add, rename and delete; others on
   assert.ok(inBucket(`library/${r.data.id}.jpg`) && inBucket(`library/${r.data.id}_t.jpg`));
   // Everyone sees it and gets its files.
   for (const c of [a, b, u, anon]) {
-    const { description, ...seen } = r.data;
-    assert.deepEqual((await c("GET", "/api/library")).data.images, [c === a || c === b ? r.data : seen]);
+    assert.deepEqual((await c("GET", "/api/library")).data.images, [r.data]);
     const img = await c("GET", `/api/library/${r.data.id}/image`);
     assert.equal(img.status, 200);
     assert.equal(img.headers.get("content-type"), "image/jpeg");
@@ -1358,7 +1368,7 @@ await check("library: new images are named with the next number and their extens
   for (const id of made) assert.equal((await a("DELETE", `/api/library/${id}`)).status, 200);
 });
 
-await check("library: descriptions, empty at first; admins write them and only they get them", async () => {
+await check("library: descriptions, empty at first; admins write them, everyone gets them", async () => {
   const a = await libAdmin("libdesc"), b = await libAdmin("libdesc2"), u = client(), anon = client();
   await u("POST", "/api/auth/signup", { name: "User", email: "libdescuser" + email, password: "12345678" });
   const item = (await a("POST", "/api/library", libForm())).data, url = `/api/library/${item.id}`;
@@ -1368,8 +1378,7 @@ await check("library: descriptions, empty at first; admins write them and only t
   assert.equal((await u("PATCH", url, { description: "x" })).status, 403);
   const text = "A sunny kitchen.\nWhite walls, \"big\" window & <b>plants</b>";
   assert.deepEqual((await a("PATCH", url, { description: `  ${text} ` })).data, { ...item, description: text });
-  assert.equal((await seenBy(b)).description, text);
-  for (const c of [u, anon]) assert.ok(!("description" in (await seenBy(c))));
+  for (const c of [b, u, anon]) assert.equal((await seenBy(c)).description, text);
   // Renaming or moving keeps it; too long is refused; it can be emptied.
   assert.equal((await a("PATCH", url, { name: "Kitchen", kind: "character" })).data.description, text);
   assert.equal((await a("PATCH", url, { description: "x".repeat(1001) })).status, 400);

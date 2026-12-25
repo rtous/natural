@@ -154,7 +154,7 @@ function checkGuide(i, files) {
   const { task, fields } = i.guide;
   const problem = !fields || typeof fields !== "object" ? "Please fill in the guided prompt." : Guides.problem(task, fields, files);
   if (problem) fail(400, problem);
-  return { task, fields: Guides.pick(task, fields) };
+  return { task, fields: Guides.pick(task, fields, files) };
 }
 
 /** The camera (angle and framing, Guides.camera) and technical texts of both forms, checked: added to the prompt,

@@ -30,8 +30,8 @@
  *                                                  comes back to new-image.html, else to new.html)
  *
  * The library: the site's reference images, the same for everyone; admins manage them (backend/src/library.js).
- *   listLibrary()         -> { max, images: [{ id, name, kind, width, height, created_at }] }   GET /api/library   (no sign-in needed)
- *                                                  kind: "scene" | "character" (UI.LIBRARY); admins also get description
+ *   listLibrary()         -> { max, images: [{ id, name, kind, width, height, created_at, description }] }   GET /api/library   (no sign-in needed)
+ *                                                  kind: "scene" | "character" (UI.LIBRARY)
  *   addToLibrary({name, kind, image, thumb}) -> image   POST /api/library   (admins; image, thumb: JPEG blobs, made small by js/library.js)
  *   changeInLibrary(id, {name, kind, description}) -> image   PATCH /api/library/:id   (admins; any of them; kind: moves it)
  *   suggestDescription(id) -> text                 POST /api/library/:id/describe   (admins; written by an AI model, not saved)

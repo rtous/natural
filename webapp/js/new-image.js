@@ -23,7 +23,8 @@
   ];
   let example = 0;
 
-  // Up to two reference images (Reference tab), each { name, width, height, dataUrl, thumb, url, source } (js/refs.js).
+  // Up to two reference images (Reference tab), each { name, width, height, dataUrl, thumb, url, source } (js/refs.js),
+  // and the description of one from the library.
   const refImages = [null, null];
   const slots = [...form.querySelectorAll(".slot[data-slot]")];
   // They stay in the slot they were put in. A lone one in the second slot is "image 2" in the form, and
@@ -44,7 +45,8 @@
   // With reference images, the kind of image (js/guides.js, the video form's guides for 1 or 2
   // reference images) or "own" for the user's own prompt. Chosen for each number of images; what is
   // typed in a field is kept for the others that have it. Without images, always the user's prompt.
-  const guides = { chosen: {}, fields: {} };
+  // auto: what the form itself wrote in a field (autofill).
+  const guides = { chosen: {}, fields: {}, auto: {} };
   const filesOf = (s) => ({ use: "reference", images: s.images.length, video: false, still: true });
   /** The guide in use, or null with the user's own prompt. Until one is chosen: the first one, or
    * their own if they already wrote it. */
@@ -162,6 +164,18 @@
     render();
   });
 
+  /** Fills in the guide's fields that start with a text or with an image's description (js/guides.js, `still`
+   * and `from`), and follows the images as they change. What the user wrote stays, and so does a field they
+   * emptied, until its image changes. */
+  function autofill(guide, files) {
+    for (const x of Guides.fieldsFor(guide, files)) {
+      const text = x.still || (x.from != null && refImages[x.from]?.description) || "";
+      const now = guides.fields[x.id] || "", auto = guides.auto[x.id] || "";
+      if (now === auto || (!now && text !== auto)) guides.fields[x.id] = text;
+      guides.auto[x.id] = text;
+    }
+  }
+
   /** The choice of guide and its fields. Rebuilt only when they change, to keep the cursor in place. */
   function renderGuides(s) {
     const files = filesOf(s);
@@ -178,17 +192,21 @@
         `<span class="muted small">${UI.esc(shown(g.desc))}</span></span></label>`).join("");
     }
     box.querySelector(`input[value="${guide?.id || "own"}"]`).checked = true;
+    if (guide) autofill(guide, files);
     const fields = $("guide-fields");
     const key = `${guide?.id}-${files.images}-${lone()}`;
     if (fields.dataset.key !== key) {
       fields.dataset.key = key;
-      fields.innerHTML = (guide?.fields || []).map((x) =>
+      fields.innerHTML = (guide ? Guides.fieldsFor(guide, files) : []).map((x) =>
         `<label class="field-label" for="g-${x.id}">${UI.esc(shown(Guides.label(x, files.images)))}${Guides.isOptional(x, files) ? ' <span class="muted small">Optional</span>' : ""}</label>` +
         (x.hint ? `<p class="muted small">${UI.esc(x.hint)}</p>` : "") +
         (Guides.warning(x, files) ? `<div class="hint warn small" id="w-${x.id}">${UI.esc(Guides.warning(x, files))}</div>` : "") +
         `<textarea id="g-${x.id}"${Guides.warning(x, files) ? ` aria-describedby="w-${x.id}"` : ""} data-field="${x.id}" rows="${x.long ? 3 : 2}" maxlength="${Guides.MAX_FIELD}" placeholder="${UI.esc(`For example: ${x.placeholder}`)}"></textarea>`).join("");
-      fields.querySelectorAll("textarea").forEach((x) => (x.value = guides.fields[x.dataset.field] || ""));
     }
+    fields.querySelectorAll("textarea").forEach((x) => { // only if it changed, to keep the cursor in place
+      const text = guides.fields[x.dataset.field] || "";
+      if (x.value !== text) x.value = text;
+    });
   }
 
   /** Advanced settings: the prompt as the model gets it, once there is one. */
@@ -215,10 +233,10 @@
   form.addEventListener("change", render);
 
   // ---------------------------------------------------------------- reference images
-  async function loadFile(n, file, source) {
+  async function loadFile(n, file, source, description = "") {
     if (!file) return;
     try {
-      refImages[n] = { ...(await Refs.prepare(file)), source };
+      refImages[n] = { ...(await Refs.prepare(file)), source, description };
       $("err-image").hidden = true;
       render();
     } catch (err) {
@@ -230,7 +248,7 @@
     const input = slot.querySelector("input[type=file]");
     const dz = slot.querySelector(".dropzone");
     slot.querySelector('[data-act="remove"]').addEventListener("click", (e) => { e.preventDefault(); refImages[n] = null; render(); });
-    slot.querySelector('[data-act="library"]').addEventListener("click", () => Refs.library((f, source) => loadFile(n, f, source)));
+    slot.querySelector('[data-act="library"]').addEventListener("click", () => Refs.library((f, source, item) => loadFile(n, f, source, item.description)));
     slot.querySelector('[data-act="mine"]').addEventListener("click", () => Refs.mine((f, source) => loadFile(n, f, source)));
     if (!UserUploads.ENABLED) return;
     input.addEventListener("change", () => { loadFile(n, input.files[0]); input.value = ""; });
@@ -325,7 +343,7 @@
   // ---------------------------------------------------------------- submit
   /** The user's texts are against the rules (js/rules.js): says so by the prompt. The backend checks it too. */
   function againstRules(s, guide) {
-    const broken = PromptRules.check([...(guide ? Object.values(Guides.pick(guide.id, guides.fields)) : [s.prompt]),
+    const broken = PromptRules.check([...(guide ? Object.values(Guides.pick(guide.id, guides.fields, filesOf(s))) : [s.prompt]),
       s.camera_prompt, s.technical_prompt].join("\n"));
     if (!broken) return false;
     const box = $(guide ? "err-guide" : "err-prompt");
@@ -391,7 +409,7 @@
       input.seed = SeedField.value();
       for (const k of ["prompt", "camera_prompt", "technical_prompt"]) input[k] = sent(input[k]);
       // With a guide the backend writes the prompt.
-      if (guide) Object.assign(input, { prompt: undefined, guide: { task: guide.id, fields: sentFields(Guides.pick(guide.id, guides.fields)) } });
+      if (guide) Object.assign(input, { prompt: undefined, guide: { task: guide.id, fields: sentFields(Guides.pick(guide.id, guides.fields, filesOf(s))) } });
       const r = await API.createImage(input, images);
       keepForm(true); // the next image starts from this one: users try variations
       location.href = `requests.html?new=${encodeURIComponent(r.id)}`;
