@@ -100,7 +100,7 @@ globalThis.Guides = (() => {
   // when(files): files = { use: "reference" | "frames" | null, images: 0..2, video: true | false, still }.
   // still: true for an image (New image), where "What happens?" can be left empty.
   // A field with notStill isn't asked for an image. In New image a field can start filled in: with
-  // `still`, a text, or with the library's description of the image `from` (0 the first).
+  // the library's description of the image `from` (0 the first), or else with the text `still`.
   // build(f, ctx): f = the fields' texts; ctx = { frames, images }. `full`: much better at Full quality.
   const refs = (images, video) => (x) => x.use === "reference" && x.images === images && x.video === video;
   const LIST = [
@@ -119,7 +119,7 @@ globalThis.Guides = (() => {
       when: refs(2, false), full: true,
       fields: [{ id: "scene", notStill: true, label: "What is in image 1?", hint: "The place, the action and the framing.", placeholder: "a man riding a brown horse on a beach, seen from the side" },
         { ...WHO, id: "old", still: "the woman", label: "Who is replaced in image 1?", hint: "How they look, and where they are if there are more people.", placeholder: "the man with short grey hair and a red jacket" },
-        { ...WHO, id: "who2", from: 1, label: "Who is in image 2?", hint: "Their whole look: face, hair, body and clothes. An image of the whole body works best.", placeholder: "a young woman with short black hair, a blue dress and white shoes" },
+        { ...WHO, id: "who2", from: 1, still: "A woman.", label: "Who is in image 2?", hint: "Their whole look: face, hair, body and clothes. An image of the whole body works best.", placeholder: "a young woman with short black hair, a blue dress and white shoes" },
         { ...WHAT, from: 0, hint: "What the new person does, the camera, and what they say.", placeholder: "She gallops along the shore. The camera follows her." }],
       build: (f) => ({
         subjects: [`<Subject 1> is the person from <Picture 2>: ${phrase(f.who2)}.`,

@@ -62,7 +62,8 @@
     const quality = reference ? "max" : val("quality");
     return { prompt: prompt.value.trim(), quality, size: val("size"), aspect_ratio: val("aspect"),
              images: reference ? refImages.filter(Boolean) : [], reference,
-             camera_prompt: Guides.camera(cameraAngle.value, val("framing")), technical_prompt: technicalPrompt.value.trim() };
+             // With two references the angle and the framing are the scene's, and part of its description.
+             camera_prompt: reference && refImages[0] && refImages[1] ? "" : Guides.camera(cameraAngle.value, val("framing")), technical_prompt: technicalPrompt.value.trim() };
   }
 
   const priceCents = (s) => Math.round(Pricing.imagePrice(s.quality, s.size) * 100);
@@ -91,6 +92,7 @@
     $("prompt-help").textContent = s.reference
       ? "Say what to take from each image, calling them “image 1” and “image 2”, then describe the scene, the light and the style. In English if you can."
       : "Describe the whole image: who or what is in it, the place, the light and the style. In English if you can.";
+    $("camera-block").hidden = !s.camera_prompt; // the framing always has a text, so: two references
     $("framing-desc").textContent = Guides.FRAMING[val("framing")].desc;
     prompt.placeholder = s.reference ? shown(REF_EXAMPLES[0]) : EXAMPLES[0];
     renderGuides(s);
@@ -169,7 +171,7 @@
    * emptied, until its image changes. */
   function autofill(guide, files) {
     for (const x of Guides.fieldsFor(guide, files)) {
-      const text = x.still || (x.from != null && refImages[x.from]?.description) || "";
+      const text = (x.from != null && refImages[x.from]?.description) || x.still || "";
       const now = guides.fields[x.id] || "", auto = guides.auto[x.id] || "";
       if (now === auto || (!now && text !== auto)) guides.fields[x.id] = text;
       guides.auto[x.id] = text;
@@ -248,7 +250,8 @@
     const input = slot.querySelector("input[type=file]");
     const dz = slot.querySelector(".dropzone");
     slot.querySelector('[data-act="remove"]').addEventListener("click", (e) => { e.preventDefault(); refImages[n] = null; render(); });
-    slot.querySelector('[data-act="library"]').addEventListener("click", () => Refs.library((f, source, item) => loadFile(n, f, source, item.description)));
+    slot.querySelector('[data-act="library"]').addEventListener("click", () => Refs.library((f, source, item) => loadFile(n, f, source, item.description),
+      n === 1 ? "character" : "scene")); // image 2 is usually the person to put in image 1
     slot.querySelector('[data-act="mine"]').addEventListener("click", () => Refs.mine((f, source) => loadFile(n, f, source)));
     if (!UserUploads.ENABLED) return;
     input.addEventListener("change", () => { loadFile(n, input.files[0]); input.value = ""; });

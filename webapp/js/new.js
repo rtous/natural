@@ -108,7 +108,8 @@
     const s = {
       prompt: prompt.value.trim(),
       audio_prompt: audioPrompt.value.trim(),
-      camera_prompt: Guides.camera(cameraAngle.value, val("framing")),
+      // With two references the angle and the framing are the scene's, and part of its description.
+      camera_prompt: imageUse === "reference" && given.length + withVideo > 1 ? "" : Guides.camera(cameraAngle.value, val("framing")),
       technical_prompt: technicalPrompt.value.trim(),
       quality: val("quality"),
       size: val("size"),
@@ -211,7 +212,8 @@
   // ---------------------------------------------------------------- the library and the user's images
   // js/refs.js: the picked image comes back as a file, taken as if the user had chosen it.
   slots.forEach((slot, n) => {
-    slot.querySelector('[data-act="library"]').addEventListener("click", () => Refs.library((f, source) => loadFile(n, f, source)));
+    slot.querySelector('[data-act="library"]').addEventListener("click", () => Refs.library((f, source) => loadFile(n, f, source),
+      n === 1 && val("use") === "reference" ? "character" : "scene")); // image 2 is usually the person; a last frame isn't
     slot.querySelector('[data-act="mine"]').addEventListener("click", () => Refs.mine((f, source) => loadFile(n, f, source)));
   });
 
@@ -387,6 +389,7 @@
     const matched = ["image", "video"].includes(s.aspect_ratio);
     const text = textFor(s);
 
+    $("camera-block").hidden = !s.camera_prompt; // the framing always has a text, so: two references
     $("framing-desc").textContent = Guides.FRAMING[val("framing")].desc;
 
     // images

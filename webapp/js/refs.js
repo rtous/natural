@@ -62,7 +62,6 @@ const Refs = (() => {
 
   // ---------------------------------------------------------------- the dialog
   let dialog = null;
-  let section = "scene"; // the library's section, kept for the next time it's opened
   function theDialog() {
     if (dialog) return dialog;
     dialog = document.createElement("dialog");
@@ -76,9 +75,9 @@ const Refs = (() => {
   }
 
   /** Opens the dialog: load() -> items; each shown with thumb(item) and label(item); picking one
-   * calls toFile(item), then onFile(file, source(item), item) and closes. sections: with the library's tabs
-   * (UI.LIBRARY), showing the images of one at a time. */
-  async function open({ title, note, empty, load, thumb, label, toFile, source = () => null, sections = false }, onFile) {
+   * calls toFile(item), then onFile(file, source(item), item) and closes. section: with the library's tabs
+   * (UI.LIBRARY), showing the images of one at a time, this one first. */
+  async function open({ title, note, empty, load, thumb, label, toFile, source = () => null, section = null }, onFile) {
     const d = theDialog();
     d.querySelector("#refs-title").textContent = title;
     d.querySelector("#refs-note").innerHTML = note;
@@ -96,11 +95,11 @@ const Refs = (() => {
       return;
     }
     const show = () => {
-      const html = items.map((x, i) => (sections && x.kind !== section ? "" : `<button type="button" class="mine-item" data-i="${i}" title="${UI.esc(label(x))}">` +
+      const html = items.map((x, i) => (section && x.kind !== section ? "" : `<button type="button" class="mine-item" data-i="${i}" title="${UI.esc(label(x))}">` +
           (thumb(x) ? `<img src="${UI.esc(thumb(x))}" alt="" loading="lazy">` : '<i class="mine-none">▶</i>') + `<span>${UI.esc(label(x))}</span></button>`)).join("");
-      list.innerHTML = html || `<span class="muted small">${sections && items.length ? `No ${UI.LIBRARY[section].many.toLowerCase()} yet.` : empty}</span>`;
+      list.innerHTML = html || `<span class="muted small">${section && items.length ? `No ${UI.LIBRARY[section].many.toLowerCase()} yet.` : empty}</span>`;
     };
-    if (sections) {
+    if (section) {
       tabs.hidden = false;
       tabs.innerHTML = UI.libraryTabs(items, section);
       tabs.onchange = (e) => { section = e.target.value; show(); };
@@ -122,11 +121,11 @@ const Refs = (() => {
     };
   }
 
-  /** The site's library: open to everyone. */
-  const library = (onFile) => open({
+  /** The site's library: open to everyone. section: the one shown first, "scene" or "character". */
+  const library = (onFile, section = "scene") => open({
     title: "Library", note: "Reference images ready to use.", empty: "The library is empty for now.",
     load: async () => (await API.listLibrary()).images,
-    thumb: (i) => API.libraryUrl(i.id, "thumb"), label: (i) => i.name, toFile: libraryFile, source: (i) => ({ library: i.id }), sections: true,
+    thumb: (i) => API.libraryUrl(i.id, "thumb"), label: (i) => i.name, toFile: libraryFile, source: (i) => ({ library: i.id }), section,
   }, onFile);
 
   /** The user's own finished images (signed in only). */
