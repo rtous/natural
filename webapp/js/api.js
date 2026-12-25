@@ -34,6 +34,7 @@
  *                                                  kind: "scene" | "character" (UI.LIBRARY); admins also get description
  *   addToLibrary({name, kind, image, thumb}) -> image   POST /api/library   (admins; image, thumb: JPEG blobs, made small by js/library.js)
  *   changeInLibrary(id, {name, kind, description}) -> image   PATCH /api/library/:id   (admins; any of them; kind: moves it)
+ *   suggestDescription(id) -> text                 POST /api/library/:id/describe   (admins; written by an AI model, not saved)
  *   deleteFromLibrary(id)                          DELETE /api/library/:id  (admins)
  *   libraryUrl(id, "image" | "thumb") -> url       GET /api/library/:id/image|thumb   (no sign-in needed)
  *
@@ -272,6 +273,10 @@ const API = (() => {
 
     async changeInLibrary(id, changes) {
       return call("PATCH", `/api/library/${encodeURIComponent(id)}`, changes);
+    },
+
+    async suggestDescription(id) {
+      return (await call("POST", `/api/library/${encodeURIComponent(id)}/describe`)).description;
     },
 
     async deleteFromLibrary(id) {

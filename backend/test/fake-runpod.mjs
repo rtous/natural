@@ -46,6 +46,16 @@ const server = http.createServer(async (req, res) => {
   // The prompt filter's model: "aisays X" in a prompt is its answer, "aifirstdown" fails only the first model, "aidown" both.
   if (req.url.startsWith("/ai/")) {
     const text = JSON.parse(body).messages.at(-1).content;
+    // A picture to describe (src/describe.js): its width says what happens. 701: the first model refuses;
+    // 702: both do; 703: the first one fails.
+    if (Array.isArray(text)) {
+      const jpg = Buffer.from(text[1].image_url.url.split(",")[1], "base64"), first = req.url.includes("gemma");
+      const width = jpg.readUInt16BE(jpg.indexOf(Buffer.from([0xff, 0xc0])) + 7);
+      if (width === 703 && first) return send(500, {});
+      if (width === 702 || (width === 701 && first)) return send(200, { response: "I'm sorry, but I can't describe this image." });
+      const about = /main person/.test(text[0].text) ? "person" : "place";
+      return send(200, { choices: [{ message: { content: ` A ${about} by ${first ? "gemma" : "mistral"}. ` } }] });
+    }
     if (/aidown/.test(text) || (/aifirstdown/.test(text) && req.url.includes("llama"))) return send(500, {});
     return send(200, { response: `Picture: a test\nAnswer: ${text.match(/aisays (\w+)/)?.[1] ?? "safe"}` });
   }

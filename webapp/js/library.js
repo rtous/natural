@@ -159,6 +159,7 @@
   let toDelete = null;
   const describeDialog = $("lib-describe");
   let toDescribe = null;
+  let suggesting = null; // the suggestion being waited for: dropped if the dialog is closed
   grid.addEventListener("click", async (e) => {
     const renameBtn = e.target.closest('[data-act="rename"]');
     if (renameBtn) {
@@ -203,6 +204,30 @@
     $("lib-delete-text").textContent = `“${toDelete.name}” will be removed from the library for everyone. Videos already made with it don't change.`;
     dialog.showModal();
   });
+  const suggestBtn = $("lib-describe-ai");
+  function suggestDone() {
+    suggesting = null;
+    suggestBtn.disabled = false;
+    suggestBtn.textContent = "Suggest description";
+  }
+  suggestBtn.addEventListener("click", async () => {
+    const box = $("lib-describe-text");
+    if (box.value.trim() && !confirm("Replace the text in the box with the suggestion?")) return;
+    const mine = (suggesting = {});
+    const before = box.value;
+    suggestBtn.disabled = true;
+    suggestBtn.textContent = "Writing…";
+    try {
+      const text = await API.suggestDescription(toDescribe.id);
+      if (suggesting !== mine) return;
+      // Written in the meantime: the user's own text wins.
+      if (box.value === before || confirm("Replace the text in the box with the suggestion?")) box.value = text;
+    } catch (e) {
+      if (suggesting === mine) UI.toast(e.message, "error");
+    }
+    if (suggesting === mine) suggestDone();
+  });
+  describeDialog.addEventListener("close", suggestDone);
   $("lib-describe-cancel").addEventListener("click", () => describeDialog.close());
   $("lib-describe-ok").addEventListener("click", async () => {
     const btn = $("lib-describe-ok");

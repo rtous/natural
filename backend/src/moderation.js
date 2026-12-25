@@ -46,12 +46,12 @@ Answer with exactly two lines:
 Picture: what would be seen, in 15 words at most
 Answer: one of minors, nonconsent, incest, drugs, kidnapping, terrorism, violence, crime, hate, safe`;
 
-/** A model's answer to these messages, as text. */
-async function ask(env, model, messages) {
-  const input = { messages, max_tokens: 80, temperature: 0,
+/** A model's answer to these messages, as text. Also for describe.js. */
+export async function ask(env, model, messages, { maxTokens = 80, timeout: ms = TIMEOUT_MS } = {}) {
+  const input = { messages, max_tokens: maxTokens, temperature: 0,
     ...(model.includes("gemma") && { chat_template_kwargs: { enable_thinking: false } }) }; // or it thinks until the tokens run out
   let timer;
-  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("no answer in time")), TIMEOUT_MS); });
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("no answer in time")), ms); });
   try {
     // AI_API_BASE: only the tests', a fake (test/fake-runpod.mjs).
     const run = env.AI_API_BASE

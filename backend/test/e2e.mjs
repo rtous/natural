@@ -1378,6 +1378,27 @@ await check("library: descriptions, empty at first; admins write them and only t
   assert.equal((await a("DELETE", url)).status, 200);
 });
 
+await check("library: a suggested description: by the first model, or the second if it refuses or fails; not saved", async () => {
+  const a = await libAdmin("libai"), u = client();
+  await u("POST", "/api/auth/signup", { name: "User", email: "libaiuser" + email, password: "12345678" });
+  const add = async (w) => (await a("POST", "/api/library", libForm({ w }))).data;
+  const [ok, refused, never, down] = [await add(700), await add(701), await add(702), await add(703)];
+  const suggest = (c, i) => c("POST", `/api/library/${i.id}/describe`);
+  assert.equal((await suggest(client(), ok)).status, 401);
+  assert.equal((await suggest(u, ok)).status, 403);
+  assert.equal((await suggest(a, { id: "li_none" })).status, 404);
+  assert.deepEqual((await suggest(a, ok)).data, { description: "A place by gemma." });
+  await a("PATCH", `/api/library/${ok.id}`, { kind: "character" });
+  assert.deepEqual((await suggest(a, ok)).data, { description: "A person by gemma." });
+  for (const i of [refused, down]) assert.deepEqual((await suggest(a, i)).data, { description: "A place by mistral." });
+  const none = await suggest(a, never);
+  assert.equal(none.status, 503);
+  assert.match(none.data.error, /write the description yourself/);
+  const images = (await a("GET", "/api/library")).data.images;
+  assert.ok(images.every((i) => i.description === ""));
+  for (const i of [ok, refused, never, down]) assert.equal((await a("DELETE", `/api/library/${i.id}`)).status, 200);
+});
+
 await check("library: only small JPEGs are stored", async () => {
   const a = await libAdmin("libsize");
   const add = async (o) => (await a("POST", "/api/library", libForm(o))).status;
