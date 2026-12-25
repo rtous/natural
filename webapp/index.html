@@ -13,6 +13,26 @@
   <script src="js/age.js"></script>
 </head>
 <body class="landing landing-bg">
+  <!-- Background video, over the background picture (css), which stays if the video can't play. -->
+  <video class="landing-video" id="landing-video" muted loop playsinline aria-hidden="true" tabindex="-1"></video>
+  <script>
+    // The vertical video on tall screens, the horizontal one on wide ones, as with the pictures.
+    // Downloaded whole and played from memory: Cloudflare's static files don't answer byte-range
+    // requests, which Safari on iPhone needs to play a video straight from its address.
+    (async () => {
+      const video = document.getElementById("landing-video");
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      // Shown only once it plays: phones that block autoplay (low power mode) keep the picture.
+      video.addEventListener("playing", () => video.classList.add("playing"), { once: true });
+      const shape = matchMedia("(orientation: portrait)").matches ? "vertical" : "horizontal";
+      try {
+        const res = await fetch(`img/background_${shape}.mp4`);
+        if (!res.ok) return;
+        video.src = URL.createObjectURL(new Blob([await res.arrayBuffer()], { type: "video/mp4" }));
+        await video.play();
+      } catch { /* no video: the picture stays */ }
+    })();
+  </script>
   <header class="landing-top">
     <a class="brand" href="index.html"><img class="brand-mark" src="img/logo_white.png" alt=""> Mandy Videos</a>
     <div class="landing-actions" id="actions-out">
@@ -29,13 +49,10 @@
     <h1>Mandy Videos</h1>
     <p class="hero-sub" id="account-deleted" role="status" hidden>Your account and its content have been deleted.</p>
     <p class="hero-sub">Fast, low-cost AI videos. No subscription.</p>
-    <div class="hero-cta" id="cta-out">
-      <a class="btn btn-primary btn-lg" href="new.html">Get started</a>
-      <p class="hero-offer">New accounts get <b>$10 of free credit</b>.</p>
-    </div>
-    <div class="hero-cta" id="cta-in" hidden>
+    <div class="hero-cta">
       <a class="btn btn-primary btn-lg" href="new.html">Make a video</a>
       <a class="btn btn-primary btn-lg" href="new-image.html">Make an image</a>
+      <p class="hero-offer" id="offer-out">New accounts get <b>$10 of free credit</b>.</p>
     </div>
   </main>
 
@@ -59,13 +76,13 @@
       history.replaceState(null, "", location.pathname);
     }
     // Signed in already: the top bar shows who (name, or email if there's none) with Sign out,
-    // instead of Sign in / Sign up, and the main buttons say "Make a video" and "Make an image".
+    // instead of Sign in / Sign up, and the free credit offer for new accounts is hidden.
     const user = API.currentUser();
     if (user) {
       const $ = (id) => document.getElementById(id);
       const label = user.name || user.email;
-      ["actions-out", "cta-out"].forEach((id) => ($(id).hidden = true));
-      ["actions-in", "cta-in"].forEach((id) => ($(id).hidden = false));
+      ["actions-out", "offer-out"].forEach((id) => ($(id).hidden = true));
+      $("actions-in").hidden = false;
       $("user-avatar").textContent = label.split(/[\s@.]+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
       $("user-name").textContent = label;
       $("user-link").title = `Account settings · ${user.email}`;
