@@ -13,7 +13,8 @@
   <script src="js/age.js"></script>
 </head>
 <body class="landing landing-bg">
-  <!-- Background video, over the background picture (css), which stays if the video can't play. -->
+  <!-- Background video, over the background picture (css), which stays if the video can't play
+       or is turned off on the admin page. -->
   <video class="landing-video" id="landing-video" muted loop playsinline aria-hidden="true" tabindex="-1"></video>
   <script>
     // The vertical video on tall screens, the horizontal one on wide ones, as with the pictures.
@@ -26,6 +27,9 @@
       video.addEventListener("playing", () => video.classList.add("playing"), { once: true });
       const shape = matchMedia("(orientation: portrait)").matches ? "vertical" : "horizontal";
       try {
+        // The admin page's switch (backend/src/settings.js), before downloading anything.
+        const settings = await fetch("/api/settings");
+        if (!settings.ok || !(await settings.json()).landing_video) return;
         const res = await fetch(`img/background_${shape}.mp4`);
         if (!res.ok) return;
         video.src = URL.createObjectURL(new Blob([await res.arrayBuffer()], { type: "video/mp4" }));

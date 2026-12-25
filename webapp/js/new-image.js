@@ -26,6 +26,12 @@
   // Up to two reference images (Reference tab), each { name, width, height, dataUrl, thumb, url, source } (js/refs.js).
   const refImages = [null, null];
   const slots = [...form.querySelectorAll(".slot[data-slot]")];
+  // They stay in the slot they were put in. A lone one in the second slot is "image 2" in the form, and
+  // "image 1" in what is sent (js/guides.js, loneSent).
+  const lone = () => val("mode") === "reference" && !refImages[0] && !!refImages[1];
+  const shown = (text) => (lone() ? Guides.loneShown(text) : text);
+  const sent = (text) => (lone() ? Guides.loneSent(text) : text);
+  const sentFields = (fields) => Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, sent(v)]));
   let qualityBeforeRef = null; // the quality chosen before the Reference tab, to give it back
 
   const val = (name) => form.querySelector(`input[name="${name}"]:checked`).value;
@@ -51,8 +57,6 @@
 
   function state() {
     const reference = val("mode") === "reference";
-    // "image 1" is always the first slot: a lone image in the second one moves there.
-    if (!refImages[0] && refImages[1]) refImages.reverse();
     const quality = reference ? "max" : val("quality");
     return { prompt: prompt.value.trim(), quality, size: val("size"), aspect_ratio: val("aspect"),
              images: reference ? refImages.filter(Boolean) : [], reference,
@@ -86,7 +90,7 @@
       ? "Say what to take from each image, calling them “image 1” and “image 2”, then describe the scene, the light and the style. In English if you can."
       : "Describe the whole image: who or what is in it, the place, the light and the style. In English if you can.";
     $("framing-desc").textContent = Guides.FRAMING[val("framing")].desc;
-    prompt.placeholder = s.reference ? REF_EXAMPLES[0] : EXAMPLES[0];
+    prompt.placeholder = s.reference ? shown(REF_EXAMPLES[0]) : EXAMPLES[0];
     renderGuides(s);
     renderSentPrompt(s);
     slots.forEach((slot, n) => {
@@ -166,19 +170,20 @@
     $("own-prompt").hidden = !!guide;
     if (!s.images.length) return;
     const box = $("guides");
-    if (box.dataset.n !== String(files.images)) {
-      box.dataset.n = files.images;
+    const filesShown = `${files.images}-${lone()}`;
+    if (box.dataset.n !== filesShown) {
+      box.dataset.n = filesShown;
       box.innerHTML = [...Guides.available(files), { id: "own", title: "Write my own prompt", desc: "Free text, for anything else." }].map((g) =>
-        `<label class="option"><input type="radio" name="guide" value="${g.id}"><span class="option-body"><span class="option-title">${UI.esc(g.title)}</span>` +
-        `<span class="muted small">${UI.esc(g.desc)}</span></span></label>`).join("");
+        `<label class="option"><input type="radio" name="guide" value="${g.id}"><span class="option-body"><span class="option-title">${UI.esc(shown(g.title))}</span>` +
+        `<span class="muted small">${UI.esc(shown(g.desc))}</span></span></label>`).join("");
     }
     box.querySelector(`input[value="${guide?.id || "own"}"]`).checked = true;
     const fields = $("guide-fields");
-    const key = `${guide?.id}-${files.images}`;
+    const key = `${guide?.id}-${files.images}-${lone()}`;
     if (fields.dataset.key !== key) {
       fields.dataset.key = key;
       fields.innerHTML = (guide?.fields || []).map((x) =>
-        `<label class="field-label" for="g-${x.id}">${UI.esc(Guides.label(x, files.images))}${Guides.isOptional(x, files) ? ' <span class="muted small">Optional</span>' : ""}</label>` +
+        `<label class="field-label" for="g-${x.id}">${UI.esc(shown(Guides.label(x, files.images)))}${Guides.isOptional(x, files) ? ' <span class="muted small">Optional</span>' : ""}</label>` +
         (x.hint ? `<p class="muted small">${UI.esc(x.hint)}</p>` : "") +
         (Guides.warning(x, files) ? `<div class="hint warn small" id="w-${x.id}">${UI.esc(Guides.warning(x, files))}</div>` : "") +
         `<textarea id="g-${x.id}"${Guides.warning(x, files) ? ` aria-describedby="w-${x.id}"` : ""} data-field="${x.id}" rows="${x.long ? 3 : 2}" maxlength="${Guides.MAX_FIELD}" placeholder="${UI.esc(`For example: ${x.placeholder}`)}"></textarea>`).join("");
@@ -191,11 +196,11 @@
     const files = filesOf(s);
     const guide = guideFor(s);
     const ready = guide && !Guides.problem(guide.id, guides.fields, files);
-    const sent = ready || (!guide && s.prompt) ? Guides.modelPrompt({ prompt: s.prompt, guide: guide && { task: guide.id, fields: guides.fields },
-      camera: s.camera_prompt, technical: s.technical_prompt, images: files.images, frames: 22 }) : "";
-    $("sent-prompt").hidden = !sent;
-    $("sent-prompt").textContent = sent;
-    $("sent-prompt-empty").hidden = !!sent;
+    const text = ready || (!guide && s.prompt) ? Guides.modelPrompt({ prompt: sent(s.prompt), guide: guide && { task: guide.id, fields: sentFields(guides.fields) },
+      camera: sent(s.camera_prompt), technical: sent(s.technical_prompt), images: files.images, frames: 22 }) : "";
+    $("sent-prompt").hidden = !text;
+    $("sent-prompt").textContent = text;
+    $("sent-prompt-empty").hidden = !!text;
   }
   $("use-best-btn").addEventListener("click", () => {
     for (const [name, value] of [["quality", "max"], ["size", "large"]]) form.querySelector(`input[name="${name}"][value="${value}"]`).checked = true;
@@ -203,7 +208,7 @@
   });
   $("example").addEventListener("click", () => {
     const list = val("mode") === "reference" ? REF_EXAMPLES : EXAMPLES;
-    prompt.value = list[example++ % list.length];
+    prompt.value = shown(list[example++ % list.length]);
     $("err-prompt").hidden = true;
     render();
   });
@@ -342,7 +347,7 @@
     const guide = guideFor(s);
     const problem = guide && Guides.problem(guide.id, guides.fields, filesOf(s));
     $("err-guide").hidden = !problem;
-    $("err-guide").textContent = problem || "";
+    $("err-guide").textContent = shown(problem || "");
     if (problem) {
       $("err-guide").scrollIntoView({ behavior: "smooth", block: "center" });
       return;
@@ -384,8 +389,9 @@
     try {
       const { images, reference, ...input } = s;
       input.seed = SeedField.value();
+      for (const k of ["prompt", "camera_prompt", "technical_prompt"]) input[k] = sent(input[k]);
       // With a guide the backend writes the prompt.
-      if (guide) Object.assign(input, { prompt: undefined, guide: { task: guide.id, fields: Guides.pick(guide.id, guides.fields) } });
+      if (guide) Object.assign(input, { prompt: undefined, guide: { task: guide.id, fields: sentFields(Guides.pick(guide.id, guides.fields)) } });
       const r = await API.createImage(input, images);
       keepForm(true); // the next image starts from this one: users try variations
       location.href = `requests.html?new=${encodeURIComponent(r.id)}`;

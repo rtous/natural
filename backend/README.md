@@ -151,6 +151,10 @@ npx wrangler d1 execute natural --remote --command "UPDATE users SET is_admin = 
 
 Requests' rows are erased about three days after they finish, so the cron first adds them to daily totals without user or prompt (`request_stats`, migration 0007; `archiveRequests`). The dashboard adds both. Payments made in Stripe's sandbox aren't counted.
 
+### Site switches
+
+`src/settings.js`, table `settings` (migration 0015). The dashboard's *Landing page* section turns the landing's background video on or off (`landing_video`, on by default); it applies from the next page load, without deploying. Anyone can read the switches (`GET /api/settings`); only admins change them (`PATCH`). While off, or if they can't be read, the landing shows the picture and doesn't download the video.
+
 ### Error log
 
 `src/errors.js`, table `error_log` (migration 0013). The dashboard's *Errors* section shows what went wrong for users, with the technical reason they weren't shown, and who it happened to. `logError(env, source, message, {user_id, ...details})` writes it there and to the Worker's log. The same error again within 10 minutes (same source, message and user) adds to `count` on the same row. The cron erases rows after 90 days. Sources:

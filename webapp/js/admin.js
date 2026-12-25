@@ -180,6 +180,30 @@
     if (last) $("errors").innerHTML = errorRows(last.errors);
   });
 
+  // The site's switches. Saved as soon as they're changed; a failed save puts the switch back.
+  const video = $("landing-video");
+  async function loadSettings() {
+    try {
+      video.checked = (await API.siteSettings()).landing_video;
+      video.disabled = false;
+    } catch (e) {
+      UI.toast(e.message, "error");
+    }
+  }
+  video.addEventListener("change", async () => {
+    const on = video.checked;
+    video.disabled = true;
+    try {
+      video.checked = (await API.changeSettings({ landing_video: on })).landing_video;
+      UI.toast(`Landing background video ${video.checked ? "on" : "off"}`);
+    } catch (e) {
+      video.checked = !on;
+      UI.toast(e.message, "error");
+    }
+    video.disabled = false;
+  });
+  loadSettings();
+
   async function load() {
     $("refresh").disabled = true;
     try {

@@ -74,26 +74,33 @@
     return chosen === "own" ? null : Guides.available(files).find((g) => g.id === chosen) || Guides.available(files)[0];
   }
 
+  // The images stay in the slot they were put in. A lone reference in the second one is "image 2" in the
+  // form, and "image 1" in what is sent (js/guides.js, loneSent).
+  const lone = () => val("use") === "reference" && !images[0] && !!images[1];
+  const shown = (text) => (lone() ? Guides.loneShown(text) : text);
+  const sent = (text) => (lone() ? Guides.loneSent(text) : text);
+  const sentFields = (fields) => Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, sent(v)]));
+  /** The image that gives the shape: the first one. A last frame alone doesn't. */
+  const lead = () => images[0] || (lone() ? images[1] : null);
+
   const val = (name) => form.querySelector(`input[name="${name}"]:checked`).value;
 
   const sameRatio = (a, b) => Math.abs(Math.log(a.width / a.height) - Math.log(b.width / b.height)) < 0.06;
 
   function state() {
     const use = val("use");
-    // "image 1" is always the first slot: a lone reference in the second one moves there.
-    if (use === "reference" && !images[0] && images[1]) images.reverse();
     const given = images.filter(Boolean);
     const withVideo = use === "reference" && !!video;
     const imageUse = given.length ? use : withVideo ? "reference" : null;
     // The shape is the first image's when starting from it. With references it can be matched too: to
-    // the video if there is one (users put an image's look on a video, not the reverse), or to image 1.
+    // the video if there is one (users put an image's look on a video, not the reverse), or to the first image.
     const refImages = imageUse === "reference" && given.length > 0;
     $("match-choice").hidden = imageUse !== "reference";
     const match = imageUse === "frames" || (imageUse === "reference" && val("match") === "yes");
     const shapeFile = withVideo ? video : given[0];
     // "Image's own size" keeps the image's shape too, so it needs "Match the image".
     const refOpt = form.querySelector('input[name="size"][value="reference"]');
-    refOpt.disabled = !match || !images[0] || withVideo;
+    refOpt.disabled = !match || !lead() || withVideo;
     if (refOpt.disabled && refOpt.checked) form.querySelector('input[name="size"][value="small"]').checked = true;
     const aspect = match ? (withVideo ? "video" : "image") : val("aspect");
     const fits = (shape) => given.every((i) => Shapes.matches(i.width, i.height, shape));
@@ -135,7 +142,7 @@
   function toInput(s) {
     const { sameShape, maxFrames, imageUse, refImages, withVideo, ...input } = s;
     if (input.size === "reference") {
-      const d = images[0] && Shapes.fromImageNative(images[0].width, images[0].height);
+      const d = lead() && Shapes.fromImageNative(lead().width, lead().height);
       delete input.size;
       if (d) Object.assign(input, { height: d.height, width: d.width });
     }
@@ -282,8 +289,8 @@
   }
   form.querySelectorAll("[data-insert]").forEach((el) =>
     el.querySelector("button").addEventListener("click", () => insertAtCursor(el.dataset.insert === "video" ? "video 1" : `image ${Number(el.dataset.insert) + 1}`)));
-  const textFor = (s) => TEXT[!s.withVideo ? s.imageUse || "none" : !s.refImages ? "video" : images[1] ? "swap2" : "swap"];
-  $("example").addEventListener("click", () => { prompt.value = textFor(state()).example; render(); });
+  const textFor = (s) => TEXT[!s.withVideo ? s.imageUse || "none" : !s.refImages ? "video" : images[0] && images[1] ? "swap2" : "swap"];
+  $("example").addEventListener("click", () => { prompt.value = shown(textFor(state()).example); render(); });
   [audioPrompt, cameraAngle, technicalPrompt].forEach((t) => t.addEventListener("input", () => render()));
 
   $("guides").addEventListener("change", (e) => {
@@ -305,20 +312,21 @@
     const files = filesOf(s);
     const guide = guideFor(s);
     const box = $("guides");
-    if (box.dataset.files !== filesKey(files)) {
-      box.dataset.files = filesKey(files);
+    const filesShown = `${filesKey(files)}-${lone()}`;
+    if (box.dataset.files !== filesShown) {
+      box.dataset.files = filesShown;
       box.innerHTML = [...Guides.available(files), { id: "own", title: "Write my own prompt", desc: "Free text, for anything else." }].map((g) =>
-        `<label class="option"><input type="radio" name="guide" value="${g.id}"><span class="option-body"><span class="option-title">${UI.esc(g.title)}</span>` +
-        `<span class="muted small">${UI.esc(g.desc)}</span></span></label>`).join("");
+        `<label class="option"><input type="radio" name="guide" value="${g.id}"><span class="option-body"><span class="option-title">${UI.esc(shown(g.title))}</span>` +
+        `<span class="muted small">${UI.esc(shown(g.desc))}</span></span></label>`).join("");
       $("err-guide").hidden = $("err-prompt").hidden = true;
     }
     box.querySelector(`input[value="${guide?.id || "own"}"]`).checked = true;
     const fields = $("guide-fields");
-    const key = `${guide?.id}-${files.images}`;
+    const key = `${guide?.id}-${files.images}-${lone()}`;
     if (fields.dataset.key !== key) {
       fields.dataset.key = key;
       fields.innerHTML = (guide?.fields || []).map((x) =>
-        `<label class="field-label" for="g-${x.id}">${UI.esc(Guides.label(x, files.images))}${x.optional ? ' <span class="muted small">Optional</span>' : ""}</label>` +
+        `<label class="field-label" for="g-${x.id}">${UI.esc(shown(Guides.label(x, files.images)))}${x.optional ? ' <span class="muted small">Optional</span>' : ""}</label>` +
         (x.hint ? `<p class="muted small">${UI.esc(x.hint)}</p>` : "") +
         (Guides.warning(x, files) ? `<div class="hint warn small" id="w-${x.id}">${UI.esc(Guides.warning(x, files))}</div>` : "") +
         `<textarea id="g-${x.id}"${Guides.warning(x, files) ? ` aria-describedby="w-${x.id}"` : ""} data-field="${x.id}" rows="${x.long ? 3 : 2}" maxlength="${Guides.MAX_FIELD}" placeholder="${UI.esc(`For example: ${x.placeholder}`)}"></textarea>`).join("");
@@ -333,11 +341,11 @@
     const files = filesOf(s);
     const guide = guideFor(s);
     const ready = guide && !Guides.problem(guide.id, guides.fields, files);
-    const sent = ready || (!guide && s.prompt) ? Guides.modelPrompt({ prompt: s.prompt, guide: guide && { task: guide.id, fields: guides.fields },
-      camera: s.camera_prompt, technical: s.technical_prompt, audio: s.audio_prompt, images: files.images, video: s.withVideo, frames: s.frames }) : "";
-    $("sent-prompt").hidden = !sent;
-    $("sent-prompt").textContent = sent;
-    $("sent-prompt-empty").hidden = !!sent;
+    const text = ready || (!guide && s.prompt) ? Guides.modelPrompt({ prompt: sent(s.prompt), guide: guide && { task: guide.id, fields: sentFields(guides.fields) },
+      camera: sent(s.camera_prompt), technical: sent(s.technical_prompt), audio: sent(s.audio_prompt), images: files.images, video: s.withVideo, frames: s.frames }) : "";
+    $("sent-prompt").hidden = !text;
+    $("sent-prompt").textContent = text;
+    $("sent-prompt-empty").hidden = !!text;
   }
   prompt.addEventListener("input", () => { $("err-prompt").hidden = true; render(); });
 
@@ -357,6 +365,8 @@
     const names = (n) => both || new RegExp(`(image|picture)\\s*${n}`, "i").test(s.prompt);
     const namesVideo = /video\s*1/i.test(s.prompt);
     if (s.imageUse === "reference") {
+      const absent = s.refImages && [1, 2].find((n) => !images[n - 1] && names(n));
+      if (absent) return `The prompt mentions “image ${absent}”, but there is no image ${absent}.`;
       const missing = [1, 2].filter((n) => images[n - 1] && !names(n)).map((n) => `“image ${n}”`);
       if (s.withVideo && !namesVideo) missing.push("“video 1”");
       if (namesVideo && !s.withVideo) return "The prompt mentions “video 1”, but no reference video is added.";
@@ -371,7 +381,8 @@
   function render() {
     const s = state();
 
-    const image = images[0];
+    const image = lead();
+    const two = !!(images[0] && images[1]);
     const shaper = s.withVideo ? video : image; // the file that gives the video's shape, when matched
     const matched = ["image", "video"].includes(s.aspect_ratio);
     const text = textFor(s);
@@ -418,9 +429,9 @@
     $("match-title").textContent = s.withVideo ? "Match the video" : "Match the image";
     $("choose-desc").textContent = `Landscape, portrait or square, whatever the ${s.withVideo ? "reference video" : "image"}'s shape.`;
     $("match-desc").textContent = s.withVideo
-      ? `The new video will be ${Shapes.describe(video.width, video.height)}, like the reference video, so its framing is kept.${s.refImages ? ` The shape of the image${images[1] ? "s" : ""} doesn't matter.` : ""}`
+      ? `The new video will be ${Shapes.describe(video.width, video.height)}, like the reference video, so its framing is kept.${s.refImages ? ` The shape of the image${two ? "s" : ""} doesn't matter.` : ""}`
       : image
-      ? `The video will be ${Shapes.describe(image.width, image.height)}, like ${images[1] ? "image 1" : "the image"} (${Shapes.ratioLabel(image.width, image.height)}), so its composition is kept as it is.`
+      ? `The video will be ${Shapes.describe(image.width, image.height)}, like ${two ? "image 1" : "the image"} (${Shapes.ratioLabel(image.width, image.height)}), so its composition is kept as it is.`
       : "The video takes the image's shape, so its composition is kept as it is.";
 
     // prompt
@@ -428,8 +439,8 @@
     renderSentPrompt(s);
     const n = prompt.value.length;
     $("prompt-count").textContent = `${n} character${n === 1 ? "" : "s"}`;
-    $("prompt-desc").textContent = text.prompt;
-    prompt.placeholder = text.placeholder;
+    $("prompt-desc").textContent = shown(text.prompt);
+    prompt.placeholder = shown(text.placeholder);
     form.querySelectorAll("[data-insert]").forEach((el) =>
       (el.hidden = el.dataset.insert === "video" ? !s.withVideo : s.imageUse !== "reference" || !images[Number(el.dataset.insert)]));
     const hint = promptHint(s);
@@ -441,10 +452,10 @@
     $("custom-shape").hidden = matched;
     $("composition-block").hidden = !s.refImages || s.sameShape;
     $("composition-same").hidden = !s.refImages || !s.sameShape;
-    $("compo-title").textContent = images[1]
+    $("compo-title").textContent = two
       ? "Not all the images have the video's shape. What should happen to their composition?"
       : "The image's shape differs from the video's. What should happen to its composition?";
-    $("composition-same").textContent = images[1]
+    $("composition-same").textContent = two
       ? "The images already have this shape, so their composition is kept with no borders."
       : "The image already has this shape, so its composition is kept with no borders.";
     if (!matched) {
@@ -493,9 +504,9 @@
 
     // summary
     const given = images.filter(Boolean);
-    const shown = s.withVideo ? [...given, video] : given;
-    $("sum-thumb").innerHTML = shown.map((i) => `<img src="${i.thumb}" alt="">`).join("") || '<span class="muted small">From the prompt alone</span>';
-    $("sum-thumb").dataset.n = shown.length;
+    const thumbs = s.withVideo ? [...given, video] : given;
+    $("sum-thumb").innerHTML = thumbs.map((i) => `<img src="${i.thumb}" alt="">`).join("") || '<span class="muted small">From the prompt alone</span>';
+    $("sum-thumb").dataset.n = thumbs.length;
     $("sum-images").textContent = UI.imagesLabel(s.imageUse, given.length, s.withVideo);
     let shape = UI.SHAPE[s.aspect_ratio];
     if (s.aspect_ratio === "image" && image) shape = `As the image (${Shapes.describe(image.width, image.height)})`;
@@ -633,24 +644,26 @@
     e.preventDefault();
     const s = state();
     if (preparing && s.imageUse !== "frames") return UI.toast("Your video is still being prepared. Please wait a moment.");
-    const imagesOk = !!images[0] || !images[1]; // a last frame needs a first one
+    const imagesOk = s.imageUse !== "frames" || !!images[0]; // a last frame needs a first one
     $("err-image").hidden = imagesOk;
     const guide = guideFor(s);
     const problem = guide && Guides.problem(guide.id, guides.fields, filesOf(s));
     $("err-prompt").textContent = "Please write a prompt.";
     $("err-prompt").hidden = !!(guide || s.prompt);
     $("err-guide").hidden = !problem;
-    $("err-guide").textContent = problem || "";
+    $("err-guide").textContent = shown(problem || "");
     if (!imagesOk || problem || !(guide || s.prompt)) {
       (!imagesOk ? $("images") : guide ? $("err-guide") : prompt).scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
     if (againstRules(s, guide)) return;
+    const input = toInput(s);
     const request = {
-      ...toInput(s),
+      ...input,
+      ...Object.fromEntries(["prompt", "audio_prompt", "camera_prompt", "technical_prompt"].map((k) => [k, sent(input[k])])),
       seed: SeedField.value(),
       // With a guide the backend writes the prompt.
-      ...(guide ? { prompt: undefined, guide: { task: guide.id, fields: Guides.pick(guide.id, guides.fields) } } : {}),
+      ...(guide ? { prompt: undefined, guide: { task: guide.id, fields: sentFields(Guides.pick(guide.id, guides.fields)) } } : {}),
       image_use: s.imageUse,
       images: images.filter(Boolean).map(({ url, ...i }) => i),
       video: s.withVideo ? video : null,

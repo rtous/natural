@@ -6,6 +6,7 @@ import { confirm, forgot, me, resend, reset, sessionUser, signIn, signOut, signU
 import { browserError, logError } from "./errors.js";
 import { add as libraryAdd, image as libraryImage, list as libraryList, remove as libraryRemove, rename as libraryRename } from "./library.js";
 import { cancel, copyUpload, create, cron, file, list, remove, upload, video, webhook } from "./requests.js";
+import { get as settingsGet, update as settingsUpdate } from "./settings.js";
 import { checkout as creditCheckout, packs as creditPacks, webhook as stripeWebhook } from "./stripe.js";
 import { HttpError, json } from "./util.js";
 import { visit } from "./visits.js";
@@ -40,6 +41,8 @@ const ROUTES = [
   ["GET", `/api/library/${ID}/(image|thumb)`, libraryImage],
   ["POST", "/api/stripe/webhook", stripeWebhook],
   ["GET", "/api/admin/stats", adminStats],
+  ["GET", "/api/settings", settingsGet],
+  ["PATCH", "/api/settings", settingsUpdate],
   ["POST", "/api/errors", browserError],
   ["POST", "/api/visit", visit],
 ].map(([method, path, fn]) => [method, new RegExp(`^${path}$`), fn]);

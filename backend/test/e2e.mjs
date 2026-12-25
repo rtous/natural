@@ -629,6 +629,14 @@ await check("file names in the prompt: \"image 1\" becomes the model's tag, only
   assert.equal((await jobFor("tags: from <Picture 1> to <Picture 2>")).endpoint, "fl2va");
 });
 
+await check("a lone reference in the second slot: \"image 2\" in the form, \"image 1\" in what is sent", async () => {
+  const { loneSent, loneShown } = globalThis.Guides;
+  assert.equal(loneSent("Image 2 waves; picture 2, <Picture 2>, image2"), "Image 1 waves; picture 1, <Picture 1>, image1");
+  assert.equal(loneSent("image 20, video 2, image 2.5x, 2 images"), "image 20, video 2, image 2.5x, 2 images");
+  assert.equal(loneShown("Who or what is in image 1?"), "Who or what is in image 2?");
+  assert.equal(loneShown("Call them “image 1” and “image 2”."), "Call them “image 1” and “image 2”.");
+});
+
 await check("shot framing: the forms' choices, each with its text, apart from the camera angle", async () => {
   const { Guides, PromptRules } = globalThis; // set by src/requests.js
   const ids = Object.keys(Guides.FRAMING);
@@ -1599,6 +1607,24 @@ await check("visits: the landing and the forms, signed in or not, each visitor o
   for (let i = 0; i < 50 && sql("SELECT COUNT(*) AS n FROM page_visitors")[0].n; i++) await sleep(100);
   assert.equal(sql("SELECT COUNT(*) AS n FROM page_visitors")[0].n, 0);
   assert.equal((await visits()).visits.landing.signed_out.views, after.visits.landing.signed_out.views);
+});
+
+await check("settings: the landing video is on by default; anyone reads it, only admins change it", async () => {
+  const anon = client(), admin = await libAdmin("settings"), user = client();
+  await user("POST", "/api/auth/signup", { name: "S", email: `settingsuser${email}`, password: "password123" });
+  const on = async () => (await anon("GET", "/api/settings")).data.landing_video;
+  const set = (api, body) => api("PATCH", "/api/settings", body);
+  assert.equal(await on(), true);
+  assert.equal((await set(anon, { landing_video: false })).status, 401);
+  assert.equal((await set(user, { landing_video: false })).status, 403);
+  assert.equal((await set(admin, { landing_video: "no" })).status, 400);
+  assert.equal((await set(admin, { other: true })).status, 400);
+  assert.equal((await set(admin, {})).status, 400);
+  assert.equal(await on(), true);
+  assert.deepEqual((await set(admin, { landing_video: false })).data, { landing_video: false });
+  assert.equal(await on(), false);
+  assert.equal((await set(admin, { landing_video: true })).status, 200);
+  assert.equal(await on(), true);
 });
 
 await check("age confirmation: on every page but the legal ones, before the page's content", async () => {

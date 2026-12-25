@@ -67,6 +67,13 @@ globalThis.Guides = (() => {
     return `${prompt}${/[.!?…"”'’)\]]$/.test(prompt) ? "" : "."} ${audio}`;
   }
 
+  // A lone reference in the forms' second slot stays there, and the form calls it "image 2". The request
+  // has just one image, though, so its texts are sent calling it "image 1", as My requests shows it.
+  /** A text of the user's, as it is sent. */
+  const loneSent = (text) => text.replace(/\b((?:image|picture)\s*#?)2(?![\d.]*\d)/gi, (all, name) => `${name}1`);
+  /** A text of the form's about one image, as it is shown. Those that name both images don't change. */
+  const loneShown = (text) => (/image 2/i.test(text) ? text : text.replace(/\b(image )1\b/gi, (all, name) => `${name}2`));
+
   // ---------------------------------------------------------------- the framing
   /** How much of the subject is seen, by the value of the forms' "Shot framing". desc: for the user;
    * prompt: for the model, up to 190 characters (with the angle's 300, within the backend's 500). */
@@ -293,6 +300,8 @@ globalThis.Guides = (() => {
     look: (camera, technical) => join(sentence(camera), sentence(technical)),
 
     tagFiles,
+    loneSent,
+    loneShown,
 
     /** The prompt exactly as the model gets it, for videos and images: the backend sends it, and the
      * forms show it (Advanced settings). guide: { task, fields }, or null with the user's own `prompt`;

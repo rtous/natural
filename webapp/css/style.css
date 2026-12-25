@@ -516,6 +516,20 @@ html.age-gate body > *:not(.age-overlay) { filter: blur(14px); pointer-events: n
 .stat { padding: 16px; }
 .stat-value { font-size: 26px; font-weight: 600; letter-spacing: -.02em; margin: 2px 0 4px; }
 .dash-title { margin: 32px 0 12px; }
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px; cursor: pointer; }
+.switch-row .small { display: block; margin-top: 2px; }
+.switch {
+  appearance: none; flex: none; position: relative; width: 44px; height: 26px; margin: 0; border-radius: 13px;
+  background: var(--line-strong); cursor: pointer; transition: background .15s;
+}
+.switch::before {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+  background: #fff; transition: transform .15s;
+}
+.switch:checked { background: var(--accent); }
+.switch:checked::before { transform: translateX(18px); }
+.switch:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.switch:disabled { opacity: .5; cursor: default; }
 .dash-charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .dash-chart { margin: 0; padding: 16px; }
 .bar-max { margin-top: 10px; font-size: 12px; }
