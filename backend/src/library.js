@@ -44,6 +44,13 @@ export async function list(request, env) {
   return json({ max: LIBRARY_MAX, images: results.map(toApi) });
 }
 
+// Names are ref_00000.jpg, ref_00001.png...: the next number, and the extension of the file added, whose
+// own name isn't kept. In SQL, so images added at once don't get the same one.
+const NUMBERED = "ref_[0-9][0-9][0-9][0-9][0-9].*";
+const NEXT_NAME = `(SELECT printf('ref_%05d', COALESCE(MAX(CAST(substr(name, 5, 5) AS INTEGER)), -1) + 1) FROM library
+  WHERE name GLOB '${NUMBERED}') || ?`;
+const extension = (name) => (String(name || "").toLowerCase().match(/\.(jpe?g|png|webp)$/) || [".jpg"])[0];
+
 function checkKind(kind) {
   if (!KINDS.includes(kind)) fail(400, "An image is either a scene or a character.");
   return kind;
@@ -61,7 +68,8 @@ async function jpegPart(form, field, maxBytes, check) {
   return { bytes, ...dims };
 }
 
-/** POST /api/library, multipart: image and thumb (JPEGs, made small by the page), name, kind. Admins only. */
+/** POST /api/library, multipart: image and thumb (JPEGs, made small by the page), name (only its
+ * extension is used: NEXT_NAME), kind. Admins only. */
 export async function add(request, env) {
   const user = await requireAdmin(request, env);
   if (!(request.headers.get("content-type") || "").startsWith("multipart/form-data")) fail(415, "Expected a form.");
@@ -75,25 +83,25 @@ export async function add(request, env) {
   try { form = await request.formData(); } catch { fail(400, "Invalid form."); }
   const image = await jpegPart(form, "image", MAX_IMAGE_BYTES, (s, l) => s <= MAX_SHORT_EDGE && l <= MAX_LONG_EDGE);
   const thumb = await jpegPart(form, "thumb", MAX_THUMB_BYTES, (s, l) => l <= MAX_THUMB_EDGE);
-  const name = String(form.get("name") || "image").trim().slice(0, 200) || "image";
+  const ext = extension(form.get("name"));
   const kind = checkKind(form.get("kind") ?? KINDS[0]);
 
   const id = newId("li_");
-  const row = { id, added_by: user.id, key: `library/${id}.jpg`, thumb_key: `library/${id}_t.jpg`, name, kind,
+  const row = { id, added_by: user.id, key: `library/${id}.jpg`, thumb_key: `library/${id}_t.jpg`, name: ext, kind,
                 width: image.width, height: image.height, size: image.bytes.length + thumb.bytes.length, created_at: now() };
   const meta = { httpMetadata: { contentType: "image/jpeg" } };
   await Promise.all([env.BUCKET.put(row.key, image.bytes, meta), env.BUCKET.put(row.thumb_key, thumb.bytes, meta)]);
   // Only while under the limit, also with several uploads at once.
   const cols = Object.keys(row);
   const res = await env.DB.prepare(
-    `INSERT INTO library (${cols.join(", ")}) SELECT ${cols.map(() => "?").join(", ")}
+    `INSERT INTO library (${cols.join(", ")}) SELECT ${cols.map((c) => (c === "name" ? NEXT_NAME : "?")).join(", ")}
      WHERE (SELECT COUNT(*) FROM library) < ?`,
   ).bind(...Object.values(row), LIBRARY_MAX).run();
   if (!res.meta.changes) {
     await env.BUCKET.delete([row.key, row.thumb_key]);
     fail(409, full);
   }
-  return json(toApi(row));
+  return json(toApi(await findImage(env, id)));
 }
 
 export async function findImage(env, id) {

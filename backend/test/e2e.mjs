@@ -1293,7 +1293,7 @@ await check("library: one for everyone; admins add, rename and delete; others on
 
   const r = await a("POST", "/api/library", libForm());
   assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.deepEqual([r.data.name, r.data.width, r.data.height], ["cat.png", 768, 1024]);
+  assert.deepEqual([r.data.name, r.data.width, r.data.height], ["ref_00000.png", 768, 1024]);
   assert.match(r.data.id, /^li_/);
   assert.ok(inBucket(`library/${r.data.id}.jpg`) && inBucket(`library/${r.data.id}_t.jpg`));
   // Everyone sees it and gets its files.
@@ -1340,6 +1340,23 @@ await check("library: scenes and characters; new images are scenes unless told, 
   for (const i of [scene, character]) assert.equal((await a("DELETE", `/api/library/${i.id}`)).status, 200);
 });
 
+await check("library: new images are named with the next number and their extension, not with their file's name", async () => {
+  const a = await libAdmin("libname"), made = [];
+  const add = async (name) => { const r = (await a("POST", "/api/library", libForm({ name }))).data; made.push(r.id); return r.name; };
+  assert.equal(await add("My Photo.JPEG"), "ref_00000.jpeg");
+  assert.equal(await add("a.b.webp"), "ref_00001.webp");
+  assert.equal(await add("no extension"), "ref_00002.jpg");
+  assert.equal(await add("odd.html"), "ref_00003.jpg");
+  // A name an admin typed doesn't count, unless it's one of these.
+  await a("PATCH", `/api/library/${made[0]}`, { name: "ref_beach.jpg" });
+  assert.equal(await add("x.png"), "ref_00004.png");
+  await a("PATCH", `/api/library/${made[0]}`, { name: "ref_00041.jpg" });
+  assert.equal(await add("x.jpg"), "ref_00042.jpg");
+  // Several at once: all different.
+  assert.deepEqual((await Promise.all(["a.png", "b.png", "c.png"].map(add))).sort(), ["ref_00043.png", "ref_00044.png", "ref_00045.png"]);
+  for (const id of made) assert.equal((await a("DELETE", `/api/library/${id}`)).status, 200);
+});
+
 await check("library: only small JPEGs are stored", async () => {
   const a = await libAdmin("libsize");
   const add = async (o) => (await a("POST", "/api/library", libForm(o))).status;
@@ -1350,8 +1367,8 @@ await check("library: only small JPEGs are stored", async () => {
   assert.equal(await add({ image: new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...Array(50).fill(0)]) }), 415); // a PNG
   assert.equal(await add({ image: new Uint8Array(5 * 1024 * 1024) }), 413);
   assert.equal((await a("POST", "/api/library", { name: "x" })).status, 415);
-  const long = (await a("POST", "/api/library", libForm({ name: "n".repeat(500) }))).data;
-  assert.equal(long.name.length, 200);
+  const second = (await a("POST", "/api/library", libForm())).data;
+  assert.equal((await a("PATCH", `/api/library/${second.id}`, { name: "n".repeat(500) })).data.name.length, 200);
   assert.equal((await a("GET", "/api/library")).data.images.length, 2);
 });
 
