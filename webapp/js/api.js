@@ -31,9 +31,9 @@
  *
  * The library: the site's reference images, the same for everyone; admins manage them (backend/src/library.js).
  *   listLibrary()         -> { max, images: [{ id, name, kind, width, height, created_at }] }   GET /api/library   (no sign-in needed)
- *                                                  kind: "scene" | "character" (UI.LIBRARY)
+ *                                                  kind: "scene" | "character" (UI.LIBRARY); admins also get description
  *   addToLibrary({name, kind, image, thumb}) -> image   POST /api/library   (admins; image, thumb: JPEG blobs, made small by js/library.js)
- *   changeInLibrary(id, {name and/or kind}) -> image   PATCH /api/library/:id   (admins; kind: moves it)
+ *   changeInLibrary(id, {name, kind, description}) -> image   PATCH /api/library/:id   (admins; any of them; kind: moves it)
  *   deleteFromLibrary(id)                          DELETE /api/library/:id  (admins)
  *   libraryUrl(id, "image" | "thumb") -> url       GET /api/library/:id/image|thumb   (no sign-in needed)
  *

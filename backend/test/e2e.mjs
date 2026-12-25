@@ -1298,7 +1298,8 @@ await check("library: one for everyone; admins add, rename and delete; others on
   assert.ok(inBucket(`library/${r.data.id}.jpg`) && inBucket(`library/${r.data.id}_t.jpg`));
   // Everyone sees it and gets its files.
   for (const c of [a, b, u, anon]) {
-    assert.deepEqual((await c("GET", "/api/library")).data.images, [r.data]);
+    const { description, ...seen } = r.data;
+    assert.deepEqual((await c("GET", "/api/library")).data.images, [c === a || c === b ? r.data : seen]);
     const img = await c("GET", `/api/library/${r.data.id}/image`);
     assert.equal(img.status, 200);
     assert.equal(img.headers.get("content-type"), "image/jpeg");
@@ -1355,6 +1356,26 @@ await check("library: new images are named with the next number and their extens
   // Several at once: all different.
   assert.deepEqual((await Promise.all(["a.png", "b.png", "c.png"].map(add))).sort(), ["ref_00043.png", "ref_00044.png", "ref_00045.png"]);
   for (const id of made) assert.equal((await a("DELETE", `/api/library/${id}`)).status, 200);
+});
+
+await check("library: descriptions, empty at first; admins write them and only they get them", async () => {
+  const a = await libAdmin("libdesc"), b = await libAdmin("libdesc2"), u = client(), anon = client();
+  await u("POST", "/api/auth/signup", { name: "User", email: "libdescuser" + email, password: "12345678" });
+  const item = (await a("POST", "/api/library", libForm())).data, url = `/api/library/${item.id}`;
+  const seenBy = async (c) => (await c("GET", "/api/library")).data.images.find((i) => i.id === item.id);
+  assert.equal(item.description, "");
+  assert.equal((await anon("PATCH", url, { description: "x" })).status, 401);
+  assert.equal((await u("PATCH", url, { description: "x" })).status, 403);
+  const text = "A sunny kitchen.\nWhite walls, \"big\" window & <b>plants</b>";
+  assert.deepEqual((await a("PATCH", url, { description: `  ${text} ` })).data, { ...item, description: text });
+  assert.equal((await seenBy(b)).description, text);
+  for (const c of [u, anon]) assert.ok(!("description" in (await seenBy(c))));
+  // Renaming or moving keeps it; too long is refused; it can be emptied.
+  assert.equal((await a("PATCH", url, { name: "Kitchen", kind: "character" })).data.description, text);
+  assert.equal((await a("PATCH", url, { description: "x".repeat(1001) })).status, 400);
+  assert.equal((await seenBy(a)).description, text);
+  assert.equal((await a("PATCH", url, { description: "" })).data.description, "");
+  assert.equal((await a("DELETE", url)).status, 200);
 });
 
 await check("library: only small JPEGs are stored", async () => {

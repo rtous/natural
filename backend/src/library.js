@@ -7,10 +7,12 @@
 // above that, so nothing bigger is stored. The size is read from the file, not trusted.
 
 import { requireAdmin } from "./admin.js";
+import { sessionUser } from "./auth.js";
 import { fail, json, newId, now, readJson } from "./util.js";
 
 export const LIBRARY_MAX = 500;         // images in all
 const KINDS = ["scene", "character"];   // its two sections; the first, unless told
+const MAX_DESCRIPTION = 1000;            // characters; also in webapp/library.html
 const MAX_SHORT_EDGE = 1024;            // as the form sends references (webapp/js/new.js, loadFile)
 const MAX_LONG_EDGE = 2048;
 const MAX_THUMB_EDGE = 480;
@@ -35,13 +37,16 @@ export function jpegSize(b) {
   return null;
 }
 
-/** What the pages see of a library image. */
+/** What the pages see of a library image. The description is for the admins only: forAdmin() has it. */
 const toApi = (r) => ({ id: r.id, name: r.name, kind: r.kind, width: r.width, height: r.height, created_at: r.created_at });
+const forAdmin = (r) => ({ ...toApi(r), description: r.description });
 
-/** GET /api/library: the images, newest first, and how many there can be. Open to everyone. */
+/** GET /api/library: the images, newest first, and how many there can be. Open to everyone; admins
+ * get the descriptions too. */
 export async function list(request, env) {
   const { results } = await env.DB.prepare("SELECT * FROM library ORDER BY created_at DESC").all();
-  return json({ max: LIBRARY_MAX, images: results.map(toApi) });
+  const user = await sessionUser(request, env).catch(() => null);
+  return json({ max: LIBRARY_MAX, images: results.map(user?.is_admin ? forAdmin : toApi) });
 }
 
 // Names are ref_00000.jpg, ref_00001.png...: the next number, and the extension of the file added, whose
@@ -101,7 +106,7 @@ export async function add(request, env) {
     await env.BUCKET.delete([row.key, row.thumb_key]);
     fail(409, full);
   }
-  return json(toApi(await findImage(env, id)));
+  return json(forAdmin(await findImage(env, id)));
 }
 
 export async function findImage(env, id) {
@@ -110,18 +115,22 @@ export async function findImage(env, id) {
   return row;
 }
 
-/** PATCH /api/library/:id {name and/or kind}: renames it, or moves it to the other section. Admins only. */
+/** PATCH /api/library/:id {name, kind, description: any of them}: renames it, moves it to the other
+ * section, or describes it (it can be empty). Admins only. */
 export async function update(request, env, id) {
   await requireAdmin(request, env);
   const row = await findImage(env, id);
   const body = (await readJson(request)) || {};
-  if (body.name === undefined && body.kind === undefined) fail(400, "Nothing to change.");
+  if ([body.name, body.kind, body.description].every((x) => x === undefined)) fail(400, "Nothing to change.");
   const name = body.name === undefined ? null : String(body.name || "").trim().slice(0, 200);
   if (name === "") fail(400, "Please give it a name.");
   const kind = body.kind === undefined ? null : checkKind(body.kind);
+  const description = body.description === undefined ? null : String(body.description ?? "").trim();
+  if (description?.length > MAX_DESCRIPTION) fail(400, `The description is too long (${MAX_DESCRIPTION} characters at most).`);
   // Only what was sent, so a rename and a move at the same time don't undo each other.
-  await env.DB.prepare("UPDATE library SET name = COALESCE(?, name), kind = COALESCE(?, kind) WHERE id = ?").bind(name, kind, row.id).run();
-  return json(toApi(await findImage(env, row.id)));
+  await env.DB.prepare("UPDATE library SET name = COALESCE(?, name), kind = COALESCE(?, kind), description = COALESCE(?, description) WHERE id = ?")
+    .bind(name, kind, description, row.id).run();
+  return json(forAdmin(await findImage(env, row.id)));
 }
 
 /** DELETE /api/library/:id. Admins only. */

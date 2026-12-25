@@ -329,6 +329,11 @@ fieldset { border: 0; padding: 0; margin: 0; }
 .lib-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .lib-info { display: block; padding: 8px 10px 10px; min-width: 0; }
 .lib-name { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-desc { margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.lib-describe-row { display: flex; gap: 14px; align-items: flex-start; margin-top: 8px; }
+.lib-describe-row img { flex: none; width: 34%; max-height: 260px; object-fit: contain; border-radius: 8px; background: var(--surface); }
+.lib-describe-row textarea { flex: 1; min-width: 0; }
+@media (max-width: 560px) { .lib-describe-row { flex-direction: column; align-items: stretch; } .lib-describe-row img { width: 100%; max-height: 180px; } }
 .lib-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .lib-item.busy .lib-thumb { animation: pulse 1.4s ease-in-out infinite; }
 #lib-add.disabled { opacity: .5; pointer-events: none; }

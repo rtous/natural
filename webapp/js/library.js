@@ -1,4 +1,4 @@
-// The library page: the site's reference images as a grid, for admins to add, rename, move and delete them
+// The library page: the site's reference images as a grid, for admins to add, rename, describe, move and delete them
 // (backend/src/library.js, which checks it's an admin). Everyone picks from them in the New video
 // form (js/new.js, library picker).
 (() => {
@@ -140,8 +140,10 @@
         `<div class="lib-thumb"><img src="${API.libraryUrl(i.id, "thumb")}" alt="" loading="lazy"></div>` +
         `<div class="lib-info"><div class="lib-name" title="${UI.esc(i.name)}">${UI.esc(i.name)}</div>` +
         `<div class="muted small">${i.width}×${i.height} · ${UI.esc(Shapes.describe(i.width, i.height))}</div>` +
+        `<div class="small lib-desc${i.description ? "" : " muted"}" title="${UI.esc(i.description)}">${UI.esc(i.description) || "No description"}</div>` +
         `<div class="lib-actions"><a class="btn btn-ghost btn-sm" href="new.html?library=${encodeURIComponent(i.id)}">Use</a>` +
         `<button type="button" class="btn btn-ghost btn-sm" data-act="rename">Rename</button>` +
+        `<button type="button" class="btn btn-ghost btn-sm" data-act="describe">Description</button>` +
         `<button type="button" class="btn btn-ghost btn-sm" data-act="move" data-to="${other}">Move to ${UI.LIBRARY[other].many.toLowerCase()}</button>` +
         `<button type="button" class="btn btn-ghost btn-sm danger" data-act="delete">Delete</button></div></div></div>`).join("");
   }
@@ -155,6 +157,8 @@
   // ---------------------------------------------------------------- moving, renaming and deleting
   const dialog = $("lib-delete");
   let toDelete = null;
+  const describeDialog = $("lib-describe");
+  let toDescribe = null;
   grid.addEventListener("click", async (e) => {
     const renameBtn = e.target.closest('[data-act="rename"]');
     if (renameBtn) {
@@ -167,6 +171,16 @@
       } catch (err) {
         UI.toast(err.message, "error");
       }
+      return;
+    }
+    const describeBtn = e.target.closest('[data-act="describe"]');
+    if (describeBtn) {
+      toDescribe = images.find((i) => i.id === describeBtn.closest("[data-id]").dataset.id);
+      $("lib-describe-name").textContent = toDescribe.name;
+      $("lib-describe-img").src = API.libraryUrl(toDescribe.id, "thumb");
+      $("lib-describe-text").value = toDescribe.description;
+      describeDialog.showModal();
+      $("lib-describe-text").focus();
       return;
     }
     const moveBtn = e.target.closest('[data-act="move"]');
@@ -188,6 +202,20 @@
     toDelete = images.find((i) => i.id === btn.closest("[data-id]").dataset.id);
     $("lib-delete-text").textContent = `“${toDelete.name}” will be removed from the library for everyone. Videos already made with it don't change.`;
     dialog.showModal();
+  });
+  $("lib-describe-cancel").addEventListener("click", () => describeDialog.close());
+  $("lib-describe-ok").addEventListener("click", async () => {
+    const btn = $("lib-describe-ok");
+    btn.disabled = true;
+    try {
+      Object.assign(toDescribe, await API.changeInLibrary(toDescribe.id, { description: $("lib-describe-text").value }));
+      render();
+      describeDialog.close();
+      UI.toast("Description saved", "ok");
+    } catch (e) {
+      UI.toast(e.message, "error"); // the dialog stays, with the text
+    }
+    btn.disabled = false;
   });
   $("lib-delete-cancel").addEventListener("click", () => dialog.close());
   $("lib-delete-ok").addEventListener("click", async () => {

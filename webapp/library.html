@@ -42,7 +42,7 @@
         + Add images
       </label>
     </div>
-    <p class="muted small" id="lib-help" hidden>JPG, PNG or WebP images, or a ZIP file with them (up to 200 MB). Large images are stored scaled down to 1024 pixels on their short side, which is more than the videos use. Images are named with the next number (<b>ref_00042.jpg</b>), not with their file's name; <b>Rename</b> changes the name users see. New images go to the section that is open; <b>Move</b> takes one to the other.</p>
+    <p class="muted small" id="lib-help" hidden>JPG, PNG or WebP images, or a ZIP file with them (up to 200 MB). Large images are stored scaled down to 1024 pixels on their short side, which is more than the videos use. Images are named with the next number (<b>ref_00042.jpg</b>), not with their file's name; <b>Rename</b> changes the name users see. New images go to the section that is open; <b>Move</b> takes one to the other. Only admins see the descriptions.</p>
     <p class="field-error" id="lib-denied" hidden>This page is only for administrators.</p>
     <div class="segmented" id="lib-kind" role="radiogroup" aria-label="Section" hidden></div>
     <div class="lib-grid" id="lib-grid" aria-live="polite"></div>
@@ -59,6 +59,19 @@
     <div class="dialog-actions">
       <button type="button" class="btn btn-ghost" id="lib-delete-cancel">Keep it</button>
       <button type="button" class="btn btn-danger" id="lib-delete-ok">Delete</button>
+    </div>
+  </dialog>
+
+  <dialog id="lib-describe" class="dialog dialog-wide" aria-labelledby="lib-describe-title">
+    <h3 id="lib-describe-title">Description</h3>
+    <p class="muted small" id="lib-describe-name"></p>
+    <div class="lib-describe-row">
+      <img id="lib-describe-img" alt="">
+      <textarea id="lib-describe-text" rows="9" maxlength="1000" aria-labelledby="lib-describe-title"></textarea>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-ghost" id="lib-describe-cancel">Cancel</button>
+      <button type="button" class="btn btn-primary" id="lib-describe-ok">Save</button>
     </div>
   </dialog>
 
