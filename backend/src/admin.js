@@ -94,7 +94,7 @@ export async function stats(request, env) {
     env.DB.prepare(`SELECT page, signed_in, SUM(views) AS views, SUM(visitors) AS visitors, MIN(day) AS since
                     FROM page_views GROUP BY 1, 2`),
     // How often each library image was used in a request (requests.js, insertAndRun).
-    env.DB.prepare(`SELECT id, name, uses, last_used_at, created_at FROM library ORDER BY uses DESC, created_at DESC`),
+    env.DB.prepare(`SELECT id, name, kind, uses, last_used_at, created_at FROM library ORDER BY uses DESC, created_at DESC`),
   ])).map((r) => r.results);
 
   const days = new Map();

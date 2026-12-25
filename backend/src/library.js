@@ -1,4 +1,4 @@
-// The site's library of reference images: one for everyone. Admins add, rename and delete them
+// The site's library of reference images: one for everyone. Admins add, rename, move and delete them
 // (webapp/library.html); anyone, signed in or not, can list and pick them in the New video form. A
 // request uses its own copy of the image (POST /api/uploads, requests.js), so it never depends on the
 // library: deleting an image changes no request.
@@ -10,6 +10,7 @@ import { requireAdmin } from "./admin.js";
 import { fail, json, newId, now, readJson } from "./util.js";
 
 export const LIBRARY_MAX = 500;         // images in all
+const KINDS = ["scene", "character"];   // its two sections; the first, unless told
 const MAX_SHORT_EDGE = 1024;            // as the form sends references (webapp/js/new.js, loadFile)
 const MAX_LONG_EDGE = 2048;
 const MAX_THUMB_EDGE = 480;
@@ -35,12 +36,17 @@ export function jpegSize(b) {
 }
 
 /** What the pages see of a library image. */
-const toApi = (r) => ({ id: r.id, name: r.name, width: r.width, height: r.height, created_at: r.created_at });
+const toApi = (r) => ({ id: r.id, name: r.name, kind: r.kind, width: r.width, height: r.height, created_at: r.created_at });
 
 /** GET /api/library: the images, newest first, and how many there can be. Open to everyone. */
 export async function list(request, env) {
   const { results } = await env.DB.prepare("SELECT * FROM library ORDER BY created_at DESC").all();
   return json({ max: LIBRARY_MAX, images: results.map(toApi) });
+}
+
+function checkKind(kind) {
+  if (!KINDS.includes(kind)) fail(400, "An image is either a scene or a character.");
+  return kind;
 }
 
 /** A JPEG part of the form, checked: {bytes, width, height}. */
@@ -55,7 +61,7 @@ async function jpegPart(form, field, maxBytes, check) {
   return { bytes, ...dims };
 }
 
-/** POST /api/library, multipart: image and thumb (JPEGs, made small by the page), name. Admins only. */
+/** POST /api/library, multipart: image and thumb (JPEGs, made small by the page), name, kind. Admins only. */
 export async function add(request, env) {
   const user = await requireAdmin(request, env);
   if (!(request.headers.get("content-type") || "").startsWith("multipart/form-data")) fail(415, "Expected a form.");
@@ -70,9 +76,10 @@ export async function add(request, env) {
   const image = await jpegPart(form, "image", MAX_IMAGE_BYTES, (s, l) => s <= MAX_SHORT_EDGE && l <= MAX_LONG_EDGE);
   const thumb = await jpegPart(form, "thumb", MAX_THUMB_BYTES, (s, l) => l <= MAX_THUMB_EDGE);
   const name = String(form.get("name") || "image").trim().slice(0, 200) || "image";
+  const kind = checkKind(form.get("kind") ?? KINDS[0]);
 
   const id = newId("li_");
-  const row = { id, added_by: user.id, key: `library/${id}.jpg`, thumb_key: `library/${id}_t.jpg`, name,
+  const row = { id, added_by: user.id, key: `library/${id}.jpg`, thumb_key: `library/${id}_t.jpg`, name, kind,
                 width: image.width, height: image.height, size: image.bytes.length + thumb.bytes.length, created_at: now() };
   const meta = { httpMetadata: { contentType: "image/jpeg" } };
   await Promise.all([env.BUCKET.put(row.key, image.bytes, meta), env.BUCKET.put(row.thumb_key, thumb.bytes, meta)]);
@@ -95,14 +102,18 @@ export async function findImage(env, id) {
   return row;
 }
 
-/** PATCH /api/library/:id {name}: renames it. Admins only. */
-export async function rename(request, env, id) {
+/** PATCH /api/library/:id {name and/or kind}: renames it, or moves it to the other section. Admins only. */
+export async function update(request, env, id) {
   await requireAdmin(request, env);
   const row = await findImage(env, id);
-  const name = String((await readJson(request)).name || "").trim().slice(0, 200);
-  if (!name) fail(400, "Please give it a name.");
-  await env.DB.prepare("UPDATE library SET name = ? WHERE id = ?").bind(name, row.id).run();
-  return json(toApi({ ...row, name }));
+  const body = (await readJson(request)) || {};
+  if (body.name === undefined && body.kind === undefined) fail(400, "Nothing to change.");
+  const name = body.name === undefined ? null : String(body.name || "").trim().slice(0, 200);
+  if (name === "") fail(400, "Please give it a name.");
+  const kind = body.kind === undefined ? null : checkKind(body.kind);
+  // Only what was sent, so a rename and a move at the same time don't undo each other.
+  await env.DB.prepare("UPDATE library SET name = COALESCE(?, name), kind = COALESCE(?, kind) WHERE id = ?").bind(name, kind, row.id).run();
+  return json(toApi(await findImage(env, row.id)));
 }
 
 /** DELETE /api/library/:id. Admins only. */

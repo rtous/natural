@@ -18,7 +18,8 @@ let passed = 0;
 function client() {
   let cookie = "";
   return async (method, path, body, headers = {}) => {
-    const h = { ...headers, ...(cookie ? { cookie } : {}) };
+    // A connection each: sql() and r2() block this process, for longer than an idle one is kept open.
+    const h = { connection: "close", ...headers, ...(cookie ? { cookie } : {}) };
     let b = body;
     if (body !== undefined && !(body instanceof Uint8Array) && !(body instanceof FormData)) { b = JSON.stringify(body); h["content-type"] ??= "application/json"; }
     const res = await fetch(BASE + path, { method, headers: h, body: b, redirect: "manual" });
@@ -1316,6 +1317,27 @@ await check("library: one for everyone; admins add, rename and delete; others on
   assert.deepEqual((await u("GET", "/api/library")).data.images, []);
   assert.equal((await u("GET", `/api/library/${r.data.id}/image`)).status, 404);
   assert.ok(!inBucket(`library/${r.data.id}.jpg`) && !inBucket(`library/${r.data.id}_t.jpg`));
+});
+
+await check("library: scenes and characters; new images are scenes unless told, admins move them", async () => {
+  const a = await libAdmin("libkind"), u = client();
+  await u("POST", "/api/auth/signup", { name: "User", email: "libkinduser" + email, password: "12345678" });
+  const scene = (await a("POST", "/api/library", libForm())).data;
+  assert.equal(scene.kind, "scene");
+  const form = (kind) => { const f = libForm(); f.append("kind", kind); return f; };
+  const character = (await a("POST", "/api/library", form("character"))).data;
+  assert.equal(character.kind, "character");
+  assert.equal((await a("POST", "/api/library", form("other"))).status, 400);
+  const url = `/api/library/${scene.id}`;
+  assert.equal((await client()("PATCH", url, { kind: "character" })).status, 401);
+  assert.equal((await u("PATCH", url, { kind: "character" })).status, 403);
+  assert.equal((await a("PATCH", url, { kind: "other" })).status, 400);
+  assert.equal((await a("PATCH", url, {})).status, 400);
+  assert.deepEqual((await a("PATCH", url, { kind: "character" })).data, { ...scene, kind: "character" });
+  assert.equal((await a("PATCH", url, { name: "New name" })).data.kind, "character"); // renaming doesn't move it
+  assert.deepEqual((await a("PATCH", url, { kind: "scene" })).data, { ...scene, name: "New name" });
+  assert.equal((await u("GET", "/api/library")).data.images.find((i) => i.id === scene.id).kind, "scene");
+  for (const i of [scene, character]) assert.equal((await a("DELETE", `/api/library/${i.id}`)).status, 200);
 });
 
 await check("library: only small JPEGs are stored", async () => {

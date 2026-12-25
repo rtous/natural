@@ -61,6 +61,12 @@ const UI = {
     return n === 2 ? "2 images" : "1 image";
   },
 
+  // The library's two sections (backend/src/library.js, KINDS).
+  LIBRARY: { scene: { one: "Scene", many: "Scenes" }, character: { one: "Character", many: "Characters" } },
+  /** The choice of section, for a .segmented box: with how many images each has. */
+  libraryTabs: (images, chosen) => Object.entries(UI.LIBRARY).map(([k, { many }]) =>
+    `<label><input type="radio" name="library-kind" value="${k}"${k === chosen ? " checked" : ""}><span>${many} <small>${images.filter((i) => i.kind === k).length}</small></span></label>`).join(""),
+
   toast(msg, kind = "") {
     const el = document.getElementById("toast");
     el.textContent = msg;

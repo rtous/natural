@@ -137,8 +137,8 @@
 
   function libraryRows(library) {
     if (!library.length) return '<tbody><tr><td class="muted">The library is empty.</td></tr></tbody>';
-    return table(["", "Reference", "Uses", "Last used", "Added"], library.map((l) => [
-      `<img class="dash-thumb" src="${API.libraryUrl(l.id, "thumb")}" alt="" loading="lazy">`, UI.esc(l.name), num(l.uses),
+    return table(["", "Reference", "Type", "Uses", "Last used", "Added"], library.map((l) => [
+      `<img class="dash-thumb" src="${API.libraryUrl(l.id, "thumb")}" alt="" loading="lazy">`, UI.esc(l.name), UI.LIBRARY[l.kind].one, num(l.uses),
       l.last_used_at ? when(l.last_used_at) : '<span class="muted">Never</span>', when(l.created_at),
     ]), ["", "wrap"]);
   }

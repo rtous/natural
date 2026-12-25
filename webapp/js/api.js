@@ -30,9 +30,10 @@
  *                                                  comes back to new-image.html, else to new.html)
  *
  * The library: the site's reference images, the same for everyone; admins manage them (backend/src/library.js).
- *   listLibrary()         -> { max, images: [{ id, name, width, height, created_at }] }   GET /api/library   (no sign-in needed)
- *   addToLibrary({name, image, thumb}) -> image   POST /api/library   (admins; image, thumb: JPEG blobs, made small by js/library.js)
- *   renameInLibrary(id, name) -> image             PATCH /api/library/:id   (admins)
+ *   listLibrary()         -> { max, images: [{ id, name, kind, width, height, created_at }] }   GET /api/library   (no sign-in needed)
+ *                                                  kind: "scene" | "character" (UI.LIBRARY)
+ *   addToLibrary({name, kind, image, thumb}) -> image   POST /api/library   (admins; image, thumb: JPEG blobs, made small by js/library.js)
+ *   changeInLibrary(id, {name and/or kind}) -> image   PATCH /api/library/:id   (admins; kind: moves it)
  *   deleteFromLibrary(id)                          DELETE /api/library/:id  (admins)
  *   libraryUrl(id, "image" | "thumb") -> url       GET /api/library/:id/image|thumb   (no sign-in needed)
  *
@@ -260,16 +261,17 @@ const API = (() => {
       return call("GET", "/api/library");
     },
 
-    async addToLibrary({ name, image, thumb }) {
+    async addToLibrary({ name, kind, image, thumb }) {
       const form = new FormData();
       form.append("name", name);
+      form.append("kind", kind);
       form.append("image", image, "image.jpg");
       form.append("thumb", thumb, "thumb.jpg");
       return call("POST", "/api/library", form);
     },
 
-    async renameInLibrary(id, name) {
-      return call("PATCH", `/api/library/${encodeURIComponent(id)}`, { name });
+    async changeInLibrary(id, changes) {
+      return call("PATCH", `/api/library/${encodeURIComponent(id)}`, changes);
     },
 
     async deleteFromLibrary(id) {

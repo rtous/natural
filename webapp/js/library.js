@@ -1,4 +1,4 @@
-// The library page: the site's reference images as a grid, for admins to add, rename and delete them
+// The library page: the site's reference images as a grid, for admins to add, rename, move and delete them
 // (backend/src/library.js, which checks it's an admin). Everyone picks from them in the New video
 // form (js/new.js, library picker).
 (() => {
@@ -13,7 +13,8 @@
   const input = $("lib-add").querySelector("input");
   let images = [];      // as the API gives them, newest first
   let max = 500;
-  const adding = [];    // names of the files being prepared and sent, shown as placeholders
+  let kind = "scene";   // the section that is open (UI.LIBRARY); new images go to it
+  const adding = [];    // { name, kind } of the files being prepared and sent, shown as placeholders
 
   // What is stored: the short edge at most 1024 px (as the form sends references, js/new.js) and the
   // long one at most 2048; never enlarged. And a preview for the grid. The backend checks both.
@@ -76,6 +77,7 @@
     files = [...files];
     if (!files.length) return;
     if (max - images.length - adding.length <= 0) return UI.toast(`The library is full (${max} images). Delete some to add more.`, "error");
+    const into = kind; // the section can be changed while they're added
     const { list: found, others } = await sources(files);
     if (!found.length) {
       if (others && !files.some(Zip.isZip)) UI.toast("Please use JPG, PNG or WebP images, or a ZIP file with them.", "error");
@@ -89,13 +91,14 @@
     if (found.length > room) notes.push(`Only ${room} more fit in the library (${max} at most): adding the first ${room} of ${found.length} images.`);
     if (others) notes.push(`${others} file${others > 1 ? "s that aren't" : " that isn't a"} JPG, PNG or WebP image${others > 1 ? "s were" : " was"} skipped.`);
     if (notes.length) UI.toast(notes.join(" "), found.length > room ? "error" : "");
-    adding.push(...list.map((f) => f.name));
+    const waiting = new Map(list.map((f) => [f, { name: f.name, kind: into }]));
+    adding.push(...waiting.values());
     render();
     // One at a time: phones have little memory for decoding big photos.
     let added = 0;
     for (const src of list) {
       try {
-        const image = await API.addToLibrary(await prepare(await src.open()));
+        const image = await API.addToLibrary({ ...(await prepare(await src.open())), kind: into });
         images.unshift(image);
         added++;
       } catch (e) {
@@ -105,7 +108,7 @@
           break;
         }
       }
-      adding.splice(adding.indexOf(src.name), 1);
+      adding.splice(adding.indexOf(waiting.get(src)), 1);
       render();
     }
     render();
@@ -124,20 +127,32 @@
     $("lib-count").textContent = `${images.length} of ${max}.`;
     $("lib-add").classList.toggle("disabled", total >= max);
     input.disabled = total >= max;
-    $("lib-empty").hidden = total > 0;
+    $("lib-kind").hidden = false;
+    $("lib-kind").innerHTML = UI.libraryTabs(images, kind);
+    const isHere = (x) => x.kind === kind;
+    $("lib-empty").hidden = images.some(isHere) || adding.some(isHere);
+    $("lib-empty-kind").textContent = UI.LIBRARY[kind].many.toLowerCase();
+    const other = kind === "scene" ? "character" : "scene";
     grid.innerHTML =
-      adding.map((name) => `<div class="lib-item busy"><div class="lib-thumb"></div><div class="lib-info">` +
+      adding.filter(isHere).map(({ name }) => `<div class="lib-item busy"><div class="lib-thumb"></div><div class="lib-info">` +
         `<div class="lib-name">${UI.esc(name)}</div><div class="muted small">Adding…</div></div></div>`).join("") +
-      images.map((i) => `<div class="lib-item" data-id="${UI.esc(i.id)}">` +
+      images.filter(isHere).map((i) => `<div class="lib-item" data-id="${UI.esc(i.id)}">` +
         `<div class="lib-thumb"><img src="${API.libraryUrl(i.id, "thumb")}" alt="" loading="lazy"></div>` +
         `<div class="lib-info"><div class="lib-name" title="${UI.esc(i.name)}">${UI.esc(i.name)}</div>` +
         `<div class="muted small">${i.width}×${i.height} · ${UI.esc(Shapes.describe(i.width, i.height))}</div>` +
         `<div class="lib-actions"><a class="btn btn-ghost btn-sm" href="new.html?library=${encodeURIComponent(i.id)}">Use</a>` +
         `<button type="button" class="btn btn-ghost btn-sm" data-act="rename">Rename</button>` +
+        `<button type="button" class="btn btn-ghost btn-sm" data-act="move" data-to="${other}">Move to ${UI.LIBRARY[other].many.toLowerCase()}</button>` +
         `<button type="button" class="btn btn-ghost btn-sm danger" data-act="delete">Delete</button></div></div></div>`).join("");
   }
 
-  // ---------------------------------------------------------------- deleting
+  $("lib-kind").addEventListener("change", (e) => {
+    kind = e.target.value;
+    render();
+    $("lib-kind").querySelector("input:checked").focus(); // rebuilt: the keyboard stays on it
+  });
+
+  // ---------------------------------------------------------------- moving, renaming and deleting
   const dialog = $("lib-delete");
   let toDelete = null;
   grid.addEventListener("click", async (e) => {
@@ -147,10 +162,24 @@
       const name = prompt("The name users see for this image:", item.name);
       if (name == null || !name.trim() || name.trim() === item.name) return;
       try {
-        Object.assign(item, await API.renameInLibrary(item.id, name.trim()));
+        Object.assign(item, await API.changeInLibrary(item.id, { name: name.trim() }));
         render();
       } catch (err) {
         UI.toast(err.message, "error");
+      }
+      return;
+    }
+    const moveBtn = e.target.closest('[data-act="move"]');
+    if (moveBtn) {
+      const item = images.find((i) => i.id === moveBtn.closest("[data-id]").dataset.id);
+      moveBtn.disabled = true;
+      try {
+        Object.assign(item, await API.changeInLibrary(item.id, { kind: moveBtn.dataset.to }));
+        UI.toast(`Moved to ${UI.LIBRARY[item.kind].many.toLowerCase()}`, "ok");
+        render();
+      } catch (err) {
+        UI.toast(err.message, "error");
+        moveBtn.disabled = false;
       }
       return;
     }

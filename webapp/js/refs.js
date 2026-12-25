@@ -62,12 +62,13 @@ const Refs = (() => {
 
   // ---------------------------------------------------------------- the dialog
   let dialog = null;
+  let section = "scene"; // the library's section, kept for the next time it's opened
   function theDialog() {
     if (dialog) return dialog;
     dialog = document.createElement("dialog");
     dialog.className = "dialog dialog-wide";
     dialog.setAttribute("aria-labelledby", "refs-title");
-    dialog.innerHTML = '<h2 id="refs-title"></h2><p class="muted small" id="refs-note"></p><div class="mine-list" id="refs-list"></div>' +
+    dialog.innerHTML = '<h2 id="refs-title"></h2><p class="muted small" id="refs-note"></p><div class="segmented" id="refs-tabs" role="radiogroup" aria-label="Section" hidden></div><div class="mine-list" id="refs-list"></div>' +
       '<div class="dialog-actions"><button type="button" class="btn btn-ghost" id="refs-close">Cancel</button></div>';
     document.body.append(dialog);
     dialog.querySelector("#refs-close").addEventListener("click", () => dialog.close());
@@ -75,14 +76,17 @@ const Refs = (() => {
   }
 
   /** Opens the dialog: load() -> items; each shown with thumb(item) and label(item); picking one
-   * calls toFile(item), then onFile(file, source(item)) and closes. */
-  async function open({ title, note, empty, load, thumb, label, toFile, source = () => null }, onFile) {
+   * calls toFile(item), then onFile(file, source(item)) and closes. sections: with the library's tabs
+   * (UI.LIBRARY), showing the images of one at a time. */
+  async function open({ title, note, empty, load, thumb, label, toFile, source = () => null, sections = false }, onFile) {
     const d = theDialog();
     d.querySelector("#refs-title").textContent = title;
     d.querySelector("#refs-note").innerHTML = note;
     const list = d.querySelector("#refs-list");
     list.innerHTML = '<span class="muted small">Loading…</span>';
     list.onclick = null;
+    const tabs = d.querySelector("#refs-tabs");
+    tabs.hidden = true;
     d.showModal();
     let items;
     try {
@@ -91,10 +95,17 @@ const Refs = (() => {
       list.innerHTML = `<span class="field-error">${UI.esc(err.message || "Couldn't load the list.")}</span>`;
       return;
     }
-    list.innerHTML = items.length
-      ? items.map((x, i) => `<button type="button" class="mine-item" data-i="${i}" title="${UI.esc(label(x))}">` +
-          (thumb(x) ? `<img src="${UI.esc(thumb(x))}" alt="" loading="lazy">` : '<i class="mine-none">▶</i>') + `<span>${UI.esc(label(x))}</span></button>`).join("")
-      : `<span class="muted small">${empty}</span>`;
+    const show = () => {
+      const html = items.map((x, i) => (sections && x.kind !== section ? "" : `<button type="button" class="mine-item" data-i="${i}" title="${UI.esc(label(x))}">` +
+          (thumb(x) ? `<img src="${UI.esc(thumb(x))}" alt="" loading="lazy">` : '<i class="mine-none">▶</i>') + `<span>${UI.esc(label(x))}</span></button>`)).join("");
+      list.innerHTML = html || `<span class="muted small">${sections && items.length ? `No ${UI.LIBRARY[section].many.toLowerCase()} yet.` : empty}</span>`;
+    };
+    if (sections) {
+      tabs.hidden = false;
+      tabs.innerHTML = UI.libraryTabs(items, section);
+      tabs.onchange = (e) => { section = e.target.value; show(); };
+    }
+    show();
     list.onclick = async (e) => {
       const b = e.target.closest(".mine-item");
       if (!b || b.classList.contains("busy")) return;
@@ -115,7 +126,7 @@ const Refs = (() => {
   const library = (onFile) => open({
     title: "Library", note: "Reference images ready to use.", empty: "The library is empty for now.",
     load: async () => (await API.listLibrary()).images,
-    thumb: (i) => API.libraryUrl(i.id, "thumb"), label: (i) => i.name, toFile: libraryFile, source: (i) => ({ library: i.id }),
+    thumb: (i) => API.libraryUrl(i.id, "thumb"), label: (i) => i.name, toFile: libraryFile, source: (i) => ({ library: i.id }), sections: true,
   }, onFile);
 
   /** The user's own finished images (signed in only). */

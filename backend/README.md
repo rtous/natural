@@ -139,7 +139,7 @@ A video that finishes although it was cancelled is deleted when its webhook come
 
 ## Library of reference images
 
-`src/library.js`, table `library` (migration 0012): one library for the whole site, up to 500 images. Anyone can list it and get its images (`GET /api/library`, `/api/library/:id/image|thumb`), without signing in; only admins (`is_admin`) add (`POST`, multipart JPEG + preview, made small by the page and checked here), rename (`PATCH`) and delete (`DELETE`). Files are `library/<id>.jpg` and `library/<id>_t.jpg` in the bucket. An admin's images stay when the admin's account is deleted (`added_by` becomes null). Requests don't point to it: the form uploads a picked image as any other.
+`src/library.js`, table `library` (migration 0012): one library for the whole site, up to 500 images. Anyone can list it and get its images (`GET /api/library`, `/api/library/:id/image|thumb`), without signing in; only admins (`is_admin`) add (`POST`, multipart JPEG + preview, made small by the page and checked here), rename or move between scenes and characters (`PATCH` with `name` and/or `kind`; migration 0016) and delete (`DELETE`). Files are `library/<id>.jpg` and `library/<id>_t.jpg` in the bucket. An admin's images stay when the admin's account is deleted (`added_by` becomes null). Requests don't point to it: the form uploads a picked image as any other.
 
 ## Admin dashboard
 
