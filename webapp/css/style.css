@@ -396,10 +396,10 @@ fieldset { border: 0; padding: 0; margin: 0; }
    on tall ones. White text at the bottom-left, over a dark fade so it stays readable. */
 .landing-bg {
   position: relative; color: #fff;
-  background: #1a1022 url("../img/background_horizontal.jpg") center / cover no-repeat;
+  background: #1a1022 url("../img/background_horizontal.jpeg") center / cover no-repeat;
 }
 @media (orientation: portrait) {
-  .landing-bg { background-image: url("../img/background_vertical.jpg"); background-position: center top; }
+  .landing-bg { background-image: url("../img/background_vertical.jpeg"); background-position: center top; }
 }
 .landing-bg::before {
   content: ""; position: fixed; inset: 0; pointer-events: none;
