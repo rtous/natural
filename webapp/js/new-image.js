@@ -1,6 +1,6 @@
 // The "New image" form: a character put in a scene (Character swap, the first tab), from the prompt only,
 // or with up to two reference images, a prompt, a quality
-// and size (Max and Large unless changed in Advanced settings) and a shape. With references only Max is offered: the
+// and size (Max and Large) and a shape (Landscape), unless changed in Advanced settings. With references only Max is offered: the
 // backend sends them to the video model's references endpoint (Ref2VA). Simpler
 // than the video form (js/new.js), whose credit, email and sign-up handling it follows.
 (() => {
@@ -92,7 +92,7 @@
       if (swap) $("advanced-body").prepend(card);
       else $("images").after(card);
     }
-    card.querySelector(".step").hidden = swap;
+    form.querySelectorAll(".col-main .step").forEach((x) => (x.hidden = swap)); // only one card is left: no numbers
     form.querySelectorAll(".col-main > section .step").forEach((x, n) => (x.textContent = n + 1));
   }
 
@@ -150,22 +150,14 @@
     $("free-note").hidden = s.quality !== "turbo4";
 
     const [w, h] = UI.imageDims(s.quality, s.size, s.aspect_ratio);
-    const best = s.quality === "max" && s.size === "large";
-    $("now-model").textContent = UI.IMAGE_QUALITY[s.quality].label;
-    $("now-dims").textContent = `${UI.SIZE[s.size]} · ${w}×${h} · ${labelNow(s.quality, s.size)}`;
-    $("now-desc").textContent = qualityInput(s.quality).closest(".option").querySelector(".muted").textContent;
-    $("now-best").hidden = !best;
-    $("use-best").hidden = best;
     form.querySelectorAll("[data-size]").forEach((el) =>
       (el.textContent = `${UI.imageDims(s.quality, el.dataset.size, s.aspect_ratio).join("×")} · ${labelNow(s.quality, el.dataset.size)}`));
     $("sum-dims").textContent = `${UI.SIZE[s.size]} · ${UI.SHAPE[s.aspect_ratio]} · ${w}×${h}` +
       (s.images.length ? ` · ${s.images.length} reference${s.images.length > 1 ? "s" : ""}` : "");
     $("sum-quality").textContent = UI.IMAGE_QUALITY[s.quality].label;
     SeedField.render();
-    $("advanced-now").textContent = `${UI.IMAGE_QUALITY[s.quality].label} · ${UI.SIZE[s.size]} · Seed ${$("sum-seed").textContent}`;
+    $("advanced-now").textContent = `${UI.IMAGE_QUALITY[s.quality].label} · ${UI.SIZE[s.size]} · ${UI.SHAPE[s.aspect_ratio]} · Seed ${$("sum-seed").textContent}`;
     $("sum-time").textContent = saved ? "Ready at once" : UI.IMAGE_QUALITY[s.quality].wait;
-    $("saved-note").hidden = !saved;
-    $("saved-price").textContent = priceLabel(s.quality, s.size);
 
     // Credit: shown at the top for signed-in users; a paid image's price comes out of it.
     $("credit").hidden = !user;
@@ -247,10 +239,6 @@
     $("sent-prompt").textContent = text;
     $("sent-prompt-empty").hidden = !!text;
   }
-  $("use-best-btn").addEventListener("click", () => {
-    for (const [name, value] of [["quality", "max"], ["size", "large"]]) form.querySelector(`input[name="${name}"][value="${value}"]`).checked = true;
-    render();
-  });
   $("example").addEventListener("click", () => {
     const list = val("mode") === "reference" ? REF_EXAMPLES : EXAMPLES;
     prompt.value = shown(list[example++ % list.length]);

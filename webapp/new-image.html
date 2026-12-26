@@ -184,30 +184,6 @@
           <textarea id="technical-prompt" rows="4" maxlength="1000">An extremely photorealistic professional image. The image must look like an actual photograph taken with a professional camera, not a CGI render or AI-generated illustration. All people in the image with natural facial features, subtle skin imperfections, visible pores, realistic skin texture. Shot on a Sony A7R V with an 85mm f/1.4 portrait lens, aperture f/2.0, ISO 100.</textarea>
         </section>
 
-        <!-- 3. Quality: only the choice in use, the best one unless changed in Advanced settings -->
-        <section class="card">
-          <h2><span class="step">3</span> Quality</h2>
-          <div class="option">
-            <input type="radio" name="in-use" value="yes" checked tabindex="-1" aria-hidden="true">
-            <div class="option-body">
-              <div class="option-title"><span id="now-model"></span> <span class="tag" id="now-best">Recommended</span></div>
-              <div class="option-dims" id="now-dims"></div>
-              <div class="muted small" id="now-desc"></div>
-            </div>
-          </div>
-          <p class="muted small" id="use-best" hidden>Chosen in Advanced settings, below. <button type="button" class="link-btn" id="use-best-btn">Use the recommended quality</button></p>
-        </section>
-
-        <!-- 4. Shape -->
-        <section class="card">
-          <h2><span class="step">4</span> Shape</h2>
-          <div class="segmented" id="aspect">
-            <label><input type="radio" name="aspect" value="landscape" checked><span><i class="shape shape-l"></i>Landscape<small>~16:9</small></span></label>
-            <label><input type="radio" name="aspect" value="portrait"><span><i class="shape shape-p"></i>Portrait<small>~9:16</small></span></label>
-            <label><input type="radio" name="aspect" value="square"><span><i class="shape shape-s"></i>Square<small>1:1</small></span></label>
-          </div>
-        </section>
-
         <!-- Advanced settings: closed at first; its title line shows the current choices -->
         <details class="advanced" id="advanced">
           <summary class="card">
@@ -215,6 +191,16 @@
             <span class="muted small" id="advanced-now"></span>
           </summary>
           <div class="advanced-body" id="advanced-body">
+
+        <!-- Shape -->
+        <section class="card">
+          <h2>Shape</h2>
+          <div class="segmented" id="aspect">
+            <label><input type="radio" name="aspect" value="landscape" checked><span><i class="shape shape-l"></i>Landscape<small>~16:9</small></span></label>
+            <label><input type="radio" name="aspect" value="portrait"><span><i class="shape shape-p"></i>Portrait<small>~9:16</small></span></label>
+            <label><input type="radio" name="aspect" value="square"><span><i class="shape shape-s"></i>Square<small>1:1</small></span></label>
+          </div>
+        </section>
 
         <!-- Model: the names users see (UI.IMAGE_QUALITY) -->
         <section class="card">
@@ -314,7 +300,6 @@
             <dt>Wait</dt><dd id="sum-time">—</dd>
             <dt>Price</dt><dd id="sum-price">—</dd>
           </dl>
-          <p class="muted small" id="saved-note" hidden>We already have this image, so it's free. For a new one, at <span id="saved-price"></span>, change the prompt or type a seed in Advanced settings.</p>
           <button type="submit" class="btn btn-primary btn-block" id="submit">Generate</button>
           <p class="muted small center" id="sum-pay-note" hidden>Signing up is <b>free, and you get $10 of credit</b> when you confirm your email. Your account is where you follow your image's progress and download it.</p>
           <p class="muted small center">Requests are processed in order. If our servers are busy, yours can take a few more minutes to start.</p>
