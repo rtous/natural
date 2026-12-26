@@ -53,6 +53,23 @@
           <span class="small muted">Plays over the background picture. Off: visitors see only the picture.</span></span>
         <input type="checkbox" role="switch" class="switch" id="landing-video" disabled>
       </label>
+      <form class="card setting-text" id="subtitle-form">
+        <label for="landing-subtitle"><b>Subtitle</b>
+          <span class="small muted">The text under the title. Empty: no subtitle.</span></label>
+        <div class="field setting-text-row">
+          <input type="text" id="landing-subtitle" maxlength="200" autocomplete="off" disabled>
+          <button class="btn btn-primary" id="subtitle-save" disabled>Save</button>
+        </div>
+      </form>
+
+      <h2 class="dash-title">Users' own files</h2>
+      <label class="card switch-row">
+        <span><b>Uploads</b>
+          <span class="small muted">Reference images and videos in New video and New image, and videos from the user's device in the Video editor.
+            Off: only the library and what the user made here. Before turning it on, check the ad network's rules, and update the
+            Terms and the Privacy Policy, which say that users don't upload files.</span></span>
+        <input type="checkbox" role="switch" class="switch" id="user-uploads" disabled>
+      </label>
 
       <h2 class="dash-title">Last 30 days</h2>
       <div class="dash-charts" id="charts"></div>

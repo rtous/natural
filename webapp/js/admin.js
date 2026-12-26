@@ -180,27 +180,46 @@
     if (last) $("errors").innerHTML = errorRows(last.errors);
   });
 
-  // The site's switches. Saved as soon as they're changed; a failed save puts the switch back.
+  // The site's settings. A switch is saved as soon as it's changed (a failed save puts it back);
+  // the landing's subtitle, with its button.
   const video = $("landing-video");
+  const uploads = $("user-uploads");
+  const subtitle = $("landing-subtitle");
   async function loadSettings() {
     try {
-      video.checked = (await API.siteSettings()).landing_video;
-      video.disabled = false;
+      const settings = await API.siteSettings();
+      video.checked = settings.landing_video;
+      subtitle.value = settings.landing_subtitle;
+      uploads.checked = settings.user_uploads;
+      video.disabled = uploads.disabled = subtitle.disabled = $("subtitle-save").disabled = false;
     } catch (e) {
       UI.toast(e.message, "error");
     }
   }
-  video.addEventListener("change", async () => {
-    const on = video.checked;
-    video.disabled = true;
+  const onSwitch = (el, key, name) => el.addEventListener("change", async () => {
+    const on = el.checked;
+    el.disabled = true;
     try {
-      video.checked = (await API.changeSettings({ landing_video: on })).landing_video;
-      UI.toast(`Landing background video ${video.checked ? "on" : "off"}`);
+      el.checked = (await API.changeSettings({ [key]: on }))[key];
+      UI.toast(`${name} ${el.checked ? "on" : "off"}`);
     } catch (e) {
-      video.checked = !on;
+      el.checked = !on;
       UI.toast(e.message, "error");
     }
-    video.disabled = false;
+    el.disabled = false;
+  });
+  onSwitch(video, "landing_video", "Landing background video");
+  onSwitch(uploads, "user_uploads", "Uploads");
+  $("subtitle-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    subtitle.disabled = $("subtitle-save").disabled = true;
+    try {
+      subtitle.value = (await API.changeSettings({ landing_subtitle: subtitle.value })).landing_subtitle;
+      UI.toast(subtitle.value ? "Landing subtitle saved" : "Landing subtitle removed");
+    } catch (err) {
+      UI.toast(err.message, "error");
+    }
+    subtitle.disabled = $("subtitle-save").disabled = false;
   });
   loadSettings();
 

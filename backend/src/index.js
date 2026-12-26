@@ -7,7 +7,7 @@ import { suggest as librarySuggest } from "./describe.js";
 import { browserError, logError } from "./errors.js";
 import { add as libraryAdd, image as libraryImage, list as libraryList, remove as libraryRemove, update as libraryUpdate } from "./library.js";
 import { cancel, copyUpload, create, cron, file, list, remove, upload, video, webhook } from "./requests.js";
-import { get as settingsGet, update as settingsUpdate } from "./settings.js";
+import { get as settingsGet, update as settingsUpdate, uploadsScript } from "./settings.js";
 import { checkout as creditCheckout, packs as creditPacks, webhook as stripeWebhook } from "./stripe.js";
 import { HttpError, json } from "./util.js";
 import { visit } from "./visits.js";
@@ -25,6 +25,7 @@ const ROUTES = [
   ["DELETE", "/api/account", deleteAccount],
   ["PUT", "/api/uploads", upload],
   ["POST", "/api/uploads", copyUpload],
+  ["GET", "/api/uploads\\.js", uploadsScript],
   ["GET", "/api/requests", list],
   ["POST", "/api/requests", create],
   ["POST", `/api/requests/${ID}/cancel`, cancel],

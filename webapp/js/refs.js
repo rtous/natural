@@ -4,7 +4,7 @@
 // here, so a page only needs this script. A picked image becomes a File, taken as if the user had
 // chosen it, with its source ({library: id} or {request: id}): when the request is sent the server
 // makes its own copy from there, so the request never depends on it (a library image deleted later,
-// or a generated one deleted after 24 h). Files of the user's own: only if js/uploads.js allows them.
+// or a generated one deleted after 24 h). Files of the user's own: only if the admins allow them (js/uploads.js).
 const Refs = (() => {
   // ---------------------------------------------------------------- preparing a file
   /** A JPEG copy whose long edge (or short edge, with edge "short") is at most `max` px. */

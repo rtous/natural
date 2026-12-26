@@ -9,13 +9,13 @@ import { reconcile } from "./stripe.js";
 import { pruneVisitors } from "./visits.js";
 import { checkPrompt } from "./moderation.js";
 import { findImage } from "./library.js";
+import { read as readSettings } from "./settings.js";
 import { charge, imagePriceCents, priceCents, tier } from "./credit.js";
 import { ACTIVE, applyJob, cancelJob, endpointFor, endpointOf, jobsInProgress, mediaOf, refreshFromRunpod, runJob, save } from "./runpod.js";
 import { fail, json, newId, now, origin, readJson, sign, verify } from "./util.js";
 import "../../webapp/js/guides.js"; // the guided prompts, shared with the form: a plain script, sets globalThis.Guides
-import "../../webapp/js/uploads.js"; // whether users can send files of their own
 
-const { Guides, UserUploads } = globalThis;
+const { Guides } = globalThis;
 
 const IMAGE_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 // The browser sends reference videos already small: 320p, 24 fps, 10 s, ~1-2 MB (webapp/js/video.js).
@@ -54,14 +54,11 @@ const MAX_ASPECT = 3 * 1.06;
 
 // ---------------------------------------------------------------------------- uploads
 
-/** Whether users can send their own files: webapp/js/uploads.js, or USER_UPLOADS "on" (the tests). */
-const uploadsAllowed = (env) => UserUploads.ENABLED || env.USER_UPLOADS === "on";
-
 /** PUT /api/uploads, body: an image's bytes, or a reference video's (mp4). Stored in R2 as is; returns {id}.
- * Refused while users can't send files of their own. */
+ * Refused while users can't send files of their own (the admin page's switch, settings.js). */
 export async function upload(request, env) {
   const user = await requireUser(request, env);
-  if (!uploadsAllowed(env)) fail(403, "Uploading files isn't available. Please choose an image from the library or one of your own images.");
+  if (!(await readSettings(env)).user_uploads) fail(403, "Uploading files isn't available. Please choose an image from the library or one of your own images.");
   const type = (request.headers.get("content-type") || "").split(";")[0].trim();
   const isVideo = type === VIDEO_TYPE;
   const ext = isVideo ? "mp4" : IMAGE_TYPES[type];

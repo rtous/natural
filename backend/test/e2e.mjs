@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import { isThrowaway, plainAddress } from "../src/email.js";
-import { imageJob, upload } from "../src/requests.js";
+import { imageJob } from "../src/requests.js";
 import { imagePriceCents } from "../src/credit.js";
 import { jpegSize } from "../src/library.js";
 
@@ -146,6 +146,30 @@ await check("sign in: wrong password, unknown email, right password", async () =
   assert.equal((await b("GET", "/api/auth/me")).status, 401);
   // b becomes a second user
   assert.equal((await b("POST", "/api/auth/signup", { name: "Other", email: "o" + email, password: "12345678" })).status, 200);
+});
+
+await check("own files: off by default, for the server and the pages; only admins switch them on", async () => {
+  const put = () => a("PUT", "/api/uploads", JPEG, { "content-type": "image/jpeg" });
+  const script = async () => {
+    const r = await a("GET", "/api/uploads.js");
+    assert.match(r.headers.get("content-type"), /^text\/javascript/);
+    assert.equal(r.headers.get("cache-control"), "no-store");
+    return r.data;
+  };
+  const admin = await libAdmin("uploads");
+  const set = (api, user_uploads) => api("PATCH", "/api/settings", { user_uploads });
+  assert.equal((await a("GET", "/api/settings")).data.user_uploads, false);
+  assert.match(await script(), /ENABLED: false/);
+  assert.equal((await put()).status, 403);
+  assert.equal((await set(a, true)).status, 403);
+  assert.equal((await set(admin, "on")).status, 400);
+  assert.equal((await put()).status, 403);
+  assert.equal((await set(admin, true)).data.user_uploads, true);
+  assert.match(await script(), /ENABLED: true/);
+  assert.equal((await put()).status, 200);
+  assert.equal((await set(admin, false)).status, 200);
+  assert.equal((await put()).status, 403);
+  assert.equal((await set(admin, true)).status, 200); // the tests below send files
 });
 
 await check("uploads: type and size checks", async () => {
@@ -1476,14 +1500,6 @@ await check("minors: refused in any text, for videos and images, without chargin
   assert.ok(rows.every((x) => x.user_id && x.message === 'Refers to a minor: "boy"') && !JSON.stringify(rows).includes("secretplace"));
 });
 
-await check("own files: refused as deployed (the tests switch them on)", async () => {
-  assert.equal(globalThis.UserUploads.ENABLED, false);
-  assert.ok(!readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8").includes("USER_UPLOADS"));
-  const env = { DB: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "u_x" }) }) }) } }; // signed in
-  const request = new Request("http://x/api/uploads", { method: "PUT", body: JPEG, headers: { "content-type": "image/jpeg", cookie: "sid=x" } });
-  await assert.rejects(upload(request, env), (e) => e.status === 403 || assert.fail(`${e.status} ${e.message}`));
-});
-
 await check("a library image, or one of the user's own, is copied by the server and used as a reference", async () => {
   const admin = await libAdmin("libcopy");
   const lib = (await admin("POST", "/api/library", libForm())).data;
@@ -1658,7 +1674,7 @@ await check("the prompt filter's model: refuses videos and images, without charg
 await check("video editor: no file input or drop area shown while uploads are off", async () => {
   const html = readFileSync(new URL("../../webapp/editor.html", import.meta.url), "utf8");
   const js = readFileSync(new URL("../../webapp/js/editor.js", import.meta.url), "utf8");
-  assert.match(html, /js\/uploads\.js[^]*js\/refs\.js[^]*js\/editor\.js/);
+  assert.match(html, /"js\/uploads\.js[^]*"\/api\/uploads\.js[^]*js\/refs\.js[^]*js\/editor\.js/);
   assert.match(html, /<div data-upload hidden>/);
   assert.match(js, /Refs\.showUploads\(el\)/);
 });
@@ -1711,10 +1727,28 @@ await check("settings: the landing video is on by default; anyone reads it, only
   assert.equal((await set(admin, { other: true })).status, 400);
   assert.equal((await set(admin, {})).status, 400);
   assert.equal(await on(), true);
-  assert.deepEqual((await set(admin, { landing_video: false })).data, { landing_video: false });
+  assert.equal((await set(admin, { landing_video: false })).data.landing_video, false);
   assert.equal(await on(), false);
   assert.equal((await set(admin, { landing_video: true })).status, 200);
   assert.equal(await on(), true);
+});
+
+await check("settings: the landing subtitle has a default; admins change it, or leave it empty", async () => {
+  const anon = client(), admin = await libAdmin("subtitle");
+  const read = async () => (await anon("GET", "/api/settings")).data;
+  const set = (api, landing_subtitle) => api("PATCH", "/api/settings", { landing_subtitle });
+  const { landing_subtitle: initial, landing_video, user_uploads } = await read();
+  const page = readFileSync(new URL("../../webapp/index.html", import.meta.url), "utf8");
+  assert.ok(page.includes(`id="subtitle">${initial}</p>`)); // the page's fallback is the same text
+  assert.equal((await set(anon, "x")).status, 401);
+  assert.equal((await set(admin, true)).status, 400);
+  assert.equal((await set(admin, "x".repeat(201))).status, 400);
+  assert.equal((await read()).landing_subtitle, initial);
+  assert.equal((await set(admin, "  Now with <b>\n images ")).data.landing_subtitle, "Now with <b> images");
+  assert.deepEqual(await read(), { landing_video, landing_subtitle: "Now with <b> images", user_uploads });
+  assert.equal((await set(admin, "")).status, 200);
+  assert.equal((await read()).landing_subtitle, "");
+  assert.equal((await set(admin, initial)).status, 200);
 });
 
 await check("age confirmation: on every page but the legal ones, before the page's content", async () => {

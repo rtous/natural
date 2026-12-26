@@ -17,6 +17,9 @@
        or is turned off on the admin page. -->
   <video class="landing-video" id="landing-video" muted loop playsinline aria-hidden="true" tabindex="-1"></video>
   <script>
+    // What the admin page sets (backend/src/settings.js); null if it can't be read.
+    const siteSettings = fetch("/api/settings").then((res) => (res.ok ? res.json() : null)).catch(() => null);
+
     // The vertical video on tall screens, the horizontal one on wide ones, as with the pictures.
     // Downloaded whole and played from memory: Cloudflare's static files don't answer byte-range
     // requests, which Safari on iPhone needs to play a video straight from its address.
@@ -28,8 +31,7 @@
       const shape = matchMedia("(orientation: portrait)").matches ? "vertical" : "horizontal";
       try {
         // The admin page's switch (backend/src/settings.js), before downloading anything.
-        const settings = await fetch("/api/settings");
-        if (!settings.ok || !(await settings.json()).landing_video) return;
+        if (!(await siteSettings)?.landing_video) return;
         const res = await fetch(`img/background_${shape}.mp4`);
         if (!res.ok) return;
         video.src = URL.createObjectURL(new Blob([await res.arrayBuffer()], { type: "video/mp4" }));
@@ -52,7 +54,21 @@
   <main class="hero">
     <h1>Mandy Videos</h1>
     <p class="hero-sub" id="account-deleted" role="status" hidden>Your account and its content have been deleted.</p>
-    <p class="hero-sub">Fast, low-cost AI videos. No subscription.</p>
+    <p class="hero-sub" id="subtitle">Fast, low-cost AI videos. No subscription.</p>
+    <script>
+      // The admin page's subtitle. The one above is kept if the settings can't be read, or take over
+      // 2 s; until then its space is empty, so that visitors don't see the text change.
+      (async () => {
+        const subtitle = document.getElementById("subtitle");
+        subtitle.style.visibility = "hidden";
+        const settings = await Promise.race([siteSettings, new Promise((done) => setTimeout(done, 2000))]);
+        if (typeof settings?.landing_subtitle === "string") {
+          subtitle.textContent = settings.landing_subtitle;
+          subtitle.hidden = !settings.landing_subtitle;
+        }
+        subtitle.style.visibility = "";
+      })();
+    </script>
     <div class="hero-cta">
       <a class="btn btn-primary btn-lg" href="new.html">Make a video</a>
       <a class="btn btn-primary btn-lg" href="new-image.html">Make an image</a>

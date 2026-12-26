@@ -1,5 +1,5 @@
 // The Video editor page: for now, it joins videos the user made here (js/join.js does it), and
-// files too if js/uploads.js allows them.
+// files too if the admins allow them (js/uploads.js).
 // Everything happens in the browser: nothing is uploaded, stored or charged.
 (() => {
   const $ = (id) => document.getElementById(id);

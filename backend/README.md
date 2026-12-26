@@ -7,7 +7,7 @@ The webapp's backend: one **Cloudflare Worker** serving the pages ([`../webapp`]
 | accounts (email + password), sessions | `src/auth.js` · D1 `users`, `sessions` |
 | emails: confirming the address, forgotten password | `src/email.js` · D1 `email_tokens` |
 | deleting the account | `src/account.js` · D1 `welcome_claims` |
-| **the user's own files are off since 2026-12-21** (`../webapp/js/uploads.js`; `PUT /api/uploads` answers 403) | images are copied in R2 from the library or the user's generated images (`POST /api/uploads` with `{library: id}` or `{request: id}`) |
+| **the user's own files: off by default** (since 2026-12-21), with a switch on the admin page ([Site settings](#site-settings)); while off, `PUT /api/uploads` answers 403 | images are copied in R2 from the library or the user's generated images (`POST /api/uploads` with `{library: id}` or `{request: id}`) |
 | when on: images (0 to 2 per video) and a reference video (mp4, up to 10 MB; the browser makes it small) | uploaded by the browser to R2 (`uploads/`), given to RunPod as a signed link valid 24 h |
 | video and image requests | `src/requests.js` · D1 `requests` (`media`: video or image) |
 | RunPod: jobs, status, progress, cancel | `src/runpod.js` |
@@ -151,9 +151,11 @@ npx wrangler d1 execute natural --remote --command "UPDATE users SET is_admin = 
 
 Requests' rows are erased about three days after they finish, so the cron first adds them to daily totals without user or prompt (`request_stats`, migration 0007; `archiveRequests`). The dashboard adds both. Payments made in Stripe's sandbox aren't counted.
 
-### Site switches
+### Site settings
 
-`src/settings.js`, table `settings` (migration 0015). The dashboard's *Landing page* section turns the landing's background video on or off (`landing_video`, on by default); it applies from the next page load, without deploying. Anyone can read the switches (`GET /api/settings`); only admins change them (`PATCH`). While off, or if they can't be read, the landing shows the picture and doesn't download the video.
+`src/settings.js`, table `settings` (migration 0015). The dashboard's *Landing page* section turns the landing's background video on or off (`landing_video`, on by default) and sets its subtitle (`landing_subtitle`, up to 200 characters; empty: none). Changes apply from the next page load, without deploying. Anyone can read the settings (`GET /api/settings`); only admins change them (`PATCH`). While the video is off, or if the settings can't be read, the landing shows the picture and doesn't download the video. If they can't be read, it shows the default subtitle, which is also in `webapp/index.html`.
+
+*Users' own files* (`user_uploads`, off by default) lets users upload images and reference videos in the forms, and open videos of theirs in the Video editor. The pages load it as a script, `GET /api/uploads.js`, after `webapp/js/uploads.js`, which says no and stays if the setting can't be read. `PUT /api/uploads` enforces it at once, also for forms already open. The editor's files never leave the browser, so there the switch only changes the page. Before turning it on: the ad network's rules (TrafficJunky objected to uploads), and the Terms and the Privacy Policy, whose texts say that users only choose images from the library or their own generated ones.
 
 ### Error log
 

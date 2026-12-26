@@ -535,6 +535,10 @@ html.age-gate body > *:not(.age-overlay) { filter: blur(14px); pointer-events: n
 .switch:checked::before { transform: translateX(18px); }
 .switch:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .switch:disabled { opacity: .5; cursor: default; }
+.setting-text { padding: 16px; margin-top: 12px; }
+.setting-text .small { display: block; margin-top: 2px; }
+.setting-text-row { flex-direction: row; margin-top: 10px; }
+.setting-text-row input { flex: 1; min-width: 0; }
 .dash-charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .dash-chart { margin: 0; padding: 16px; }
 .bar-max { margin-top: 10px; font-size: 12px; }
