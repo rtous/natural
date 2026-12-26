@@ -1432,6 +1432,20 @@ await check("library: a suggested description: by the first model, or the second
   for (const i of [ok, refused, never, down]) assert.equal((await a("DELETE", `/api/library/${i.id}`)).status, 200);
 });
 
+await check("describing a picture outside the library, as a video's middle frame: admins only, a JPEG", async () => {
+  const a = await libAdmin("describer"), u = client();
+  await u("POST", "/api/auth/signup", { name: "User", email: "describeuser" + email, password: "12345678" });
+  const send = (c, kind, body = jpegOf(700, 900)) => c("POST", `/api/describe?kind=${kind}`, body, { "content-type": "image/jpeg" });
+  assert.equal((await send(client(), "scene")).status, 401);
+  assert.equal((await send(u, "scene")).status, 403);
+  assert.deepEqual((await send(a, "scene")).data, { description: "A place by gemma." });
+  assert.deepEqual((await send(a, "character")).data, { description: "A person by gemma." });
+  assert.equal((await send(a, "other")).status, 400);
+  assert.equal((await send(a, "scene", MP4)).status, 415);
+  assert.equal((await send(a, "scene", new Uint8Array(4 * 1024 * 1024 + 1))).status, 413);
+  assert.equal((await send(a, "scene", jpegOf(702, 900))).status, 503);
+});
+
 await check("library: only small JPEGs are stored", async () => {
   const a = await libAdmin("libsize");
   const add = async (o) => (await a("POST", "/api/library", libForm(o))).status;

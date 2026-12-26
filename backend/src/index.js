@@ -3,7 +3,7 @@
 import { deleteAccount } from "./account.js";
 import { stats as adminStats } from "./admin.js";
 import { confirm, forgot, me, resend, reset, sessionUser, signIn, signOut, signUp } from "./auth.js";
-import { suggest as librarySuggest } from "./describe.js";
+import { describePicture, suggest as librarySuggest } from "./describe.js";
 import { browserError, logError } from "./errors.js";
 import { add as libraryAdd, image as libraryImage, list as libraryList, remove as libraryRemove, update as libraryUpdate } from "./library.js";
 import { cancel, copyUpload, create, cron, file, list, remove, upload, video, webhook } from "./requests.js";
@@ -42,6 +42,7 @@ const ROUTES = [
   ["DELETE", `/api/library/${ID}`, libraryRemove],
   ["POST", `/api/library/${ID}/describe`, librarySuggest],
   ["GET", `/api/library/${ID}/(image|thumb)`, libraryImage],
+  ["POST", "/api/describe", describePicture],
   ["POST", "/api/stripe/webhook", stripeWebhook],
   ["GET", "/api/admin/stats", adminStats],
   ["GET", "/api/settings", settingsGet],

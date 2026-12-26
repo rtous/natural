@@ -93,21 +93,49 @@ const RefVideo = (() => {
     }
   }
 
-  /** The converted video's first frame, as a small JPEG data URI. */
-  async function thumbnail(M, blob) {
-    const input = new M.Input({ source: new M.BlobSource(blob), formats: M.ALL_FORMATS });
-    const track = await input.getPrimaryVideoTrack();
+  /** A frame of a video track as a canvas, its size multiplied by scale(width, height), at most 1. */
+  async function frameAt(M, track, timestamp, scale) {
     const [w, h] = [await track.getDisplayWidth(), await track.getDisplayHeight()];
-    const k = Math.min(1, 240 / Math.max(w, h));
+    const k = Math.min(1, scale(w, h));
     const sink = new M.CanvasSink(track, { width: even(w * k), height: even(h * k), fit: "fill" });
-    const { canvas } = await sink.getCanvas(await track.getFirstTimestamp());
+    const { canvas } = await sink.getCanvas(timestamp);
     const c = document.createElement("canvas"); // the sink's can be an OffscreenCanvas, without toDataURL
     c.width = canvas.width;
     c.height = canvas.height;
     c.getContext("2d").drawImage(canvas, 0, 0);
+    return c;
+  }
+
+  /** The converted video's first frame, as a small JPEG data URI. */
+  async function thumbnail(M, blob) {
+    const input = new M.Input({ source: new M.BlobSource(blob), formats: M.ALL_FORMATS });
+    const track = await input.getPrimaryVideoTrack();
+    const c = await frameAt(M, track, await track.getFirstTimestamp(), (w, h) => 240 / Math.max(w, h));
     input.dispose?.();
     return c.toDataURL("image/jpeg", 0.8);
   }
 
-  return { prepare, trim };
+  /** The middle frame of a video file, as a JPEG Blob of the size the library's images have (js/library.js):
+   * what stands for the video when an AI model describes it (API.describePicture). Throws an Error with
+   * a message for the user. */
+  async function middleFrame(file) {
+    let input;
+    try {
+      const M = await import(new URL("js/vendor/mediabunny.min.mjs", document.baseURI));
+      input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
+      const track = await input.getPrimaryVideoTrack();
+      if (!track || !(await track.canDecode())) throw new RefVideoError(CANT_READ);
+      const start = Math.max(0, await track.getFirstTimestamp());
+      const c = await frameAt(M, track, (start + (await track.computeDuration())) / 2,
+        (w, h) => Math.min(1024 / Math.min(w, h), 2048 / Math.max(w, h)));
+      return await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("no JPEG"))), "image/jpeg", 0.9));
+    } catch (e) {
+      console.warn("Middle frame:", e);
+      throw e instanceof RefVideoError ? e : new Error(CANT_READ);
+    } finally {
+      input?.dispose?.();
+    }
+  }
+
+  return { prepare, trim, middleFrame };
 })();

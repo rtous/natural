@@ -15,7 +15,7 @@ const MAX_DESCRIPTION = 1000;            // characters; also in webapp/library.h
 const MAX_SHORT_EDGE = 1024;            // as the form sends references (webapp/js/new.js, loadFile)
 const MAX_LONG_EDGE = 2048;
 const MAX_THUMB_EDGE = 480;
-const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 1024×2048 at JPEG 0.9 is ~0.5-1.5 MB
+export const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 1024×2048 at JPEG 0.9 is ~0.5-1.5 MB
 const MAX_THUMB_BYTES = 200 * 1024;
 
 /** A JPEG's {width, height}, from its frame header; null if it isn't a JPEG. */
@@ -53,7 +53,7 @@ const NEXT_NAME = `(SELECT printf('ref_%05d', COALESCE(MAX(CAST(substr(name, 5, 
   WHERE name GLOB '${NUMBERED}') || ?`;
 const extension = (name) => (String(name || "").toLowerCase().match(/\.(jpe?g|png|webp)$/) || [".jpg"])[0];
 
-function checkKind(kind) {
+export function checkKind(kind) {
   if (!KINDS.includes(kind)) fail(400, "An image is either a scene or a character.");
   return kind;
 }
