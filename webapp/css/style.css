@@ -328,6 +328,9 @@ fieldset { border: 0; padding: 0; margin: 0; }
 .lib-item { display: flex; flex-direction: column; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .lib-thumb { display: grid; place-items: center; aspect-ratio: 1; background: var(--surface); }
 .lib-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.lib-item.no-desc { border-color: var(--warn); }
+.lib-item.no-desc .lib-thumb { position: relative; }
+.lib-mark { position: absolute; top: 6px; left: 6px; padding: 2px 7px; border: 1px solid var(--warn); border-radius: 6px; background: var(--warn-bg); color: var(--warn); font-size: 12px; font-weight: 600; }
 .lib-info { display: block; padding: 8px 10px 10px; min-width: 0; }
 .lib-name { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-desc { margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

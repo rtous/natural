@@ -124,7 +124,8 @@
 
   function render() {
     const total = images.length + adding.length;
-    $("lib-count").textContent = `${images.length} of ${max}.`;
+    const missing = images.filter((i) => !i.description).length;
+    $("lib-count").textContent = `${images.length} of ${max}${missing ? `, ${missing} without description` : ""}.`;
     $("lib-add").classList.toggle("disabled", total >= max);
     input.disabled = total >= max;
     $("lib-kind").hidden = false;
@@ -136,11 +137,11 @@
     grid.innerHTML =
       adding.filter(isHere).map(({ name }) => `<div class="lib-item busy"><div class="lib-thumb"></div><div class="lib-info">` +
         `<div class="lib-name">${UI.esc(name)}</div><div class="muted small">Adding…</div></div></div>`).join("") +
-      images.filter(isHere).map((i) => `<div class="lib-item" data-id="${UI.esc(i.id)}">` +
-        `<div class="lib-thumb"><img src="${API.libraryUrl(i.id, "thumb")}" alt="" loading="lazy"></div>` +
+      images.filter(isHere).map((i) => `<div class="lib-item${i.description ? "" : " no-desc"}" data-id="${UI.esc(i.id)}">` +
+        `<div class="lib-thumb"><img src="${API.libraryUrl(i.id, "thumb")}" alt="" loading="lazy">${i.description ? "" : '<span class="lib-mark">No description</span>'}</div>` +
         `<div class="lib-info"><div class="lib-name" title="${UI.esc(i.name)}">${UI.esc(i.name)}</div>` +
         `<div class="muted small">${i.width}×${i.height} · ${UI.esc(Shapes.describe(i.width, i.height))}</div>` +
-        `<div class="small lib-desc${i.description ? "" : " muted"}" title="${UI.esc(i.description)}">${UI.esc(i.description) || "No description"}</div>` +
+        (i.description ? `<div class="small lib-desc" title="${UI.esc(i.description)}">${UI.esc(i.description)}</div>` : "") +
         `<div class="lib-actions"><a class="btn btn-ghost btn-sm" href="new.html?library=${encodeURIComponent(i.id)}">Use</a>` +
         `<button type="button" class="btn btn-ghost btn-sm" data-act="rename">Rename</button>` +
         `<button type="button" class="btn btn-ghost btn-sm" data-act="describe">Description</button>` +
