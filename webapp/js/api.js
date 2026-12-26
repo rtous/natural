@@ -20,7 +20,7 @@
  *                                                  (admin: true, only for admins: shows the Admin button)
  *   deleteAccount(password)                     DELETE /api/account      (the account and everything in it, for good)
  *   adminStats()                    -> numbers  GET /api/admin/stats   (admins only; backend/src/admin.js)
- *   siteSettings()                  -> { landing_video, landing_subtitle, user_uploads }   GET /api/settings   (no sign-in needed; backend/src/settings.js)
+ *   siteSettings()                  -> { landing_video, landing_subtitle, user_uploads, swap_scene, swap_character }   GET /api/settings   (no sign-in needed; backend/src/settings.js)
  *   changeSettings({<any of them>}) -> all of them         PATCH /api/settings (admins)
  *   (on loading the landing, new.html or new-image.html: POST /api/visit {page}, counted for the admin page)
  *   reportError(message, kind)                  POST /api/errors   (to the admin page's error log; best effort, never throws.
@@ -47,7 +47,9 @@
  *   cancelRequest(id)     -> request   POST   /api/requests/:id/cancel
  *   deleteRequest(id)                  DELETE /api/requests/:id
  *   videoUrl(request)     -> url       GET    /api/requests/:id/video
- *   createImage(input, images) -> request   POST /api/uploads (each reference image), then POST /api/requests
+ *   listSwaps, saveSwap({scene, character, image, thumb}), deleteSwap(id), swapUrl(id, which)   the saved results of character
+ *                                                  swaps (admins; /api/admin/swaps, backend/src/swaps.js)
+ *   createImage(input, images, swap) -> request (swap: a character swap with the form's own texts)   POST /api/uploads (each reference image), then POST /api/requests
  *                                             {media: "image", input[, image_use: "reference", upload_ids, references]}
  *                                             (free at Low quality; references: Max only, on Ref2VA)
  *   imageUrl(request, inline) -> url   GET    /api/requests/:id/image[?inline=1]
@@ -254,10 +256,10 @@ const API = (() => {
       return call("POST", "/api/requests", body);
     },
 
-    async createImage(input, images = []) {
+    async createImage(input, images = [], swap = false) {
       if (!images.length) return call("POST", "/api/requests", { media: "image", input });
       const ups = await Promise.all(images.map(sendFile));
-      return call("POST", "/api/requests", { media: "image", input, image_use: "reference", upload_ids: ups.map((u) => u.id),
+      return call("POST", "/api/requests", { media: "image", input, ...(swap && { swap }), image_use: "reference", upload_ids: ups.map((u) => u.id),
         references: images.map(({ name, width, height, thumb }) => ({ name, width, height, thumb })) });
     },
 
@@ -288,6 +290,27 @@ const API = (() => {
 
     async deleteFromLibrary(id) {
       await call("DELETE", `/api/library/${encodeURIComponent(id)}`);
+    },
+
+    async listSwaps() {
+      return call("GET", "/api/admin/swaps");
+    },
+
+    async saveSwap({ scene, character, image, thumb }) {
+      const form = new FormData();
+      form.append("scene", scene);
+      form.append("character", character);
+      form.append("image", image, "image.png");
+      form.append("thumb", thumb, "thumb.jpg");
+      return call("POST", "/api/admin/swaps", form);
+    },
+
+    async deleteSwap(id) {
+      await call("DELETE", `/api/admin/swaps/${encodeURIComponent(id)}`);
+    },
+
+    swapUrl(id, which = "image") {
+      return `/api/admin/swaps/${encodeURIComponent(id)}/${which}`;
     },
 
     libraryUrl(id, which = "image") {

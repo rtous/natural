@@ -70,9 +70,10 @@
         <!-- 1. Images -->
         <section class="card" id="images">
           <h2><span class="step">1</span> Images</h2>
-          <p class="muted small">Make your image from your prompt alone, or put the person, object or place of up to two images in a new picture.</p>
+          <p class="muted small">Put a character in a scene, make your image from your prompt alone, or use up to two images as references for a new picture.</p>
           <div class="segmented" id="mode">
-            <label><input type="radio" name="mode" value="prompt" checked><span>Prompt only</span></label>
+            <label><input type="radio" name="mode" value="swap" checked><span>Character swap</span></label>
+            <label><input type="radio" name="mode" value="prompt"><span>Prompt only</span></label>
             <label><input type="radio" name="mode" value="reference"><span>Reference</span></label>
           </div>
           <p class="muted small" id="mode-desc"></p>
@@ -132,17 +133,19 @@
               </div>
             </div>
           </div>
-          <div class="field-error" id="err-image" hidden>Please add an image, or choose Prompt only.</div>
+          <div class="field-error" id="err-image" hidden></div>
         </section>
 
         <!-- 2. Prompt -->
-        <section class="card">
+        <section class="card" id="prompt-card"><!-- with Character swap, in Advanced settings (js/new-image.js, placePrompt) -->
           <h2><span class="step">2</span> Prompt</h2>
           <!-- With reference images: the guided prompts of js/guides.js, as in New video. -->
           <div id="guide-block" hidden>
+            <div id="guide-choice"><!-- not with Character swap: it's always the same one -->
             <p class="muted small">What do you want to make? The options depend on the images you added.</p>
             <div class="option-grid two" id="guides" role="radiogroup" aria-label="Kind of image"></div>
             <div class="hint small">The guided options write the prompt in the format recommended by the makers of the AI model, which usually gives much better results. Describe your images with some detail, in English if you can.</div>
+            </div>
             <div id="guide-fields"></div>
             <div class="field-error" id="err-guide" hidden></div>
           </div>
@@ -211,7 +214,7 @@
             <span class="advanced-title">Advanced settings</span>
             <span class="muted small" id="advanced-now"></span>
           </summary>
-          <div class="advanced-body">
+          <div class="advanced-body" id="advanced-body">
 
         <!-- Model: the names users see (UI.IMAGE_QUALITY) -->
         <section class="card">

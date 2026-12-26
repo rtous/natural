@@ -201,7 +201,7 @@
     const btn = e.target.closest('[data-act="delete"]');
     if (!btn) return;
     toDelete = images.find((i) => i.id === btn.closest("[data-id]").dataset.id);
-    $("lib-delete-text").textContent = `“${toDelete.name}” will be removed from the library for everyone. Videos already made with it don't change.`;
+    $("lib-delete-text").textContent = `“${toDelete.name}” will be removed from the library for everyone. Videos already made with it don't change. Saved results of character swaps with it are deleted too.`;
     dialog.showModal();
   });
   const suggestBtn = $("lib-describe-ai");

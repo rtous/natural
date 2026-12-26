@@ -62,6 +62,22 @@
         </div>
       </form>
 
+      <h2 class="dash-title">Character swap</h2>
+      <div class="card swap-admin">
+        <b>First images</b>
+        <p class="small muted">The scene and the character that visitors who aren't signed in find already chosen in New image.</p>
+        <div class="swap-pair" id="swap-first"></div>
+      </div>
+      <div class="card swap-admin">
+        <b>Saved results</b>
+        <p class="small muted">For a scene and a character of the library, the picture users get instead of a new one, at the same price. Only if they
+          leave the prompt and the seed as they are, and choose its shape: a combination can have a result for each one, and New image starts with Landscape.
+          Someone who gets it and asks for the same again gets a new one, not the same twice. Deleting an image from the library deletes its results.</p>
+        <div class="swap-pair" id="swap-new"></div>
+        <label class="btn btn-primary btn-sm disabled" id="swap-upload">Upload the result<input type="file" accept="image/png,image/jpeg,image/webp" hidden disabled></label>
+        <div class="swap-list" id="swap-list" aria-live="polite"></div>
+      </div>
+
       <h2 class="dash-title">Users' own files</h2>
       <label class="card switch-row">
         <span><b>Uploads</b>
@@ -115,6 +131,9 @@
 
   <script src="js/api.js"></script>
   <script src="js/common.js"></script>
+  <script src="js/shapes.js"></script>
+  <script src="js/refs.js"></script>
   <script src="js/admin.js"></script>
+  <script src="js/admin-swaps.js"></script>
 </body>
 </html>

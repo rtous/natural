@@ -1822,7 +1822,7 @@ await check("settings: the landing subtitle has a default; admins change it, or 
   const anon = client(), admin = await libAdmin("subtitle");
   const read = async () => (await anon("GET", "/api/settings")).data;
   const set = (api, landing_subtitle) => api("PATCH", "/api/settings", { landing_subtitle });
-  const { landing_subtitle: initial, landing_video, user_uploads } = await read();
+  const before = await read(), { landing_subtitle: initial } = before;
   const page = readFileSync(new URL("../../webapp/index.html", import.meta.url), "utf8");
   assert.ok(page.includes(`id="subtitle">${initial}</p>`)); // the page's fallback is the same text
   assert.equal((await set(anon, "x")).status, 401);
@@ -1830,10 +1830,109 @@ await check("settings: the landing subtitle has a default; admins change it, or 
   assert.equal((await set(admin, "x".repeat(201))).status, 400);
   assert.equal((await read()).landing_subtitle, initial);
   assert.equal((await set(admin, "  Now with <b>\n images ")).data.landing_subtitle, "Now with <b> images");
-  assert.deepEqual(await read(), { landing_video, landing_subtitle: "Now with <b> images", user_uploads });
+  assert.deepEqual(await read(), { ...before, landing_subtitle: "Now with <b> images" });
   assert.equal((await set(admin, "")).status, 200);
   assert.equal((await read()).landing_subtitle, "");
   assert.equal((await set(admin, initial)).status, 200);
+});
+
+await check("character swaps: results saved by admins, given once to each user instead of generating", async () => {
+  const admin = await libAdmin("swaps"), u = client(), other = client(), anon = client();
+  const signUp = async (c, name) => {
+    await c("POST", "/api/auth/signup", { name, email: name + email, password: "12345678" });
+    setCredit(name + email, 1000);
+  };
+  await signUp(u, "swapuser");
+  await signUp(other, "swapother");
+  const add = async () => (await admin("POST", "/api/library", libForm())).data.id;
+  const [scene, character, third] = [await add(), await add(), await add()];
+  const png = (w, h, tail = 1) => {
+    const b = new Uint8Array(200).fill(tail);
+    b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, w >> 8, w & 255, 0, 0, h >> 8, h & 255]);
+    return b;
+  };
+  const save = (api, image = png(1344, 768), s = scene, ch = character) => {
+    const f = new FormData();
+    f.append("scene", s); f.append("character", ch);
+    f.append("image", new Blob([image], { type: "image/png" }), "image.png");
+    f.append("thumb", new Blob([jpegOf(480, 270)], { type: "image/jpeg" }), "thumb.jpg");
+    return api("POST", "/api/admin/swaps", f);
+  };
+  // Only admins, and only what it should be.
+  for (const [c, status] of [[anon, 401], [u, 403]]) {
+    assert.equal((await save(c)).status, status);
+    assert.equal((await c("GET", "/api/admin/swaps")).status, status);
+  }
+  assert.equal((await save(admin, jpegOf(1344, 768))).status, 415);
+  assert.equal((await save(admin, png(3000, 768))).status, 400);
+  assert.equal((await save(admin, png(1344, 768), "li_none")).status, 404);
+  const first = (await save(admin)).data;
+  assert.deepEqual([first.aspect, first.width, first.height, first.scene.id, first.character.id], ["landscape", 1344, 768, scene, character]);
+  const portrait = (await save(admin, png(768, 1344))).data; // another shape: besides it
+  const saved = (await save(admin, png(1344, 768, 2))).data; // the same one: in its place
+  assert.deepEqual((await admin("GET", "/api/admin/swaps")).data.map((x) => x.id).sort(), [portrait.id, saved.id].sort());
+  assert.equal((await admin("GET", `/api/admin/swaps/${first.id}/image`)).status, 404);
+  assert.ok(!inBucket(`swaps/${first.id}.png`) && inBucket(`swaps/${saved.id}.png`));
+  assert.equal((await admin("GET", `/api/admin/swaps/${saved.id}/thumb`)).headers.get("content-type"), "image/jpeg");
+  assert.equal((await u("GET", `/api/admin/swaps/${saved.id}/image`)).status, 403);
+
+  const jobs = async () => (await (await fetch(FAKE + "/_jobs")).json()).length;
+  const ask = async (c, { ids = [scene, character], swap = true, ...over } = {}) => {
+    const upload_ids = [];
+    for (const library of ids) upload_ids.push((await c("POST", "/api/uploads", { library })).data.id);
+    const r = await c("POST", "/api/requests", { media: "image", swap, image_use: "reference", upload_ids, references: [REF, REF],
+      input: { quality: "max", size: "large", aspect_ratio: "landscape", guide: { task: "person", fields: { old: "the woman", who2: "A woman." } }, ...over } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    return r.data;
+  };
+  const credit = async (c) => (await c("GET", "/api/auth/me")).data.credit_cents;
+  let sent = await jobs();
+  const uses = () => sql(`SELECT uses FROM library WHERE id = '${scene}'`)[0].uses;
+  const used = uses();
+  const r = await ask(u);
+  assert.equal(await jobs(), sent); // nothing was generated
+  assert.deepEqual([r.status, r.progress, r.output, r.payment.cents], ["completed", 1, { width: 1344, height: 768 }, 99]);
+  assert.equal(await credit(u), 901);
+  assert.equal(uses(), used + 1);
+  const listed = (await u("GET", "/api/requests")).data[0];
+  assert.equal(listed.id, r.id);
+  assert.ok(!JSON.stringify(listed).includes(saved.id));
+  const file = await u("GET", `/api/requests/${r.id}/image`);
+  assert.deepEqual([file.status, file.headers.get("content-type"), file.headers.get("content-length")], [200, "image/png", "200"]);
+  assert.deepEqual(sql(`SELECT upload_key, upload_key_2 FROM requests WHERE id = '${r.id}'`), [{ upload_key: null, upload_key_2: null }]);
+
+  // Generated: again by the same user, with their own texts, or for what isn't saved.
+  for (const over of [{}, { swap: false }, { aspect_ratio: "square" }, { ids: [character, scene] }, { ids: [scene, third] }]) {
+    setCredit("swapuser" + email, 1000);
+    assert.notEqual((await ask(u, over)).status, "completed", JSON.stringify(over));
+    assert.equal(await jobs(), ++sent);
+  }
+  // Another shape, and another user.
+  assert.equal((await ask(u, { aspect_ratio: "portrait" })).output.height, 1344);
+  const theirs = await ask(other);
+  assert.equal(theirs.status, "completed");
+  // Without credit it isn't given.
+  setCredit("swapother" + email, 5);
+  const up = [];
+  for (const library of [scene, character]) up.push((await other("POST", "/api/uploads", { library })).data.id);
+  assert.equal((await other("POST", "/api/requests", { media: "image", swap: true, image_use: "reference", upload_ids: up, references: [REF, REF],
+    input: { quality: "max", size: "large", aspect_ratio: "portrait", guide: { task: "person", fields: { old: "the woman", who2: "A woman." } } } })).status, 402);
+
+  // Removing a result, or a library image with its results, leaves the users' copies.
+  assert.equal((await admin("DELETE", `/api/admin/swaps/${saved.id}`)).status, 200);
+  assert.equal((await admin("DELETE", `/api/library/${character}`)).status, 200);
+  assert.deepEqual((await admin("GET", "/api/admin/swaps")).data, []);
+  assert.ok(!inBucket(`swaps/${saved.id}.png`) && !inBucket(`swaps/${portrait.id}.png`));
+  assert.equal((await other("GET", `/api/requests/${theirs.id}/image`)).status, 200);
+  assert.equal((await other("DELETE", `/api/requests/${theirs.id}`)).status, 200);
+  assert.ok(!inBucket(`images/${theirs.id}.png`));
+
+  // The first images: ids of the library, or none.
+  const set = (body) => admin("PATCH", "/api/settings", body);
+  assert.equal((await set({ swap_scene: "li_none" })).status, 404);
+  assert.equal((await set({ swap_scene: scene, swap_character: third })).data.swap_character, third);
+  assert.equal((await set({ swap_scene: "", swap_character: "" })).data.swap_scene, "");
+  for (const id of [scene, third]) await admin("DELETE", `/api/library/${id}`);
 });
 
 await check("age confirmation: on every page but the legal ones, before the page's content", async () => {

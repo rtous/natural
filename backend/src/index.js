@@ -8,6 +8,7 @@ import { browserError, logError } from "./errors.js";
 import { add as libraryAdd, image as libraryImage, list as libraryList, remove as libraryRemove, update as libraryUpdate } from "./library.js";
 import { cancel, copyUpload, create, cron, file, list, remove, upload, video, webhook } from "./requests.js";
 import { get as settingsGet, update as settingsUpdate, uploadsScript } from "./settings.js";
+import { image as swapImage, list as swapList, put as swapPut, remove as swapRemove } from "./swaps.js";
 import { checkout as creditCheckout, packs as creditPacks, webhook as stripeWebhook } from "./stripe.js";
 import { HttpError, json } from "./util.js";
 import { visit } from "./visits.js";
@@ -45,6 +46,10 @@ const ROUTES = [
   ["POST", "/api/describe", describePicture],
   ["POST", "/api/stripe/webhook", stripeWebhook],
   ["GET", "/api/admin/stats", adminStats],
+  ["GET", "/api/admin/swaps", swapList],
+  ["POST", "/api/admin/swaps", swapPut],
+  ["DELETE", `/api/admin/swaps/${ID}`, swapRemove],
+  ["GET", `/api/admin/swaps/${ID}/(image|thumb)`, swapImage],
   ["GET", "/api/settings", settingsGet],
   ["PATCH", "/api/settings", settingsUpdate],
   ["POST", "/api/errors", browserError],

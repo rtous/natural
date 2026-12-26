@@ -7,6 +7,7 @@
 // above that, so nothing bigger is stored. The size is read from the file, not trusted.
 
 import { requireAdmin } from "./admin.js";
+import { removeOf } from "./swaps.js";
 import { fail, json, newId, now, readJson } from "./util.js";
 
 export const LIBRARY_MAX = 500;         // images in all
@@ -16,7 +17,7 @@ const MAX_SHORT_EDGE = 1024;            // as the form sends references (webapp/
 const MAX_LONG_EDGE = 2048;
 const MAX_THUMB_EDGE = 480;
 export const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 1024×2048 at JPEG 0.9 is ~0.5-1.5 MB
-const MAX_THUMB_BYTES = 200 * 1024;
+export const MAX_THUMB_BYTES = 200 * 1024;
 
 /** A JPEG's {width, height}, from its frame header; null if it isn't a JPEG. */
 export function jpegSize(b) {
@@ -59,7 +60,7 @@ export function checkKind(kind) {
 }
 
 /** A JPEG part of the form, checked: {bytes, width, height}. */
-async function jpegPart(form, field, maxBytes, check) {
+export async function jpegPart(form, field, maxBytes, check) {
   const part = form.get(field);
   if (!part || typeof part === "string") fail(400, "The image is missing.");
   if (part.size > maxBytes) fail(413, "That image is too large.");
@@ -130,10 +131,11 @@ export async function update(request, env, id) {
   return json(toApi(await findImage(env, row.id)));
 }
 
-/** DELETE /api/library/:id. Admins only. */
+/** DELETE /api/library/:id, with its saved character swaps (swaps.js). Admins only. */
 export async function remove(request, env, id) {
   await requireAdmin(request, env);
   const row = await findImage(env, id);
+  await removeOf(env, row.id);
   await env.BUCKET.delete([row.key, row.thumb_key]);
   await env.DB.prepare("DELETE FROM library WHERE id = ?").bind(row.id).run();
   return json({ ok: true });

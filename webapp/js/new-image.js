@@ -1,4 +1,5 @@
-// The "New image" form: from the prompt only or with up to two reference images, a prompt, a quality
+// The "New image" form: a character put in a scene (Character swap, the first tab), from the prompt only,
+// or with up to two reference images, a prompt, a quality
 // and size (Max and Large unless changed in Advanced settings) and a shape. With references only Max is offered: the
 // backend sends them to the video model's references endpoint (Ref2VA). Simpler
 // than the video form (js/new.js), whose credit, email and sign-up handling it follows.
@@ -23,13 +24,18 @@
   ];
   let example = 0;
 
-  // Up to two reference images (Reference tab), each { name, width, height, dataUrl, thumb, url, source } (js/refs.js),
+  // The images of the Character swap tab (the scene and the character) and of the Reference tab (up to
+  // two), each { name, width, height, dataUrl, thumb, url, source } (js/refs.js),
   // and the description of one from the library, or of the user's own (Refs.describe, or Refs.madeFrom if made here).
-  const refImages = [null, null];
+  // A swap is what Reference does with two images and its first guide ("person", js/guides.js), with its
+  // texts already written: they are in Advanced settings. In them the images are "image 1" and "image 2" too.
+  const sets = { swap: [null, null], reference: [null, null] };
+  const isSwap = () => val("mode") === "swap";
+  const imagesNow = () => sets[isSwap() ? "swap" : "reference"];
   const slots = [...form.querySelectorAll(".slot[data-slot]")];
   // They stay in the slot they were put in. A lone one in the second slot is "image 2" in the form, and
   // "image 1" in what is sent (js/guides.js, loneSent).
-  const lone = () => val("mode") === "reference" && !refImages[0] && !!refImages[1];
+  const lone = () => val("mode") === "reference" && !sets.reference[0] && !!sets.reference[1];
   const shown = (text) => (lone() ? Guides.loneShown(text) : text);
   const sent = (text) => (lone() ? Guides.loneSent(text) : text);
   const sentFields = (fields) => Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, sent(v)]));
@@ -47,10 +53,11 @@
   // typed in a field is kept for the others that have it. Without images, always the user's prompt.
   // auto: what the form itself wrote in a field (Guides.autofill).
   const guides = { chosen: {}, fields: {}, auto: {} };
-  const filesOf = (s) => ({ use: "reference", images: s.images.length, video: false, still: true });
+  const filesOf = (s) => ({ use: "reference", images: s.swap ? 2 : s.images.length, video: false, still: true });
   /** The guide in use, or null with the user's own prompt. Until one is chosen: the first one, or
    * their own if they already wrote it. */
   function guideFor(s) {
+    if (s.swap) return Guides.find("person");
     if (!s.images.length) return null;
     const files = filesOf(s);
     const chosen = guides.chosen[files.images] || (prompt.value.trim() ? "own" : null);
@@ -58,21 +65,34 @@
   }
 
   function state() {
-    const reference = val("mode") === "reference";
+    const swap = isSwap(), reference = swap || val("mode") === "reference";
+    const given = imagesNow();
     const quality = reference ? "max" : val("quality");
     return { prompt: prompt.value.trim(), quality, size: val("size"), aspect_ratio: val("aspect"),
-             images: reference ? refImages.filter(Boolean) : [], reference,
+             images: reference ? given.filter(Boolean) : [], reference, swap,
              // With two references the angle and the framing are the scene's, and part of its description.
-             camera_prompt: reference && refImages[0] && refImages[1] ? "" : Guides.camera(cameraAngle.value, val("framing")), technical_prompt: technicalPrompt.value.trim() };
+             camera_prompt: swap || (reference && given[0] && given[1]) ? "" : Guides.camera(cameraAngle.value, val("framing")), technical_prompt: technicalPrompt.value.trim() };
   }
 
   const priceCents = (s) => Math.round(Pricing.imagePrice(s.quality, s.size) * 100);
   const hasCredit = (s, user) => (user.credit_cents || 0) >= priceCents(s);
   const priceLabel = (quality, size) => (Pricing.imagePrice(quality, size) ? Pricing.fmt(Pricing.imagePrice(quality, size)) : "Free");
 
+  /** The Prompt card is in Advanced settings for a swap, whose texts are already written; else after the images. */
+  function placePrompt(swap) {
+    const card = $("prompt-card");
+    if (swap !== $("advanced-body").contains(card)) {
+      if (swap) $("advanced-body").prepend(card);
+      else $("images").after(card);
+    }
+    card.querySelector(".step").hidden = swap;
+    form.querySelectorAll(".col-main > section .step").forEach((x, n) => (x.textContent = n + 1));
+  }
+
   // ---------------------------------------------------------------- render
   function render() {
     const s = state();
+    placePrompt(s.swap);
 
     // Images: the Reference tab shows the slots, and allows only Max (the quality before comes back after).
     const qualityInput = (v) => form.querySelector(`input[name="quality"][value="${v}"]`);
@@ -86,7 +106,9 @@
     ["full", "turbo4"].forEach((q) => (qualityInput(q).disabled = s.reference));
     $("ref-quality-note").hidden = !s.reference;
     $("slots").hidden = !s.reference;
-    $("mode-desc").textContent = s.reference
+    $("mode-desc").textContent = s.swap
+      ? "The character takes the place of the person in the scene. The prompt is written for you: you can change it in Advanced settings, below."
+      : s.reference
       ? "The image keeps who or what is in them and puts it in the scene you describe."
       : "No images: the picture is made from your prompt alone.";
     $("prompt-help").textContent = s.reference
@@ -98,7 +120,8 @@
     renderGuides(s);
     renderSentPrompt(s);
     slots.forEach((slot, n) => {
-      const i = refImages[n];
+      const i = imagesNow()[n];
+      slot.querySelector(".slot-title").textContent = (s.swap ? ["Scene", "Character"] : ["Image 1", "Image 2 (optional)"])[n];
       slot.querySelector(".dz-empty").hidden = !!i;
       slot.querySelector(".dz-filled").hidden = !i;
       slot.querySelector(".slot-links").hidden = !!i;
@@ -170,9 +193,10 @@
   function renderGuides(s) {
     const files = filesOf(s);
     const guide = guideFor(s);
-    $("guide-block").hidden = !s.images.length;
+    $("guide-block").hidden = !s.images.length && !s.swap;
+    $("guide-choice").hidden = s.swap;
     $("own-prompt").hidden = !!guide;
-    if (!s.images.length) return;
+    if (!s.images.length && !s.swap) return;
     const box = $("guides");
     const filesShown = `${files.images}-${lone()}`;
     if (box.dataset.n !== filesShown) {
@@ -182,7 +206,9 @@
         `<span class="muted small">${UI.esc(shown(g.desc))}</span></span></label>`).join("");
     }
     box.querySelector(`input[value="${guide?.id || "own"}"]`).checked = true;
-    if (guide) Guides.autofill(guides, guide, files, s.images.map((i, n) => ({ file: n, name: `Image ${n + 1}`, text: i.description, own: !i.source?.library })));
+    // In a swap an image is the scene or the character by its slot, also while the other one is missing.
+    const given = s.swap ? imagesNow() : s.images;
+    if (guide) Guides.autofill(guides, guide, files, given.flatMap((i, n) => (i ? [{ file: n, name: `Image ${n + 1}`, text: i.description, own: !i.source?.library }] : [])));
     const fields = $("guide-fields");
     const key = `${guide?.id}-${files.images}-${lone()}`;
     if (fields.dataset.key !== key) {
@@ -203,7 +229,7 @@
   function renderSentPrompt(s) {
     const files = filesOf(s);
     const guide = guideFor(s);
-    const ready = guide && !Guides.problem(guide.id, guides.fields, files);
+    const ready = guide && !(s.swap && s.images.length < 2) && !Guides.problem(guide.id, guides.fields, files);
     const text = ready || (!guide && s.prompt) ? Guides.modelPrompt({ prompt: sent(s.prompt), guide: guide && { task: guide.id, fields: sentFields(guides.fields) },
       camera: sent(s.camera_prompt), technical: sent(s.technical_prompt), images: files.images, frames: 22 }) : "";
     $("sent-prompt").hidden = !text;
@@ -225,8 +251,9 @@
   // ---------------------------------------------------------------- reference images
   async function loadFile(n, file, source, description) {
     if (!file) return;
+    const images = imagesNow(); // the tab can change meanwhile
     try {
-      refImages[n] = { ...(await Refs.prepare(file)), source, description };
+      images[n] = { ...(await Refs.prepare(file)), source, description };
       $("err-image").hidden = true;
       render();
       describeOwn();
@@ -235,12 +262,14 @@
     }
   }
   /** The user's own images are described, to fill in the prompt. Image 2 is usually a person to put in image 1. */
-  const describeOwn = () => refImages.forEach((i, n) => Refs.describe(i, n === 1 ? "character" : "scene", render));
+  const describeOwn = () => Object.values(sets).forEach((images) =>
+    images.forEach((i, n) => Refs.describe(i, n === 1 ? "character" : "scene", render)));
+  let untouched = true; // the swap's images are the page's own (startImages): the user hasn't removed any
   Refs.showUploads(form);
   slots.forEach((slot, n) => {
     const input = slot.querySelector("input[type=file]");
     const dz = slot.querySelector(".dropzone");
-    slot.querySelector('[data-act="remove"]').addEventListener("click", (e) => { e.preventDefault(); refImages[n] = null; render(); });
+    slot.querySelector('[data-act="remove"]').addEventListener("click", (e) => { e.preventDefault(); imagesNow()[n] = null; untouched = false; render(); });
     slot.querySelector('[data-act="library"]').addEventListener("click", () => Refs.library((f, source, item) => loadFile(n, f, source, item.description),
       n === 1 ? "character" : "scene")); // image 2 is usually the person to put in image 1
     slot.querySelector('[data-act="mine"]').addEventListener("click", () => Refs.mine((f, source, r) => loadFile(n, f, source, Refs.madeFrom(r))));
@@ -343,16 +372,25 @@
     const box = $(guide ? "err-guide" : "err-prompt");
     box.textContent = broken.message;
     box.hidden = false;
+    if (s.swap) $("advanced").open = true;
     box.scrollIntoView({ behavior: "smooth", block: "center" });
     API.reportError(broken.log, "prompt");
     return true;
   }
 
+  /** Whether a swap has just the texts the form wrote, and no seed of the user's: there may be a result
+   * saved for its images (backend/src/swaps.js). With their own, they get what they ask for. */
+  const asWritten = (guide, s) => !SeedField.own && technicalPrompt.value === technicalPrompt.defaultValue
+    && Guides.fieldsFor(guide, filesOf(s)).every((x) => (guides.fields[x.id] || "") === (guides.auto[x.id] || ""));
+
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const s = state();
-    $("err-image").hidden = !(s.reference && !s.images.length);
-    if (s.reference && !s.images.length) {
+    const missing = s.swap ? s.images.length < 2 : s.reference && !s.images.length;
+    $("err-image").textContent = !s.swap ? "Please add an image, or choose Prompt only."
+      : `Please add ${imagesNow()[0] ? "a character" : imagesNow()[1] ? "a scene" : "a scene and a character"}.`;
+    $("err-image").hidden = !missing;
+    if (missing) {
       $("images").scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
@@ -361,6 +399,7 @@
     $("err-guide").hidden = !problem;
     $("err-guide").textContent = shown(problem || "");
     if (problem) {
+      if (s.swap) $("advanced").open = true;
       $("err-guide").scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
@@ -391,7 +430,7 @@
       return;
     }
     if (!hasCredit(s, user)) {
-      UI.toast(`This image costs ${priceLabel(s.quality, s.size)} and you have ${UI.money(user.credit_cents)}. Add credit, or use ${UI.IMAGE_QUALITY.turbo4.label}, in Advanced settings, for free.`, "error");
+      UI.toast(`This image costs ${priceLabel(s.quality, s.size)} and you have ${UI.money(user.credit_cents)}. Add credit${s.reference ? " to generate it" : `, or use ${UI.IMAGE_QUALITY.turbo4.label}, in Advanced settings, for free`}.`, "error");
       openCredit();
       return;
     }
@@ -399,12 +438,12 @@
     btn.disabled = true;
     btn.textContent = "Sending…";
     try {
-      const { images, reference, ...input } = s;
+      const { images, reference, swap, ...input } = s;
       input.seed = SeedField.value();
       for (const k of ["prompt", "camera_prompt", "technical_prompt"]) input[k] = sent(input[k]);
       // With a guide the backend writes the prompt.
       if (guide) Object.assign(input, { prompt: undefined, guide: { task: guide.id, fields: sentFields(Guides.pick(guide.id, guides.fields, filesOf(s))) } });
-      const r = await API.createImage(input, images);
+      const r = await API.createImage(input, images, swap && asWritten(guide, s));
       keepForm(true); // the next image starts from this one: users try variations
       location.href = `requests.html?new=${encodeURIComponent(r.id)}`;
     } catch (err) {
@@ -420,7 +459,7 @@
     const radios = {};
     form.querySelectorAll("input[type=radio]:checked").forEach((r) => (radios[r.name] = r.value));
     const user = API.currentUser()?.email || null;
-    const images = refImages.map((i) => i && { ...i, url: undefined });
+    const images = Object.fromEntries(Object.entries(sets).map(([k, set]) => [k, set.map((i) => i && { ...i, url: undefined })]));
     // The browser keeps ~5 MB: without the images if they don't fit.
     const ui = { prompt: prompt.value, radios, guides, seed: SeedField.save(sent), angle: cameraAngle.value, technical: technicalPrompt.value };
     try { Kept.save({ ui: { ...ui, images }, user }); } catch {
@@ -435,7 +474,9 @@
   if (kept?.user && kept.user !== API.currentUser()?.email) Kept.clear();
   else if (kept) {
     prompt.value = kept.ui.prompt || "";
-    (kept.ui.images || []).forEach((i, n) => (refImages[n] = Refs.allowed(i) ? { ...i, url: i.dataUrl } : null));
+    // A list: kept by the page from before Character swap, whose images were the Reference tab's.
+    const images = Array.isArray(kept.ui.images) ? { reference: kept.ui.images } : kept.ui.images || {};
+    for (const [k, set] of Object.entries(images)) set.forEach((i, n) => (sets[k][n] = Refs.allowed(i) ? { ...i, url: i.dataUrl } : null));
     if (kept.ui.guides) Object.assign(guides, kept.ui.guides);
     SeedField.restore(kept.ui.seed);
     if (kept.ui.angle != null) cameraAngle.value = kept.ui.angle;
@@ -451,6 +492,25 @@
     Kept.clear();
     location.href = "new-image.html";
   });
+
+  /** For visitors who aren't signed in, a swap starts with the scene and the character chosen on the admin
+   * page. Best effort: without them they choose their own. */
+  async function startImages() {
+    try {
+      const [settings, { images: items }] = await Promise.all([API.siteSettings(), API.listLibrary()]);
+      await Promise.all([settings.swap_scene, settings.swap_character].map(async (id, n) => {
+        const item = items.find((x) => x.id === id);
+        if (!item) return;
+        const image = await Refs.prepare(await Refs.libraryFile(item));
+        if (sets.swap[n] || !untouched) return; // the user chose first
+        sets.swap[n] = { ...image, source: { library: item.id }, description: item.description };
+      }));
+      render();
+    } catch (e) {
+      console.warn("The first images:", e);
+    }
+  }
+  if (!Kept.load() && !API.currentUser()) startImages();
 
   render();
   describeOwn(); // those added before signing in

@@ -2,6 +2,7 @@
 // nothing secret goes here.
 
 import { requireAdmin } from "./admin.js";
+import { findImage } from "./library.js";
 import { fail, json, now, readJson } from "./util.js";
 
 // Every setting, with its default. A new value must be of the same type: on / off, or a text.
@@ -13,6 +14,10 @@ const DEFAULTS = {
   // editor. Off for the advertising networks' rules. The forms get it from uploadsScript, below;
   // requests.js (upload) enforces it.
   user_uploads: false,
+  // The library images that New image's Character swap starts with, for visitors who aren't signed in:
+  // their ids; empty: none. One deleted from the library since then is as none.
+  swap_scene: "",
+  swap_character: "",
 };
 const MAX_TEXT = 200; // also the maxlength in webapp/admin.html
 
@@ -41,6 +46,7 @@ export async function update(request, env) {
     if (!Object.hasOwn(DEFAULTS, k)) fail(400, "Unknown setting.");
     if (typeof v !== typeof DEFAULTS[k]) fail(400, `This setting must be ${typeof DEFAULTS[k] === "string" ? "a text" : "true or false"}.`);
     if (typeof v === "string" && v.length > MAX_TEXT) fail(400, `The text can have up to ${MAX_TEXT} characters.`);
+    if (k.startsWith("swap_") && v) await findImage(env, v);
   }
   const t = now();
   await env.DB.batch(changes.map(([k, v]) => env.DB.prepare(

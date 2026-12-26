@@ -10,6 +10,7 @@ import { pruneVisitors } from "./visits.js";
 import { checkPrompt } from "./moderation.js";
 import { findImage } from "./library.js";
 import { read as readSettings } from "./settings.js";
+import { savedFor } from "./swaps.js";
 import { charge, imagePriceCents, priceCents, tier } from "./credit.js";
 import { ACTIVE, applyJob, cancelJob, endpointFor, endpointOf, jobsInProgress, mediaOf, refreshFromRunpod, runJob, save } from "./runpod.js";
 import { fail, json, newId, now, origin, readJson, sign, verify } from "./util.js";
@@ -294,7 +295,9 @@ export function imageJob(env, input, references = 0) {
  * technical_prompt[, seed][, guide]}[, image_use: "reference", upload_ids, references]}: queues an image.
  * Reference images (1 or 2, uploaded as a video's)
  * only with Max; with them, a guided prompt (webapp/js/guides.js) can replace the user's own. Free ones (Low quality) need a confirmed email, and are limited per day (MAX_FREE_IMAGES_PER_DAY),
- * since they cost GPU time and nothing else limits them. */
+ * since they cost GPU time and nothing else limits them.
+ * swap: true: a character swap with the texts the form writes. If its two images are the library's and
+ * there is a saved result (swaps.js), that's what the user gets, at the same price. */
 async function createImage(request, env, user, body) {
   const i = body.input;
   if (!i || typeof i !== "object") fail(400, "Missing the image's settings.");
@@ -317,10 +320,11 @@ async function createImage(request, env, user, body) {
   if (camera) input.camera_prompt = camera;
   if (technical) input.technical_prompt = technical;
   const modelPrompt = Guides.modelPrompt({ prompt, guide, camera, technical, images: n, frames: DEFAULT_FRAMES });
-  await checkPrompt(env, user, modelPrompt, "image");
+  const saved = body.swap === true && guide?.task === "person" ? await savedFor(env, user, await takeUploads(env, user, uploadIds), i.aspect_ratio) : null;
+  if (!saved) await checkPrompt(env, user, modelPrompt, "image");
   const { guide: _g, camera_prompt: _c, technical_prompt: _t, ...sent } = input; // the endpoints take one prompt
   const { endpoint, job } = imageJob(env, { ...sent, prompt: modelPrompt }, n);
-  if (!endpoint) fail(503, "Images aren't available yet.");
+  if (!endpoint && !saved) fail(503, "Images aren't available yet.");
 
   const cents = imagePriceCents(input);
   if (!cents) {
@@ -332,13 +336,36 @@ async function createImage(request, env, user, body) {
     if (today >= limit(env, "MAX_FREE_IMAGES_PER_DAY", 50))
       fail(429, "You've made a lot of free images today. Please try again tomorrow, or use a paid quality.");
   }
-  await checkBusy(env);
+  if (!saved) await checkBusy(env);
   const ups = await takeUploads(env, user, uploadIds);
   await charge(env, user.id, cents, "image");
   const row = newRow(user, { media: "image", input, cents, endpoint, imageUse: ups.length ? "reference" : null, references, imageUps: ups });
+  if (saved) {
+    Object.assign(row, { runpod_endpoint: null, saved_swap: saved.id }); // no endpoint: it says nothing of its servers
+    await insert(env, row, ups);
+    await giveSaved(env, row, saved);
+    return json(await toApi(env, row));
+  }
   await insertAndRun(env, request, row, endpoint, async () => (ups.length
     ? { ...job, images: await Promise.all(ups.map((up) => fileLink(env, request, up.key))) } : job), ups);
   return json(await toApi(env, row));
+}
+
+/** Completes a request with a saved result: a copy, so that it's deleted with the request, and stays if the
+ * admins remove theirs. */
+async function giveSaved(env, row, saved) {
+  try {
+    const obj = await env.BUCKET.get(saved.key);
+    if (!obj) throw new Error(`${saved.key} isn't in the bucket`);
+    const key = `images/${row.id}.png`;
+    await env.BUCKET.put(key, obj.body, { httpMetadata: { contentType: "image/png" } });
+    const t = now();
+    await save(env, row, { status: "completed", progress: 1, started_at: row.created_at, finished_at: t, video_key: key,
+      output: JSON.stringify({ width: saved.width, height: saved.height }) });
+  } catch (e) {
+    await logError(env, "generation", `Couldn't give a saved character swap: ${e.message || e}`, { user_id: row.user_id, request: row.id });
+    await save(env, row, { status: "failed", finished_at: now(), error: "We couldn't make this image. Please try again." });
+  }
 }
 
 async function checkBusy(env) {
@@ -358,9 +385,8 @@ function newRow(user, { media, input, cents, endpoint, imageUse, references, ima
   };
 }
 
-/** Saves a new request (its price already taken) and sends its job: makeJob() returns the endpoint's
- * input. If saving fails the price goes back; if sending fails the request fails, and save() refunds it. */
-async function insertAndRun(env, request, row, endpoint, makeJob, ups) {
+/** Saves a new request, its price already taken. If that fails the price goes back. */
+async function insert(env, row, ups) {
   try {
     await env.DB.batch([
       env.DB.prepare(`INSERT INTO requests (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`)
@@ -375,6 +401,12 @@ async function insertAndRun(env, request, row, endpoint, makeJob, ups) {
     if (cents) await env.DB.prepare("UPDATE users SET credit_cents = credit_cents + ? WHERE id = ?").bind(cents, row.user_id).run();
     throw e;
   }
+}
+
+/** Saves a new request and sends its job: makeJob() returns the endpoint's input. If sending fails the
+ * request fails, and save() refunds it. */
+async function insertAndRun(env, request, row, endpoint, makeJob, ups) {
+  await insert(env, row, ups);
   try {
     const webhook = `${origin(env, request)}/api/runpod/webhook/${row.id}?sig=${await sign(env, `webhook:${row.id}`)}`;
     const jobId = await runJob(env, endpoint, await makeJob(), webhook);
