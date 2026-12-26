@@ -267,8 +267,9 @@ fieldset { border: 0; padding: 0; margin: 0; }
   display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; gap: 16px; align-items: start;
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px;
 }
-.req-new { animation: flash 2.5s ease-out; }
-@keyframes flash { 0%, 40% { border-color: var(--text); box-shadow: 0 0 0 3px var(--surface); } }
+/* The last one made (js/requests.js) */
+.req-new { border-color: var(--text); box-shadow: 0 0 0 1px var(--text), 0 8px 24px rgba(0, 0, 0, .1); }
+.new-tag { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 99px; background: var(--accent); color: var(--on-accent); }
 @media (max-width: 640px) {
   .req { grid-template-columns: 64px minmax(0, 1fr); }
   .req-actions { grid-column: 1 / -1; flex-direction: row !important; justify-content: flex-end; }

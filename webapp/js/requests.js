@@ -3,7 +3,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
-  const newId = params.get("new");
+  let newId = params.get("new"); // the last one made: highlighted while the page is open
   let filter = "all";
   let items = [];
   const open = new Set(); // expanded rows
@@ -82,6 +82,7 @@
     if (!["image", "video"].includes(i.aspect_ratio) && r.references.some((x) => !Shapes.matches(x.width, x.height, i.aspect_ratio)))
       shape += i.match_composition ? " · borders" : " · reframed";
     return [
+      `<span class="chip">Video</span>`,
       `<span class="chip">${UI.imagesLabel(r.image_use, r.references.length, !!r.reference_video)}</span>`,
       `<span class="chip ${i.quality === "full" ? "chip-strong" : ""}">${UI.QUALITY[i.quality].label}</span>`,
       `<span class="chip">${UI.SIZE[i.size || "reference"]}${d ? ` · ${d.width}×${d.height}` : ""}</span>`,
@@ -124,6 +125,7 @@
         </div>
         <div class="req-body">
           <div class="req-top">
+            ${r.id === newId ? `<span class="new-tag">New ${r.media === "image" ? "image" : "video"}</span>` : ""}
             <span class="status ${st.cls}">${st.label}</span>
             <span class="muted small">${detail(r)}</span>
           </div>
@@ -242,7 +244,7 @@
       }
       btn.disabled = true;
       try {
-        await API.guestVideo(r.video, { name: "Your image", ...r.output, thumb: API.swapUrl(r.swap, "thumb") });
+        newId = (await API.guestVideo(r.video, { name: "Your image", ...r.output, thumb: API.swapUrl(r.swap, "thumb") })).id;
         UI.toast("Your video is ready.", "ok");
       } catch (err) {
         UI.toast(err.message, "error");
