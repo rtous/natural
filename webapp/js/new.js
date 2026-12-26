@@ -786,13 +786,14 @@
     }).catch((err) => UI.toast(err.message, "error"));
   }
 
-  // From the requests page's "Make a video" on an image: that image, as the first reference.
+  // From the requests page's "Make a video" on an image: that image, as the first frame.
   const fromImage = new URLSearchParams(location.search).get("image");
   if (fromImage && API.currentUser()) {
     API.listRequests().then((rs) => {
       const r = rs.find((x) => x.id === fromImage && Refs.isImage(x));
       if (!r) return UI.toast("That image is no longer available.", "error");
-      form.querySelector('input[name="use"][value="reference"]').checked = true;
+      form.querySelector('input[name="use"][value="frames"]').checked = true;
+      images[1] = null; // a second image kept from the last form isn't this video's last frame
       return Refs.mineFile(r).then((f) => loadFile(0, f, { request: r.id }));
     }).catch((err) => UI.toast(err.message || "Couldn't load your image.", "error"));
   }

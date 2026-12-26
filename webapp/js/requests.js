@@ -93,7 +93,7 @@
     const a = [];
     if (r.status === "completed") a.push(`<button class="btn btn-primary btn-sm" data-act="download">⬇ Download</button>`);
     if (r.status === "completed" && r.media === "image")
-      a.push(`<a class="btn btn-ghost btn-sm" href="new.html?image=${encodeURIComponent(r.id)}" title="A new video with this image as its reference">🎬 Make a video</a>`);
+      a.push(`<a class="btn btn-ghost btn-sm" href="new.html?image=${encodeURIComponent(r.id)}" title="A new video that starts from this image">🎬 Make a video</a>`);
     if (r.status === "queued" || r.status === "running") a.push(`<button class="btn btn-ghost btn-sm danger" data-act="cancel">Cancel</button>`);
     if (["completed", "failed", "cancelled"].includes(r.status)) a.push(`<button class="btn btn-ghost btn-sm" data-act="delete" title="Remove from the list">Remove</button>`);
     return a.join("");

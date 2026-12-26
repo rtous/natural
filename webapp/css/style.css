@@ -224,6 +224,7 @@ fieldset { border: 0; padding: 0; margin: 0; }
 .alert { display: flex; gap: 12px; margin-top: 14px; padding: 12px 14px; border-radius: 10px; font-size: 13px; }
 .alert-warn { background: var(--warn-bg); border: 1px solid var(--warn-line); }
 .alert-danger { background: var(--danger-bg); border: 1px solid var(--danger-line); }
+.alert-tip { max-width: 780px; background: var(--surface); border: 1.5px solid var(--accent); font-size: 14px; }
 .alert-danger .alert-icon, .alert-danger b { color: var(--danger); }
 #rules { margin: 0; }
 .alert-icon { font-size: 16px; line-height: 1.3; }
