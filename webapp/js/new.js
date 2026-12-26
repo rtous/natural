@@ -227,7 +227,7 @@
   // ---------------------------------------------------------------- the library and the user's images
   // js/refs.js: the picked image comes back as a file, taken as if the user had chosen it.
   slots.forEach((slot, n) => {
-    slot.querySelector('[data-act="library"]').addEventListener("click", () => Refs.library((f, source) => loadFile(n, f, source),
+    slot.querySelector('[data-act="library"]').addEventListener("click", () => Refs.library((f, source, item) => loadFile(n, f, source, item.description),
       n === 1 && val("use") === "reference" ? "character" : "scene")); // image 2 is usually the person; a last frame isn't
     slot.querySelector('[data-act="mine"]').addEventListener("click", () => Refs.mine((f, source, r) => loadFile(n, f, source, Refs.madeFrom(r))));
   });
@@ -390,7 +390,7 @@
     const guide = guideFor(s);
     if (guide?.id !== "animate" || SeedField.own || !["quality", "size", "length", "framing"].every(isDefault)
       || [audioPrompt, cameraAngle, technicalPrompt].some((x) => x.value !== x.defaultValue)
-      || guide.fields.some((x) => (guides.fields[x.id] || "") !== (guides.auto[x.id] || ""))) return null;
+      || guide.fields.some((x) => guides.fields[x.id] && guides.fields[x.id] !== guides.auto[x.id])) return null; // emptied: nothing asked
     return freeVideos.find((x) => (source.library ? x.library === source.library : source.swap && x.swap === source.swap)) || null;
   }
 
@@ -805,7 +805,7 @@
       if (!item) return UI.toast("That image isn't in the library any more.", "error");
       form.querySelector('input[name="use"][value="reference"]').checked = true;
       const n = images[0] && !images[1] ? 1 : 0;
-      return Refs.libraryFile(item).then((f) => loadFile(n, f, { library: item.id }));
+      return Refs.libraryFile(item).then((f) => loadFile(n, f, { library: item.id }, item.description));
     }).catch((err) => UI.toast(err.message, "error"));
   }
 

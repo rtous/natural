@@ -11,14 +11,14 @@
   const chosen = { scene: "", character: "" }; // for the next result
   let saved = [];
   let videos = [];
-  const forVideo = { scene: "" };              // the library image for the next video
+  let forVideo = null;                         // the first frame of the next video: { library: id } or { swap: id }
   const nameOf = (x) => `${x.scene.name} + ${x.character.name}, ${UI.SHAPE[x.aspect]}`;
 
   /** The two images of a combination, each with buttons to choose it or leave it empty. */
-  function pair(box, ids, parts = PARTS, title = (part) => UI.LIBRARY[part].one) {
-    box.innerHTML = parts.map((part) => {
+  function pair(box, ids) {
+    box.innerHTML = PARTS.map((part) => {
       const item = library.find((i) => i.id === ids[part]);
-      return `<div class="swap-part"><div class="small muted">${title(part)}</div>` +
+      return `<div class="swap-part"><div class="small muted">${UI.LIBRARY[part].one}</div>` +
         `<div class="lib-thumb">${item ? `<img src="${API.libraryUrl(item.id, "thumb")}" alt="">` : '<span class="small muted">None</span>'}</div>` +
         `<div class="small lib-name">${item ? UI.esc(item.name) : "&nbsp;"}</div>` +
         `<div class="row-gap"><button type="button" class="link-btn small" data-choose="${part}">Choose</button>` +
@@ -30,15 +30,30 @@
   const removeVideo = (v) => `<button type="button" class="btn btn-ghost btn-sm danger" data-act="remove-video" data-video-id="${UI.esc(v.id)}">Remove video</button>`;
   const videoLink = (v) => `<a href="${API.savedVideoUrl(v.id)}" target="_blank" rel="noopener">▶ Video</a> · ${v.seconds} s · ${v.width}×${v.height}`;
 
+  /** A video's first frame, from { library } or { swap }: { name, thumb }, or null if it isn't there (any more). */
+  function frameOf({ library: id, swap }) {
+    const item = id ? library.find((i) => i.id === id) : saved.find((x) => x.id === swap);
+    return item ? { name: id ? item.name : nameOf(item), thumb: id ? API.libraryUrl(id, "thumb") : API.swapUrl(swap, "thumb") } : null;
+  }
+
   function renderVideos() {
-    pair($("video-new"), forVideo, ["scene"], () => "First frame");
-    $("video-upload").classList.toggle("disabled", !forVideo.scene);
-    $("video-upload").querySelector("input").disabled = !forVideo.scene;
-    $("video-list").innerHTML = videos.filter((v) => v.library).map((v) => `<div class="lib-item" data-library="${UI.esc(v.library)}">` +
-      `<div class="lib-thumb"><img src="${API.libraryUrl(v.library, "thumb")}" alt="First frame" loading="lazy"></div>` +
-      `<div class="lib-info"><div class="small">${UI.esc(library.find((i) => i.id === v.library)?.name || "")}</div><div class="muted small">${videoLink(v)}</div>` +
-      `<div class="lib-actions">${fileButton("Replace video")}${removeVideo(v)}</div></div></div>`).join("")
-      || '<p class="small muted">No videos of library images yet.</p>';
+    const frame = forVideo && frameOf(forVideo);
+    if (!frame) forVideo = null;
+    $("video-new").innerHTML = `<div class="swap-part"><div class="small muted">First frame</div>` +
+      `<div class="lib-thumb">${frame ? `<img src="${frame.thumb}" alt="">` : '<span class="small muted">None</span>'}</div>` +
+      `<div class="small lib-name"${frame ? ` title="${UI.esc(frame.name)}"` : ""}>${frame ? UI.esc(frame.name) : "&nbsp;"}</div></div>` +
+      `<div class="video-choose"><button type="button" class="link-btn small" data-first="swap">Choose a saved result</button>` +
+      `<button type="button" class="link-btn small" data-first="library">Choose from the library</button>` +
+      `${frame ? '<button type="button" class="link-btn small" data-first="">Remove</button>' : ""}</div>`;
+    $("video-upload").classList.toggle("disabled", !frame);
+    $("video-upload").querySelector("input").disabled = !frame;
+    $("video-list").innerHTML = videos.map((v) => {
+      const from = frameOf(v);
+      return from && `<div class="lib-item" data-video-of="${UI.esc(v.id)}">` +
+        `<div class="lib-thumb"><img src="${from.thumb}" alt="First frame" loading="lazy"></div>` +
+        `<div class="lib-info"><div class="small">${UI.esc(from.name)}</div><div class="muted small">${v.swap ? "Saved result" : "Library image"}</div><div class="muted small">${videoLink(v)}</div>` +
+        `<div class="lib-actions">${fileButton("Replace video")}${removeVideo(v)}</div></div></div>`;
+    }).filter(Boolean).join("") || '<p class="small muted">No saved videos yet.</p>';
   }
 
   function render() {
@@ -80,7 +95,18 @@
   });
   onPair($("swap-first"), saveFirst);
   onPair($("swap-new"), (part, id) => { chosen[part] = id; render(); });
-  onPair($("video-new"), (part, id) => { forVideo[part] = id; render(); });
+  $("video-new").addEventListener("click", (e) => {
+    const { first: from } = e.target.dataset;
+    if (from === undefined) return;
+    const set = (x) => { forVideo = x; render(); };
+    if (!from) set(null);
+    else if (from === "library") choose("scene", (id) => set({ library: id }));
+    else {
+      Refs.pick({ title: "Saved results", note: "The images that users get for free in Character swap.", empty: "There are no saved results yet. Upload one in Character swap, above.",
+        load: async () => saved, thumb: (x) => API.swapUrl(x.id, "thumb"), toFile: async () => null, source: (x) => ({ swap: x.id }),
+        label: (x) => `${nameOf(x)}${videos.some((v) => v.swap === x.id) ? " · has a video" : ""}` }, (file, source) => set(source));
+    }
+  });
 
   /** A video's { width, height, seconds }, as the browser reads it. */
   function readVideo(file) {
@@ -103,7 +129,7 @@
       if (old && !confirm("That image has a video already. Replace it?")) return;
       const v = await API.saveVideo(first, { file, ...(await readVideo(file)) });
       videos = [v, ...videos.filter((x) => x !== old)];
-      if (first.library === forVideo.scene) forVideo.scene = "";
+      if (first === forVideo) forVideo = null;
       UI.toast("Video saved", "ok");
     } catch (e) {
       UI.toast(e.message, "error");
@@ -113,9 +139,12 @@
   $("video-upload").addEventListener("change", (e) => {
     const [file] = e.target.files;
     e.target.value = "";
-    saveVideo(file, { library: forVideo.scene });
+    saveVideo(file, forVideo);
   });
-  $("video-list").addEventListener("change", (e) => saveVideo(e.target.files[0], { library: e.target.closest("[data-library]").dataset.library }));
+  $("video-list").addEventListener("change", (e) => {
+    const { library: id, swap } = videos.find((v) => v.id === e.target.closest("[data-video-of]").dataset.videoOf);
+    saveVideo(e.target.files[0], id ? { library: id } : { swap });
+  });
   [$("swap-list"), $("video-list")].forEach((list) => list.addEventListener("click", async (e) => {
     const btn = e.target.closest('[data-act="remove-video"]');
     if (!btn || !confirm("Remove this saved video? Those who already got it keep it.")) return;

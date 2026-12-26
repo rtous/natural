@@ -543,6 +543,7 @@ html.age-gate body > *:not(.age-overlay) { filter: blur(14px); pointer-events: n
 .swap-admin p { margin: 2px 0 0; max-width: 780px; }
 .swap-pair { display: flex; gap: 14px; margin: 12px 0; }
 .swap-part { width: 130px; min-width: 0; }
+.video-choose { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px; }
 .swap-part .lib-thumb { border-radius: 8px; overflow: hidden; margin: 4px 0; }
 .swap-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-top: 16px; }
 .swap-pics { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); }

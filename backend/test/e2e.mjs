@@ -1464,16 +1464,20 @@ await check("guided prompts: where the files' descriptions go, and what the user
   const { Guides } = globalThis;
   const fill = (id, files, described, form = { fields: {}, auto: {} }) => { Guides.autofill(form, Guides.find(id), files, described); return form.fields; };
   const ref = { use: "reference", images: 1, video: false }, own = (file, text, name = "") => ({ file, text, name, own: true });
-  // One file of the user's own: in the target scene. One from the library, only in a field about it.
+  // One file of the user's own: in the target scene. One from the library: in the question about it.
   for (const f of [ref, { ...ref, still: true }]) assert.deepEqual(fill("scene", f, [own(0, "A beach.")]), { who: "", action: "A beach." });
-  assert.deepEqual(fill("scene", ref, [{ ...own(0, "A beach."), own: false }]), { who: "", action: "" });
+  for (const f of [ref, { ...ref, still: true }]) assert.deepEqual(fill("scene", f, [{ ...own(0, "A man."), own: false }]), { who: "A man.", action: "" });
   // Two: the first in the target scene, the second in the question about it.
   const two = { ...ref, images: 2 }, both = [own(0, "A beach."), own(1, "A man in a coat.")];
   assert.deepEqual(fill("person", two, both), { scene: "", old: "", who2: "A man in a coat.", action: "A beach." });
   assert.deepEqual(fill("person", { ...two, still: true }, both), { old: "the woman", who2: "A man in a coat.", action: "A beach." });
   assert.deepEqual(fill("person", { ...two, still: true }, both.map((d) => ({ ...d, own: false }))), { old: "the woman", who2: "A man in a coat.", action: "A beach." });
-  // A first frame: what is in it, so that only what happens is left to write.
-  assert.deepEqual(fill("animate", { use: "frames", images: 1, video: false }, [own(0, "A beach.")]), { scene: "A beach.", action: "" });
+  // A first frame: what is in it, from the library or not. What happens has a text to start with, only there.
+  const one = { use: "frames", images: 1, video: false };
+  for (const mine of [true, false]) assert.deepEqual(fill("animate", one, [{ ...own(0, "A beach."), own: mine }]), { scene: "A beach.", action: "Action continues" });
+  const other = { fields: {}, auto: {} };
+  fill("animate", one, [], other);
+  assert.equal(fill("scene", ref, [], other).action, "");
   // First and last frame: both in one field, within its length.
   const frames = { use: "frames", images: 2, video: false }, long = "x".repeat(1000);
   assert.deepEqual(fill("between", frames, [own(0, "A.", "First frame"), own(1, "B.", "Last frame")]), { action: "First frame: A. Last frame: B." });

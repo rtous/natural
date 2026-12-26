@@ -101,13 +101,13 @@ globalThis.Guides = (() => {
   // still: true for an image (New image), where "What happens?" can be left empty.
   // A field with notStill isn't asked for an image. A field can start filled in (autofill, below): with
   // the description of the file `from` (0 the first image, "video" the video), or else, in New image,
-  // with the text `still`.
+  // with the text `still`; or with `start`, in both forms. `library`: as `from`, only for a library image.
   // build(f, ctx): f = the fields' texts; ctx = { frames, images }. `full`: much better at Full quality.
   const refs = (images, video) => (x) => x.use === "reference" && x.images === images && x.video === video;
   const LIST = [
     {
       id: "scene", title: "New scene with image 1", desc: "The person, animal or object of the image in a new video.",
-      when: refs(1, false), fields: [WHO, WHAT],
+      when: refs(1, false), fields: [{ ...WHO, library: 0 }, WHAT],
       build: (f) => ({
         subjects: [`<Subject 1> is the main subject of <Picture 1>: ${phrase(f.who)}.`],
         summary: `[reference generation] <Subject 1> appears in a new scene. ${sentence(f.action)}`,
@@ -227,7 +227,7 @@ globalThis.Guides = (() => {
       id: "animate", title: "Bring the image to life", desc: "The video starts from the image as it is.",
       when: (x) => x.use === "frames" && x.images === 1,
       fields: [{ ...WHO, id: "scene", from: 0, label: "What is in the image?", hint: "", placeholder: "a young woman by a train window, at night, in the rain" },
-        { ...WHAT, label: "What happens from there?", hint: "The movement, the camera, and what people say.", placeholder: "She lifts her eyes from the letter and looks at the lights outside. The camera moves slowly closer." }],
+        { ...WHAT, start: "Action continues", label: "What happens from there?", hint: "The movement, the camera, and what people say.", placeholder: "She lifts her eyes from the letter and looks at the lights outside. The camera moves slowly closer." }],
       base: (f) => ["For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.",
         `The shot begins from <Picture 1>, keeping its style, people, clothes, colours and layout: ${phrase(f.scene)}. ${sentence(f.action)}`],
     },
@@ -276,17 +276,17 @@ globalThis.Guides = (() => {
   }
 
   /** The texts a guide's fields start with, by field. described: the files with a description, as
-   * { file: 0 | 1 | "video", name, text, own }. It goes in the field that asks about that file (`from`);
+   * { file: 0 | 1 | "video", name, text, own }. It goes in the field that asks about that file (`from`; `library`, only for a library image);
    * without one, a file of the user's own, or made by them here (`own`), goes in the target scene's, "What happens?". */
   function startTexts(g, files, described) {
     const fields = fieldsFor(g, files);
     return Object.fromEntries(fields.map((x) => {
-      const given = described.filter((d) => d.text && (x.from === d.file
+      const given = described.filter((d) => d.text && (x.from === d.file || (x.library === d.file && !d.own)
         || (x.id === "action" && d.own && !fields.some((y) => y.from === d.file))));
       // Two in one field: each with its file's name, and room for both.
       const text = given.length < 2 ? given[0]?.text
         : given.map((d) => `${d.name}: ${d.text.slice(0, Math.floor(MAX_FIELD / given.length) - d.name.length - 3)}`).join(" ");
-      return [x.id, text || (files.still && x.still) || ""];
+      return [x.id, text || (files.still && x.still) || x.start || ""];
     }));
   }
 

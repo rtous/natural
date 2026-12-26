@@ -184,5 +184,5 @@ const Refs = (() => {
     },
   }, onFile);
 
-  return { prepare, scaled, showUploads, allowed, describe, isDescribing, madeFrom, isImage, imageName, mineFile, mineSource, swapFile, libraryFile, library, mine, myVideos };
+  return { prepare, scaled, showUploads, allowed, describe, isDescribing, madeFrom, isImage, imageName, mineFile, mineSource, swapFile, libraryFile, library, mine, myVideos, pick: open };
 })();
