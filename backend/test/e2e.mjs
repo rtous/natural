@@ -2007,6 +2007,10 @@ await check("saved videos: from a library image or a saved swap as first frame, 
     input: { quality: "max", size: "large", aspect_ratio: "landscape", guide: { task: "person", fields: { old: "the woman", who2: "A woman." } } } })).data;
   assert.deepEqual([image.status, image.swap], ["completed", swap]);
   assert.equal((await ask([await upload({ request: image.id })])).data.output.seconds, 5.2);
+  // From the saved swap itself, got before signing in.
+  assert.equal((await ask([await upload({ swap })])).data.output.seconds, 5.2);
+  assert.equal((await u("POST", "/api/uploads", { swap: "sw_none" })).status, 404);
+  assert.equal((await anon("POST", "/api/uploads", { swap })).status, 401);
   // Not saved for that frame, with a last frame, or as a reference: refused, not charged.
   assert.equal((await ask([await upload({ library: character })])).status, 409);
   assert.equal((await ask([await upload({ library: scene }), await upload({ library: scene })])).status, 409);

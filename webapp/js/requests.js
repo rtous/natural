@@ -95,8 +95,8 @@
     if (r.status === "completed") a.push(`<button class="btn btn-primary btn-sm" data-act="download">⬇ Download</button>`);
     if (r.status === "completed" && r.media === "image" && !r.guest)
       a.push(`<a class="btn btn-ghost btn-sm" href="new.html?image=${encodeURIComponent(r.id)}" title="A new video that starts from this image">🎬 Make a video</a>`);
-    // A free image got without an account: only if there is a saved video that starts from it, given at once.
-    if (r.guest && r.video) a.push(`<button class="btn btn-ghost btn-sm" data-act="video">🎬 Make a video</button>`);
+    // A free image got without an account: its saved video, given at once, or else New video, after signing in.
+    if (r.guest && r.media === "image") a.push(`<button class="btn btn-ghost btn-sm" data-act="video">🎬 Make a video</button>`);
     if (r.status === "queued" || r.status === "running") a.push(`<button class="btn btn-ghost btn-sm danger" data-act="cancel">Cancel</button>`);
     if (["completed", "failed", "cancelled"].includes(r.status)) a.push(`<button class="btn btn-ghost btn-sm" data-act="delete" title="Remove from the list">Remove</button>`);
     return a.join("");
@@ -235,6 +235,11 @@
       return refresh().then(UI.refreshNavBadge);
     }
     if (act === "video") {
+      if (!r.video) {
+        const next = `new.html?swap=${encodeURIComponent(r.swap)}`;
+        location.href = API.currentUser() ? next : `signin.html?next=${encodeURIComponent(next)}`;
+        return;
+      }
       btn.disabled = true;
       try {
         await API.guestVideo(r.video, { name: "Your image", ...r.output, thumb: API.swapUrl(r.swap, "thumb") });

@@ -10,7 +10,7 @@ import { pruneVisitors } from "./visits.js";
 import { checkPrompt } from "./moderation.js";
 import { findImage } from "./library.js";
 import { read as readSettings } from "./settings.js";
-import { savedFor } from "./swaps.js";
+import { find as findSwap, savedFor } from "./swaps.js";
 import { savedVideoFor } from "./saved-videos.js";
 import { charge, imagePriceCents, priceCents, tier } from "./credit.js";
 import { ACTIVE, applyJob, cancelJob, endpointFor, endpointOf, jobsInProgress, mediaOf, refreshFromRunpod, runJob, save } from "./runpod.js";
@@ -73,8 +73,8 @@ export async function upload(request, env) {
   return json({ id: await storeUpload(env, user, request.body, { type, ext, size }) });
 }
 
-/** POST /api/uploads {library: id} or {request: id}: a copy of a library image, or of an image the user
- * made here, to use in a request; returns {id}, as an upload's. The file never comes from the browser. */
+/** POST /api/uploads {library: id}, {request: id} or {swap: id}: a copy of a library image, of an image the user
+ * made here, or of a saved swap (one they got before signing in), to use in a request; returns {id}, as an upload's. The file never comes from the browser. */
 export async function copyUpload(request, env) {
   const user = await requireUser(request, env);
   const body = await readJson(request);
@@ -85,7 +85,8 @@ export async function copyUpload(request, env) {
     if (mediaOf(row) !== "image" || row.status !== "completed") fail(400, "Only finished images can be used.");
     key = row.video_key;
     swapId = row.saved_swap; // it may have a saved video (saved-videos.js)
-  } else fail(400, "Please choose an image.");
+  } else if (body.swap) ({ key, id: swapId } = await findSwap(env, String(body.swap)));
+  else fail(400, "Please choose an image.");
   await checkUploadsToday(env, user);
   const obj = key && await env.BUCKET.get(key);
   if (!obj) fail(404, "This image is no longer stored. Please choose another one.");

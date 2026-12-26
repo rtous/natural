@@ -822,6 +822,17 @@
     }).catch((err) => UI.toast(err.message || "Couldn't load your image.", "error"));
   }
 
+  // The same on a free image got without an account (js/requests.js), after signing in.
+  const fromSwap = new URLSearchParams(location.search).get("swap");
+  if (fromSwap) {
+    history.replaceState(null, "", location.pathname);
+    Refs.swapFile(fromSwap).then((f) => {
+      form.querySelector('input[name="use"][value="frames"]').checked = true;
+      images[1] = null;
+      loadFile(0, f, { swap: fromSwap });
+    }).catch((err) => UI.toast(err.message || "Couldn't load your image.", "error"));
+  }
+
   $("start-over").addEventListener("click", () => {
     Pending.clear();
     location.href = "new.html";

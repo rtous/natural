@@ -84,6 +84,8 @@ const Refs = (() => {
   const mineFile = (r) => asFile(API.imageUrl(r, true), imageName(r), "image/png", "Couldn't load that image. It may have been deleted.");
   /** swap: the saved swap it's a copy of, if any (it may have a saved video, js/new.js). */
   const mineSource = (r) => ({ request: r.id, ...(r.swap && { swap: r.swap }) });
+  /** The saved swap a visitor got before signing in (API.guestImage). */
+  const swapFile = (id) => asFile(API.swapUrl(id), "Your image", "image/png", "Couldn't load that image. It may have been deleted.");
   const libraryFile = (item) => asFile(API.libraryUrl(item.id), item.name, "image/jpeg", "Couldn't load that image.");
 
   // ---------------------------------------------------------------- the dialog
@@ -182,5 +184,5 @@ const Refs = (() => {
     },
   }, onFile);
 
-  return { prepare, scaled, showUploads, allowed, describe, isDescribing, madeFrom, isImage, imageName, mineFile, mineSource, libraryFile, library, mine, myVideos };
+  return { prepare, scaled, showUploads, allowed, describe, isDescribing, madeFrom, isImage, imageName, mineFile, mineSource, swapFile, libraryFile, library, mine, myVideos };
 })();
