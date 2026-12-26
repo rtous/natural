@@ -174,6 +174,8 @@ Requests' rows are erased about three days after they finish, so the cron first 
 
 `src/settings.js`, table `settings` (migration 0015). The dashboard's *Landing page* section turns the landing's background video on or off (`landing_video`, on by default) and sets its subtitle (`landing_subtitle`, up to 200 characters; empty: none). Changes apply from the next page load, without deploying. Anyone can read the settings (`GET /api/settings`); only admins change them (`PATCH`). While the video is off, or if the settings can't be read, the landing shows the picture and doesn't download the video. If they can't be read, it shows the default subtitle, which is also in `webapp/index.html`.
 
+It also has an animation of the two steps, off by default (`landing_demo`): a scene and a character become an image, and the image a video ([`webapp/js/landing-demo.js`](../webapp/js/landing-demo.js)). Its example is a character swap's saved result with a saved video (`landing_demo_swap`, its id). Without one, or if it's deleted or replaced, or loses its video, there is no animation.
+
 *Users' own files* (`user_uploads`, off by default) lets users upload images and reference videos in the forms, and open videos of theirs in the Video editor. The pages load it as a script, `GET /api/uploads.js`, after `webapp/js/uploads.js`, which says no and stays if the setting can't be read. `PUT /api/uploads` enforces it at once, also for forms already open. The editor's files never leave the browser, so there the switch only changes the page. Before turning it on: the ad network's rules (TrafficJunky objected to uploads), and the Terms and the Privacy Policy, whose texts say that users only choose images from the library or their own generated ones.
 
 ### Error log

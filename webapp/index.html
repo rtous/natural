@@ -52,6 +52,21 @@
   </header>
 
   <main class="hero">
+    <!-- The animation of the two steps (js/landing-demo.js): hidden unless it's on, with an example, on the admin page -->
+    <div class="demo" id="demo" role="img" aria-label="How it works: first, a scene and a character become an image. Then, the image becomes a video." hidden>
+      <div class="demo-stage">
+        <img class="demo-image" data-part="image" alt="">
+        <video class="demo-image demo-video" data-part="video" muted playsinline tabindex="-1"></video>
+        <figure class="demo-ref demo-scene"><img data-part="scene" alt=""><figcaption>Scene</figcaption></figure>
+        <span class="demo-plus">+</span>
+        <figure class="demo-ref demo-character"><img data-part="character" alt=""><figcaption>Character</figcaption></figure>
+      </div>
+      <div class="demo-steps">
+        <span class="demo-step demo-step-1"><b>1</b> Create an image</span>
+        <span class="demo-arrow">→</span>
+        <span class="demo-step demo-step-2"><b>2</b> Turn it into a video</span>
+      </div>
+    </div>
     <h1>Mandy Videos</h1>
     <p class="hero-sub" id="account-deleted" role="status" hidden>Your account and its content have been deleted.</p>
     <p class="hero-sub" id="subtitle">Fast, low-cost AI videos. No subscription.</p>
@@ -89,6 +104,7 @@
   <script src="js/shapes.js"></script>
   <script src="js/pricing.js"></script>
   <script src="js/api.js"></script>
+  <script src="js/landing-demo.js"></script>
   <script>
     if (location.hash === "#account-deleted") { // from account.html
       document.getElementById("account-deleted").hidden = false;

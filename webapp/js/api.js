@@ -20,7 +20,7 @@
  *                                                  (admin: true, only for admins: shows the Admin button)
  *   deleteAccount(password)                     DELETE /api/account      (the account and everything in it, for good)
  *   adminStats()                    -> numbers  GET /api/admin/stats   (admins only; backend/src/admin.js)
- *   siteSettings()                  -> { landing_video, landing_subtitle, user_uploads, swap_scene, swap_character }   GET /api/settings   (no sign-in needed; backend/src/settings.js)
+ *   siteSettings()                  -> { landing_video, landing_subtitle, landing_demo, landing_demo_swap, user_uploads, swap_scene, swap_character }   GET /api/settings   (no sign-in needed; backend/src/settings.js)
  *   changeSettings({<any of them>}) -> all of them         PATCH /api/settings (admins)
  *   (on loading the landing, new.html or new-image.html: POST /api/visit {page}, counted for the admin page)
  *   reportError(message, kind)                  POST /api/errors   (to the admin page's error log; best effort, never throws.

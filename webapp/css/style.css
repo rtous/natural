@@ -447,6 +447,51 @@ fieldset { border: 0; padding: 0; margin: 0; }
   .landing-actions .btn { padding: 6px 10px; font-size: 13px; }
 }
 
+/* The landing's animation (js/landing-demo.js): above the title, or at the right on wide screens. --ratio: the example's shape. */
+.demo { width: min(100%, 460px, 40vh * var(--ratio, 1.75)); margin: 0 0 28px; }
+.demo-stage {
+  position: relative; aspect-ratio: var(--ratio, 1.75); border-radius: 16px; overflow: hidden;
+  background: rgba(20, 14, 28, .55); border: 1px solid rgba(255, 255, 255, .22); box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+}
+.demo-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .8s, filter .8s, transform .8s; }
+.demo img.demo-image { filter: blur(14px); transform: scale(1.06); }
+.demo:is([data-phase="image"], [data-phase="video"]) img.demo-image { opacity: 1; filter: none; transform: none; }
+.demo[data-phase="video"] .demo-video { opacity: 1; }
+.demo-ref {
+  position: absolute; top: 9%; width: 42%; height: 82%; margin: 0; border-radius: 12px; overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, .85); box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+  transition: left .8s cubic-bezier(.6, 0, .3, 1), top .8s cubic-bezier(.6, 0, .3, 1), width .8s cubic-bezier(.6, 0, .3, 1), height .8s cubic-bezier(.6, 0, .3, 1), transform .8s;
+}
+.demo-ref img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.demo-ref figcaption {
+  position: absolute; left: 6px; bottom: 6px; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 500;
+  background: rgba(0, 0, 0, .6); color: #fff; transition: opacity .3s;
+}
+.demo-scene { left: 4%; }
+.demo-character { left: 54%; }
+.demo-plus {
+  position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px; display: grid; place-items: center; z-index: 1;
+  border-radius: 50%; background: #fff; color: #111; font-size: 22px; line-height: 1; transition: opacity .3s, transform .3s;
+}
+/* The two move to the middle, then to the image's corner, small. */
+.demo[data-phase="merge"] .demo-scene { left: 25%; transform: rotate(-4deg); }
+.demo[data-phase="merge"] .demo-character { left: 33%; transform: rotate(4deg); }
+.demo:not([data-phase="refs"]) :is(.demo-plus, figcaption) { opacity: 0; }
+.demo:not([data-phase="refs"]) .demo-plus { transform: scale(.4); }
+.demo:is([data-phase="image"], [data-phase="video"]) .demo-ref { top: 76%; width: 11%; height: 19%; border-radius: 7px; }
+.demo:is([data-phase="image"], [data-phase="video"]) .demo-scene { left: 3%; }
+.demo:is([data-phase="image"], [data-phase="video"]) .demo-character { left: 16%; }
+.demo-steps { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 12px; font-size: 14px; }
+.demo-step { opacity: .55; transition: opacity .4s; white-space: nowrap; text-shadow: 0 1px 8px rgba(0, 0, 0, .6); }
+.demo-step b { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: 4px; border-radius: 50%; background: rgba(255, 255, 255, .25); font-size: 12px; font-weight: 600; text-shadow: none; }
+.demo-arrow { opacity: .55; }
+.demo:not([data-phase="video"]) .demo-step-1, .demo[data-phase="video"] .demo-step-2 { opacity: 1; }
+.demo:not([data-phase="video"]) .demo-step-1 b, .demo[data-phase="video"] .demo-step-2 b { background: #fff; color: #111; }
+@media (min-width: 1000px) {
+  .landing-bg .hero { position: relative; }
+  .demo { position: absolute; right: 48px; top: 50%; transform: translateY(-50%); margin: 0; width: min(42vw, 620px, 60vh * var(--ratio, 1.75)); }
+}
+
 /* ---------------------------------------------------------------- 18+ confirmation (js/age.js) */
 html.age-gate body { overflow: hidden; }
 html.age-gate body > *:not(.age-overlay) { filter: blur(14px); pointer-events: none; user-select: none; }
@@ -543,6 +588,9 @@ html.age-gate body > *:not(.age-overlay) { filter: blur(14px); pointer-events: n
 .swap-admin p { margin: 2px 0 0; max-width: 780px; }
 .swap-pair { display: flex; gap: 14px; margin: 12px 0; }
 .swap-part { width: 130px; min-width: 0; }
+.demo-example { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px 14px; margin-top: 12px; }
+.demo-example .swap-part :is(img, video) { width: 100%; height: 100%; object-fit: contain; display: block; }
+.demo-example .warn-text { flex-basis: 100%; margin: 0; }
 .video-choose { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px; }
 .swap-part .lib-thumb { border-radius: 8px; overflow: hidden; margin: 4px 0; }
 .swap-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-top: 16px; }

@@ -184,6 +184,7 @@
   // the landing's subtitle, with its button.
   const video = $("landing-video");
   const uploads = $("user-uploads");
+  const demo = $("landing-demo"); // its example: js/admin-swaps.js
   const subtitle = $("landing-subtitle");
   async function loadSettings() {
     try {
@@ -191,7 +192,8 @@
       video.checked = settings.landing_video;
       subtitle.value = settings.landing_subtitle;
       uploads.checked = settings.user_uploads;
-      video.disabled = uploads.disabled = subtitle.disabled = $("subtitle-save").disabled = false;
+      demo.checked = settings.landing_demo;
+      demo.disabled = video.disabled = uploads.disabled = subtitle.disabled = $("subtitle-save").disabled = false;
     } catch (e) {
       UI.toast(e.message, "error");
     }
@@ -209,6 +211,7 @@
     el.disabled = false;
   });
   onSwitch(video, "landing_video", "Landing background video");
+  onSwitch(demo, "landing_demo", "Landing animation");
   onSwitch(uploads, "user_uploads", "Uploads");
   $("subtitle-form").addEventListener("submit", async (e) => {
     e.preventDefault();

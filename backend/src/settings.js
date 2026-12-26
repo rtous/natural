@@ -3,6 +3,7 @@
 
 import { requireAdmin } from "./admin.js";
 import { findImage } from "./library.js";
+import { find as findSwap } from "./swaps.js";
 import { fail, json, now, readJson } from "./util.js";
 
 // Every setting, with its default. A new value must be of the same type: on / off, or a text.
@@ -10,6 +11,10 @@ const DEFAULTS = {
   landing_video: true, // the landing's background video, over the picture (webapp/index.html)
   // The text under the landing's title; empty: none. index.html has the same default, for when the settings can't be read.
   landing_subtitle: "Fast, low-cost AI videos. No subscription.",
+  // The landing's animation of the two steps, an image and then a video (webapp/js/landing-demo.js), and its example:
+  // a character swap's saved result, by its id, that has a saved video. Without one, or once it's deleted, there is no animation.
+  landing_demo: false,
+  landing_demo_swap: "",
   // Whether users can use files of their own: images and reference videos in the forms, videos in the
   // editor. Off for the advertising networks' rules. The forms get it from uploadsScript, below;
   // requests.js (upload) enforces it.
@@ -47,6 +52,7 @@ export async function update(request, env) {
     if (typeof v !== typeof DEFAULTS[k]) fail(400, `This setting must be ${typeof DEFAULTS[k] === "string" ? "a text" : "true or false"}.`);
     if (typeof v === "string" && v.length > MAX_TEXT) fail(400, `The text can have up to ${MAX_TEXT} characters.`);
     if (k.startsWith("swap_") && v) await findImage(env, v);
+    if (k === "landing_demo_swap" && v) await findSwap(env, v);
   }
   const t = now();
   await env.DB.batch(changes.map(([k, v]) => env.DB.prepare(

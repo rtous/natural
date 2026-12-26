@@ -1990,6 +1990,14 @@ await check("saved videos: from a library image or a saved swap as first frame, 
   const lib = (await save(admin, `library=${scene}`)).data; // in its place
   const sw = (await save(admin, `swap=${swap}`)).data;
   assert.deepEqual([lib.library, lib.swap, sw.library, sw.swap, sw.seconds], [scene, null, null, swap, 5.2]);
+  // The example of the landing's animation: off by default; a saved swap, or none.
+  const demo = async (c, body) => { const { status, data } = await c("PATCH", "/api/settings", body); return [status, data.landing_demo, data.landing_demo_swap]; };
+  const { landing_demo, landing_demo_swap } = (await anon("GET", "/api/settings")).data;
+  assert.deepEqual([landing_demo, landing_demo_swap], [false, ""]);
+  assert.equal((await demo(u, { landing_demo: true }))[0], 403);
+  assert.equal((await demo(admin, { landing_demo_swap: "sw_none" }))[0], 404);
+  assert.deepEqual(await demo(admin, { landing_demo: true, landing_demo_swap: swap }), [200, true, swap]);
+  assert.deepEqual(await demo(admin, { landing_demo: false, landing_demo_swap: "" }), [200, false, ""]);
   const listed = async () => (await anon("GET", "/api/videos")).data.map((x) => x.id).sort();
   assert.deepEqual(await listed(), [lib.id, sw.id].sort());
   assert.ok(!inBucket(`saved-videos/${old.id}.mp4`) && inBucket(`saved-videos/${lib.id}.mp4`));

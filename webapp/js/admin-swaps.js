@@ -1,6 +1,7 @@
 // The admin page's "Character swap": the images New image starts with (settings swap_scene and
 // swap_character, backend/src/settings.js) and the saved results of combinations (backend/src/swaps.js).
 // And the saved videos that start from one of those results or from a library image (backend/src/saved-videos.js).
+// And the example of the landing's animation, one of the results with a video (js/landing-demo.js).
 (() => {
   if (!API.currentUser()) return; // common.js is sending them to sign in
   const $ = (id) => document.getElementById(id);
@@ -11,6 +12,7 @@
   const chosen = { scene: "", character: "" }; // for the next result
   let saved = [];
   let videos = [];
+  let example = "";                            // the landing animation's: a saved result's id
   let forVideo = null;                         // the first frame of the next video: { library: id } or { swap: id }
   const nameOf = (x) => `${x.scene.name} + ${x.character.name}, ${UI.SHAPE[x.aspect]}`;
 
@@ -56,7 +58,36 @@
     }).filter(Boolean).join("") || '<p class="small muted">No saved videos yet.</p>';
   }
 
+  function renderExample() {
+    const x = saved.find((y) => y.id === example), v = x && videos.find((y) => y.swap === x.id);
+    const box = (title, html) => `<div class="swap-part"><div class="small muted">${title}</div><div class="lib-thumb">${html}</div></div>`;
+    $("demo-example").innerHTML = (x ? PARTS.map((p) => box(UI.LIBRARY[p].one, `<img src="${API.libraryUrl(x[p].id, "thumb")}" alt="">`)).join("") +
+      box("Image", `<img src="${API.swapUrl(x.id, "thumb")}" alt="">`) +
+      box("Video", v ? `<video src="${API.savedVideoUrl(v.id)}" muted controls preload="metadata"></video>` : '<span class="small muted">None</span>') : "") +
+      `<div class="video-choose"><button type="button" class="link-btn small" data-example="choose">${x ? "Choose another" : "Choose the example"}</button>` +
+      `${x ? '<button type="button" class="link-btn small" data-example="">Remove</button>' : ""}</div>` +
+      (example && !v ? `<p class="small warn-text">${x ? "This result has no video any more" : "The example chosen was deleted or replaced"}, so the animation isn't shown. ${x ? "Add its video in Saved videos, below, or choose another." : "Choose another."}</p>` : "");
+  }
+  $("demo-example").addEventListener("click", (e) => {
+    const { example: act } = e.target.dataset;
+    if (act === undefined) return;
+    const set = async (id) => {
+      try {
+        example = (await API.changeSettings({ landing_demo_swap: id })).landing_demo_swap;
+        UI.toast(id ? "Example saved" : "Example removed", "ok");
+      } catch (err) {
+        UI.toast(err.message, "error");
+      }
+      render();
+    };
+    if (!act) return set("");
+    Refs.pick({ title: "Saved results with a video", note: "The landing page's animation shows its scene, character, image and video.",
+      empty: "No saved result has a video yet. Add one in Saved videos, below.", load: async () => saved.filter((x) => videos.some((v) => v.swap === x.id)),
+      thumb: (x) => API.swapUrl(x.id, "thumb"), label: nameOf, toFile: async () => null, source: (x) => x.id }, (file, id) => set(id));
+  });
+
   function render() {
+    renderExample();
     renderVideos();
     pair($("swap-first"), first);
     pair($("swap-new"), chosen);
@@ -227,6 +258,7 @@
   Promise.all([API.listLibrary(), API.siteSettings(), API.listSwaps(), API.freeVideos()]).then(([{ images }, s, swaps, vids]) => {
     library = images;
     first = { scene: s.swap_scene, character: s.swap_character };
+    example = s.landing_demo_swap;
     saved = swaps;
     videos = vids;
     render();
