@@ -47,9 +47,12 @@
  *   cancelRequest(id)     -> request   POST   /api/requests/:id/cancel
  *   deleteRequest(id)                  DELETE /api/requests/:id
  *   videoUrl(request)     -> url       GET    /api/requests/:id/video
+ *   freeSwaps()  -> [{ scene, character, aspect }]   GET /api/swaps   (library ids; combinations with a saved result, free; also id, width, height)
+ *   guestImage(input, images, swap) -> request, guestImages() -> request[], deleteGuestImage(id)   the free ones of visitors who
+ *                                                  aren't signed in: kept in this browser only, 24 h, with guest: true
  *   listSwaps, saveSwap({scene, character, image, thumb}), deleteSwap(id), swapUrl(id, which)   the saved results of character
- *                                                  swaps (admins; /api/admin/swaps, backend/src/swaps.js)
- *   createImage(input, images, swap) -> request (swap: a character swap with the form's own texts)   POST /api/uploads (each reference image), then POST /api/requests
+ *                                                  swaps (admins; /api/admin/swaps, backend/src/swaps.js; the pictures are public, /api/swaps/:id/image|thumb)
+ *   createImage(input, images, swap, free) -> request (swap: a character swap with the form's own texts; free: shown as free, so never charged)   POST /api/uploads (each reference image), then POST /api/requests
  *                                             {media: "image", input[, image_use: "reference", upload_ids, references]}
  *                                             (free at Low quality; references: Max only, on Ref2VA)
  *   imageUrl(request, inline) -> url   GET    /api/requests/:id/image[?inline=1]
@@ -96,6 +99,13 @@ const API = (() => {
     if (u) localStorage.setItem(USER, JSON.stringify(u));
     else localStorage.removeItem(USER);
   }
+
+  // The free images of visitors who aren't signed in (guestImage).
+  const GUEST = "naturalai.guest", GUEST_MS = 24 * 3600e3, MAX_GUEST = 50;
+  const guest = () => {
+    try { return JSON.parse(localStorage.getItem(GUEST) || "[]").filter((r) => r.expires_at > Date.now()); } catch { return []; }
+  };
+  const setGuest = (rs) => (rs.length ? localStorage.setItem(GUEST, JSON.stringify(rs.slice(0, MAX_GUEST))) : localStorage.removeItem(GUEST));
 
   async function call(method, path, body) {
     const opts = { method, headers: {}, credentials: "same-origin" };
@@ -221,12 +231,14 @@ const API = (() => {
         await call("POST", "/api/auth/signout");
       } finally {
         setUser(null);
+        setGuest([]);
       }
     },
 
     async deleteAccount(password) {
       await call("DELETE", "/api/account", { password });
       setUser(null);
+      setGuest([]);
     },
 
     refreshUser,
@@ -256,10 +268,10 @@ const API = (() => {
       return call("POST", "/api/requests", body);
     },
 
-    async createImage(input, images = [], swap = false) {
+    async createImage(input, images = [], swap = false, free = false) {
       if (!images.length) return call("POST", "/api/requests", { media: "image", input });
       const ups = await Promise.all(images.map(sendFile));
-      return call("POST", "/api/requests", { media: "image", input, ...(swap && { swap }), image_use: "reference", upload_ids: ups.map((u) => u.id),
+      return call("POST", "/api/requests", { media: "image", input, ...(swap && { swap }), ...(free && { free }), image_use: "reference", upload_ids: ups.map((u) => u.id),
         references: images.map(({ name, width, height, thumb }) => ({ name, width, height, thumb })) });
     },
 
@@ -292,6 +304,35 @@ const API = (() => {
       await call("DELETE", `/api/library/${encodeURIComponent(id)}`);
     },
 
+    async freeSwaps() {
+      return call("GET", "/api/swaps");
+    },
+
+    /** A saved result for a visitor who isn't signed in: nothing is sent to the server. swap: its id. */
+    async guestImage(input, images, swap) {
+      const s = (await this.freeSwaps()).find((x) => x.id === swap);
+      if (!s) throw new Error("This image isn't free any more. Please check the price and press Generate again.");
+      const t = Date.now();
+      const r = { id: `g_${t.toString(36)}${Math.random().toString(36).slice(2, 8)}`, guest: true, swap, media: "image", status: "completed", progress: 1,
+        created_at: t, started_at: t, finished_at: t, expires_at: t + GUEST_MS, input, image_use: "reference",
+        references: images.map(({ name, width, height }) => ({ name, width, height })), reference_video: null,
+        payment: { amount: 0, cents: 0, method: "credit" }, output: { width: s.width, height: s.height } };
+      setGuest([r, ...guest()]);
+      return r;
+    },
+
+    /** Without those whose result the admins have deleted since. */
+    async guestImages() {
+      if (!guest().length) return [];
+      const ids = new Set((await this.freeSwaps()).map((x) => x.id));
+      setGuest(guest().filter((r) => ids.has(r.swap)));
+      return guest();
+    },
+
+    deleteGuestImage(id) {
+      setGuest(guest().filter((r) => r.id !== id));
+    },
+
     async listSwaps() {
       return call("GET", "/api/admin/swaps");
     },
@@ -310,7 +351,7 @@ const API = (() => {
     },
 
     swapUrl(id, which = "image") {
-      return `/api/admin/swaps/${encodeURIComponent(id)}/${which}`;
+      return `/api/swaps/${encodeURIComponent(id)}/${which}`;
     },
 
     libraryUrl(id, which = "image") {
@@ -346,6 +387,7 @@ const API = (() => {
     },
 
     imageUrl(r, inline = false) {
+      if (r.guest) return this.swapUrl(r.swap);
       return `/api/requests/${encodeURIComponent(r.id)}/image${inline ? "?inline=1" : ""}`;
     },
   };

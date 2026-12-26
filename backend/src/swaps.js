@@ -1,6 +1,6 @@
 // Saved results of character swaps (table swaps, migration 0019): for some combinations of two library
 // images, a scene and a character, the admins upload the picture on the admin page, and a user who asks
-// for that combination gets a copy of it instead of a new one (requests.js, createImage). One for each
+// for that combination gets a copy of it, free, instead of a new one (requests.js, createImage). One for each
 // shape, as users choose it.
 
 import { requireAdmin } from "./admin.js";
@@ -79,9 +79,8 @@ export async function remove(request, env, id) {
   return json({ ok: true });
 }
 
-/** GET /api/admin/swaps/:id/image|thumb */
+/** GET /api/swaps/:id/image|thumb. Public: visitors who aren't signed in get the results too. */
 export async function image(request, env, id, which) {
-  await requireAdmin(request, env);
   const row = await find(env, id);
   const obj = await env.BUCKET.get(which === "thumb" ? row.thumb_key : row.key);
   if (!obj) fail(404, "This image is no longer stored.");
@@ -95,12 +94,16 @@ export async function removeOf(env, libraryId) {
   await deleteFiles(env, results);
 }
 
-/** The saved result for a user's swap, or null: ups are its uploads, copied from the library, scene
- * first. Null too if they were given it already (in the days a request's row is kept): asking again is
- * asking for another one, and they would pay twice for the same picture. */
-export async function savedFor(env, user, ups, aspect) {
+/** GET /api/swaps: the combinations that have a saved result, so that the form shows them as free, and gives
+ * them to visitors who aren't signed in (webapp/js/api.js, guestImage). Public. */
+export async function combinations(request, env) {
+  const { results } = await env.DB.prepare("SELECT id, scene_id AS scene, character_id AS character, aspect, width, height FROM swaps").all();
+  return json(results);
+}
+
+/** The saved result for a swap, or null: ups are its uploads, copied from the library, scene first. */
+export async function savedFor(env, ups, aspect) {
   if (ups.length !== 2 || !ups.every((u) => u.library_id)) return null;
-  return env.DB.prepare(`SELECT * FROM swaps WHERE scene_id = ? AND character_id = ? AND aspect = ?
-    AND NOT EXISTS (SELECT 1 FROM requests WHERE user_id = ? AND saved_swap = swaps.id AND status = 'completed')`)
-    .bind(ups[0].library_id, ups[1].library_id, aspect, user.id).first();
+  return env.DB.prepare("SELECT * FROM swaps WHERE scene_id = ? AND character_id = ? AND aspect = ?")
+    .bind(ups[0].library_id, ups[1].library_id, aspect).first();
 }

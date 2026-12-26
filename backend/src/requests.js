@@ -297,7 +297,9 @@ export function imageJob(env, input, references = 0) {
  * only with Max; with them, a guided prompt (webapp/js/guides.js) can replace the user's own. Free ones (Low quality) need a confirmed email, and are limited per day (MAX_FREE_IMAGES_PER_DAY),
  * since they cost GPU time and nothing else limits them.
  * swap: true: a character swap with the texts the form writes. If its two images are the library's and
- * there is a saved result (swaps.js), that's what the user gets, at the same price. */
+ * there is a saved result (swaps.js), that's what the user gets, free: it costs no GPU time, so it needs no
+ * confirmed email and has its own count for the daily limit. free: true: the form showed it as free, so it's
+ * refused, not charged, if the result is gone meanwhile. */
 async function createImage(request, env, user, body) {
   const i = body.input;
   if (!i || typeof i !== "object") fail(400, "Missing the image's settings.");
@@ -320,19 +322,20 @@ async function createImage(request, env, user, body) {
   if (camera) input.camera_prompt = camera;
   if (technical) input.technical_prompt = technical;
   const modelPrompt = Guides.modelPrompt({ prompt, guide, camera, technical, images: n, frames: DEFAULT_FRAMES });
-  const saved = body.swap === true && guide?.task === "person" ? await savedFor(env, user, await takeUploads(env, user, uploadIds), i.aspect_ratio) : null;
+  const saved = body.swap === true && guide?.task === "person" ? await savedFor(env, await takeUploads(env, user, uploadIds), i.aspect_ratio) : null;
+  if (body.free === true && !saved) fail(409, "This image isn't free any more. Please check the price and press Generate again.");
   if (!saved) await checkPrompt(env, user, modelPrompt, "image");
   const { guide: _g, camera_prompt: _c, technical_prompt: _t, ...sent } = input; // the endpoints take one prompt
   const { endpoint, job } = imageJob(env, { ...sent, prompt: modelPrompt }, n);
   if (!endpoint && !saved) fail(503, "Images aren't available yet.");
 
-  const cents = imagePriceCents(input);
+  const cents = saved ? 0 : imagePriceCents(input);
   if (!cents) {
-    if (!user.verified_at) fail(403, "Please confirm your email to make free images. We sent you a link.");
+    if (!saved && !user.verified_at) fail(403, "Please confirm your email to make free images. We sent you a link.");
     const today = await env.DB.prepare(
       `SELECT COUNT(*) AS n FROM requests WHERE user_id = ? AND media = 'image' AND created_at > ?
-       AND COALESCE(json_extract(payment, '$.cents'), 0) = 0`,
-    ).bind(user.id, now() - 86400e3).first("n");
+       AND COALESCE(json_extract(payment, '$.cents'), 0) = 0 AND (saved_swap IS NOT NULL) = ?`,
+    ).bind(user.id, now() - 86400e3, saved ? 1 : 0).first("n");
     if (today >= limit(env, "MAX_FREE_IMAGES_PER_DAY", 50))
       fail(429, "You've made a lot of free images today. Please try again tomorrow, or use a paid quality.");
   }

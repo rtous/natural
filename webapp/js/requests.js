@@ -1,4 +1,5 @@
-// The "My requests" page: the user's requests, their status, download and cancel.
+// The "My requests" page: the user's requests, their status, download and cancel. For visitors who aren't
+// signed in, the free images this browser keeps (js/api.js, guestImage); they stay in the list if they sign up.
 (() => {
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
@@ -17,7 +18,7 @@
   const GROUP = { queued: "active", running: "active", completed: "completed", failed: "ended", cancelled: "ended" };
 
   if (newId) {
-    UI.toast("Request added to the queue.", "ok");
+    UI.toast(newId.startsWith("g_") ? "Your image is ready." : "Request added to the queue.", "ok");
     history.replaceState(null, "", "requests.html");
   }
   // What the worker is doing, from the endpoint's progress updates (runpod/README.md#progress).
@@ -92,7 +93,7 @@
   function actions(r) {
     const a = [];
     if (r.status === "completed") a.push(`<button class="btn btn-primary btn-sm" data-act="download">⬇ Download</button>`);
-    if (r.status === "completed" && r.media === "image")
+    if (r.status === "completed" && r.media === "image" && !r.guest)
       a.push(`<a class="btn btn-ghost btn-sm" href="new.html?image=${encodeURIComponent(r.id)}" title="A new video that starts from this image">🎬 Make a video</a>`);
     if (r.status === "queued" || r.status === "running") a.push(`<button class="btn btn-ghost btn-sm danger" data-act="cancel">Cancel</button>`);
     if (["completed", "failed", "cancelled"].includes(r.status)) a.push(`<button class="btn btn-ghost btn-sm" data-act="delete" title="Remove from the list">Remove</button>`);
@@ -171,7 +172,15 @@
   }
 
   async function refresh() {
-    items = await API.listRequests();
+    const user = API.currentUser();
+    try {
+      const [own, guest] = await Promise.all([user ? API.listRequests() : [], API.guestImages().catch(() => [])]);
+      items = [...own, ...guest].sort((a, b) => b.created_at - a.created_at);
+    } catch (e) {
+      if (user && !API.currentUser()) return location.reload(); // the session expired
+      throw e;
+    }
+    $("guest-note").hidden = !!user;
     render();
     UI.setNavBadge(items.filter((r) => ["queued", "running"].includes(r.status)).length);
   }
@@ -224,7 +233,8 @@
       return refresh().then(UI.refreshNavBadge);
     }
     if (act === "delete") {
-      await API.deleteRequest(r.id);
+      if (r.guest) API.deleteGuestImage(r.id);
+      else await API.deleteRequest(r.id);
       UI.toast("Removed.");
       return refresh();
     }

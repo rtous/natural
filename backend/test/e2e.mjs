@@ -1836,7 +1836,7 @@ await check("settings: the landing subtitle has a default; admins change it, or 
   assert.equal((await set(admin, initial)).status, 200);
 });
 
-await check("character swaps: results saved by admins, given once to each user instead of generating", async () => {
+await check("character swaps: results saved by admins, given free instead of generating", async () => {
   const admin = await libAdmin("swaps"), u = client(), other = client(), anon = client();
   const signUp = async (c, name) => {
     await c("POST", "/api/auth/signup", { name, email: name + email, password: "12345678" });
@@ -1871,28 +1871,33 @@ await check("character swaps: results saved by admins, given once to each user i
   const portrait = (await save(admin, png(768, 1344))).data; // another shape: besides it
   const saved = (await save(admin, png(1344, 768, 2))).data; // the same one: in its place
   assert.deepEqual((await admin("GET", "/api/admin/swaps")).data.map((x) => x.id).sort(), [portrait.id, saved.id].sort());
-  assert.equal((await admin("GET", `/api/admin/swaps/${first.id}/image`)).status, 404);
+  assert.equal((await anon("GET", `/api/swaps/${first.id}/image`)).status, 404);
   assert.ok(!inBucket(`swaps/${first.id}.png`) && inBucket(`swaps/${saved.id}.png`));
-  assert.equal((await admin("GET", `/api/admin/swaps/${saved.id}/thumb`)).headers.get("content-type"), "image/jpeg");
-  assert.equal((await u("GET", `/api/admin/swaps/${saved.id}/image`)).status, 403);
+  assert.equal((await anon("GET", `/api/swaps/${saved.id}/thumb`)).headers.get("content-type"), "image/jpeg");
+  assert.equal((await anon("GET", `/api/swaps/${saved.id}/image`)).headers.get("content-type"), "image/png");
 
   const jobs = async () => (await (await fetch(FAKE + "/_jobs")).json()).length;
-  const ask = async (c, { ids = [scene, character], swap = true, ...over } = {}) => {
+  const ask = async (c, { ids = [scene, character], swap = true, free, status = 200, ...over } = {}) => {
     const upload_ids = [];
     for (const library of ids) upload_ids.push((await c("POST", "/api/uploads", { library })).data.id);
-    const r = await c("POST", "/api/requests", { media: "image", swap, image_use: "reference", upload_ids, references: [REF, REF],
+    const r = await c("POST", "/api/requests", { media: "image", swap, free, image_use: "reference", upload_ids, references: [REF, REF],
       input: { quality: "max", size: "large", aspect_ratio: "landscape", guide: { task: "person", fields: { old: "the woman", who2: "A woman." } }, ...over } });
-    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.status, status, JSON.stringify(r.data));
     return r.data;
   };
   const credit = async (c) => (await c("GET", "/api/auth/me")).data.credit_cents;
   let sent = await jobs();
   const uses = () => sql(`SELECT uses FROM library WHERE id = '${scene}'`)[0].uses;
   const used = uses();
-  const r = await ask(u);
+  // Which ones are free is public: the form shows it.
+  const ours = async () => (await anon("GET", "/api/swaps")).data.filter((x) => x.scene === scene);
+  assert.deepEqual((await ours()).sort((a, b) => a.aspect.localeCompare(b.aspect)),
+    [{ id: saved.id, scene, character, aspect: "landscape", width: 1344, height: 768 },
+      { id: portrait.id, scene, character, aspect: "portrait", width: 768, height: 1344 }]);
+  const r = await ask(u, { free: true });
   assert.equal(await jobs(), sent); // nothing was generated
-  assert.deepEqual([r.status, r.progress, r.output, r.payment.cents], ["completed", 1, { width: 1344, height: 768 }, 99]);
-  assert.equal(await credit(u), 901);
+  assert.deepEqual([r.status, r.progress, r.output, r.payment.cents], ["completed", 1, { width: 1344, height: 768 }, 0]);
+  assert.equal(await credit(u), 1000);
   assert.equal(uses(), used + 1);
   const listed = (await u("GET", "/api/requests")).data[0];
   assert.equal(listed.id, r.id);
@@ -1901,22 +1906,36 @@ await check("character swaps: results saved by admins, given once to each user i
   assert.deepEqual([file.status, file.headers.get("content-type"), file.headers.get("content-length")], [200, "image/png", "200"]);
   assert.deepEqual(sql(`SELECT upload_key, upload_key_2 FROM requests WHERE id = '${r.id}'`), [{ upload_key: null, upload_key_2: null }]);
 
-  // Generated: again by the same user, with their own texts, or for what isn't saved.
-  for (const over of [{}, { swap: false }, { aspect_ratio: "square" }, { ids: [character, scene] }, { ids: [scene, third] }]) {
+  // Again: the same, still free.
+  assert.deepEqual([(await ask(u)).payment.cents, await credit(u), await jobs()], [0, 1000, sent]);
+  // Generated, and paid: with their own texts, or for what isn't saved.
+  for (const over of [{ swap: false }, { aspect_ratio: "square" }, { ids: [character, scene] }, { ids: [scene, third] }]) {
     setCredit("swapuser" + email, 1000);
     assert.notEqual((await ask(u, over)).status, "completed", JSON.stringify(over));
     assert.equal(await jobs(), ++sent);
+    assert.equal(await credit(u), 901);
   }
+  // Shown as free but not saved: refused, not charged.
+  await ask(u, { free: true, aspect_ratio: "square", status: 409 });
+  assert.deepEqual([await credit(u), await jobs()], [901, sent]);
   // Another shape, and another user.
   assert.equal((await ask(u, { aspect_ratio: "portrait" })).output.height, 1344);
   const theirs = await ask(other);
   assert.equal(theirs.status, "completed");
-  // Without credit it isn't given.
-  setCredit("swapother" + email, 5);
-  const up = [];
-  for (const library of [scene, character]) up.push((await other("POST", "/api/uploads", { library })).data.id);
-  assert.equal((await other("POST", "/api/requests", { media: "image", swap: true, image_use: "reference", upload_ids: up, references: [REF, REF],
-    input: { quality: "max", size: "large", aspect_ratio: "portrait", guide: { task: "person", fields: { old: "the woman", who2: "A woman." } } } })).status, 402);
+  // Without credit or a confirmed email too, but not without a limit: its own, besides the free images'.
+  setCredit("swapother" + email, 0);
+  sql(`UPDATE users SET verified_at = NULL WHERE email = 'swapother${email}'`);
+  assert.equal((await ask(other, { aspect_ratio: "portrait" })).status, "completed");
+  const uid = sql(`SELECT id FROM users WHERE email = 'swapother${email}'`)[0].id;
+  const fill = (saved) => sql(`INSERT INTO requests (id, user_id, created_at, status, input, reference, payment, media, saved_swap) VALUES ${
+    Array.from({ length: 50 }, (_, n) => `('r_swapfill${n}', '${uid}', ${Date.now()}, 'completed', '{}', '[]', '{"cents":0}', 'image', ${saved})`).join(", ")}`);
+  const unfill = () => sql("DELETE FROM requests WHERE id LIKE 'r_swapfill%'");
+  fill("NULL");
+  await ask(other);
+  unfill();
+  fill("'x'");
+  await ask(other, { status: 429 });
+  unfill();
 
   // Removing a result, or a library image with its results, leaves the users' copies.
   assert.equal((await admin("DELETE", `/api/admin/swaps/${saved.id}`)).status, 200);

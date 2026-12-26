@@ -74,7 +74,14 @@
              camera_prompt: swap || (reference && given[0] && given[1]) ? "" : Guides.camera(cameraAngle.value, val("framing")), technical_prompt: technicalPrompt.value.trim() };
   }
 
-  const priceCents = (s) => Math.round(Pricing.imagePrice(s.quality, s.size) * 100);
+  // Combinations of two library images with a saved result (backend/src/swaps.js): given at once, free.
+  let freeSwaps = [];
+  const loadFreeSwaps = () => API.freeSwaps().then((x) => { freeSwaps = x; render(); }, (e) => console.warn("Free swaps:", e));
+  const savedFor = (s) => (s.images.length === 2 && asWritten(guideFor(s), s) && freeSwaps.find((x) => x.aspect === s.aspect_ratio
+    && x.scene === s.images[0].source?.library && x.character === s.images[1].source?.library)) || null;
+  const isSaved = (s) => !!savedFor(s);
+
+  const priceCents = (s) => (isSaved(s) ? 0 : Math.round(Pricing.imagePrice(s.quality, s.size) * 100));
   const hasCredit = (s, user) => (user.credit_cents || 0) >= priceCents(s);
   const priceLabel = (quality, size) => (Pricing.imagePrice(quality, size) ? Pricing.fmt(Pricing.imagePrice(quality, size)) : "Free");
 
@@ -136,25 +143,29 @@
     const n = prompt.value.length;
     $("prompt-count").textContent = `${n} character${n === 1 ? "" : "s"}`;
 
-    form.querySelectorAll("[data-price]").forEach((el) => (el.textContent = priceLabel(el.dataset.price, s.size)));
+    const saved = isSaved(s);
+    const labelNow = (quality, size) => (saved && quality === "max" ? "Free" : priceLabel(quality, size));
+    form.querySelectorAll("[data-price]").forEach((el) => (el.textContent = labelNow(el.dataset.price, s.size)));
 
     $("free-note").hidden = s.quality !== "turbo4";
 
     const [w, h] = UI.imageDims(s.quality, s.size, s.aspect_ratio);
     const best = s.quality === "max" && s.size === "large";
     $("now-model").textContent = UI.IMAGE_QUALITY[s.quality].label;
-    $("now-dims").textContent = `${UI.SIZE[s.size]} · ${w}×${h} · ${priceLabel(s.quality, s.size)}`;
+    $("now-dims").textContent = `${UI.SIZE[s.size]} · ${w}×${h} · ${labelNow(s.quality, s.size)}`;
     $("now-desc").textContent = qualityInput(s.quality).closest(".option").querySelector(".muted").textContent;
     $("now-best").hidden = !best;
     $("use-best").hidden = best;
     form.querySelectorAll("[data-size]").forEach((el) =>
-      (el.textContent = `${UI.imageDims(s.quality, el.dataset.size, s.aspect_ratio).join("×")} · ${priceLabel(s.quality, el.dataset.size)}`));
+      (el.textContent = `${UI.imageDims(s.quality, el.dataset.size, s.aspect_ratio).join("×")} · ${labelNow(s.quality, el.dataset.size)}`));
     $("sum-dims").textContent = `${UI.SIZE[s.size]} · ${UI.SHAPE[s.aspect_ratio]} · ${w}×${h}` +
       (s.images.length ? ` · ${s.images.length} reference${s.images.length > 1 ? "s" : ""}` : "");
     $("sum-quality").textContent = UI.IMAGE_QUALITY[s.quality].label;
     SeedField.render();
     $("advanced-now").textContent = `${UI.IMAGE_QUALITY[s.quality].label} · ${UI.SIZE[s.size]} · Seed ${$("sum-seed").textContent}`;
-    $("sum-time").textContent = UI.IMAGE_QUALITY[s.quality].wait;
+    $("sum-time").textContent = saved ? "Ready at once" : UI.IMAGE_QUALITY[s.quality].wait;
+    $("saved-note").hidden = !saved;
+    $("saved-price").textContent = priceLabel(s.quality, s.size);
 
     // Credit: shown at the top for signed-in users; a paid image's price comes out of it.
     $("credit").hidden = !user;
@@ -169,10 +180,10 @@
     const free = !priceCents(s);
     const short = !!user && !free && !hasCredit(s, user);
     $("sum-price").innerHTML = free
-      ? `<b>Free</b>${user?.verified === false ? ' <span class="warn-text small">· confirm your email first</span>' : ""}`
+      ? `<b>Free</b>${!saved && user?.verified === false ? ' <span class="warn-text small">· confirm your email first</span>' : ""}`
       : `<b>${priceLabel(s.quality, s.size)}</b> <span class="${short ? "warn-text" : "muted"} small">${
         short ? '· not enough credit · <button type="button" class="link-btn" id="price-add">Add credit</button>' : "from your credit"}</span>`;
-    $("sum-pay-note").hidden = !!user;
+    $("sum-pay-note").hidden = !!user || saved; // a saved one needs no account
   }
 
   prompt.addEventListener("input", () => { $("err-prompt").hidden = true; render(); });
@@ -378,9 +389,10 @@
     return true;
   }
 
-  /** Whether a swap has just the texts the form wrote, and no seed of the user's: there may be a result
-   * saved for its images (backend/src/swaps.js). With their own, they get what they ask for. */
-  const asWritten = (guide, s) => !SeedField.own && technicalPrompt.value === technicalPrompt.defaultValue
+  /** Whether it's a character swap (in its tab, or the same with Reference) with just the texts the form wrote,
+   * and no seed of the user's: there may be a result saved for its images (backend/src/swaps.js). With their
+   * own, they get what they ask for. */
+  const asWritten = (guide, s) => guide?.id === "person" && !SeedField.own && technicalPrompt.value === technicalPrompt.defaultValue
     && Guides.fieldsFor(guide, filesOf(s)).every((x) => (guides.fields[x.id] || "") === (guides.auto[x.id] || ""));
 
   form.addEventListener("submit", async (e) => {
@@ -410,26 +422,27 @@
       return;
     }
     if (againstRules(s, guide)) return;
-    // Signed out: a free account first, then back here with the form filled in, to press Generate.
+    const saved = savedFor(s), free = !!saved;
+    // Signed out: a free account first (not for a saved result), then back here with the form filled in, to press Generate.
     const user = API.currentUser();
-    if (!user) {
+    if (!user && !free) {
       keepForm();
       location.href = `signup.html?next=${encodeURIComponent("new-image.html?edit")}`;
       return;
     }
-    if (!priceCents(s) && user.verified === false) {
+    if (!free && !priceCents(s) && user.verified === false) {
       UI.toast("Confirm your email first to make free images. We sent you a link.", "error");
       $("verify").scrollIntoView({ behavior: "smooth", block: "center" });
       API.refreshUser(); // maybe confirmed on another device
       return;
     }
-    if (!hasCredit(s, user) && user.welcome_cents >= priceCents(s)) {
+    if (!free && !hasCredit(s, user) && user.welcome_cents >= priceCents(s)) {
       UI.toast(`Confirm your email first to get your ${UI.money(user.welcome_cents)} of free credit. We sent you a link.`, "error");
       $("verify").scrollIntoView({ behavior: "smooth", block: "center" });
       API.refreshUser();
       return;
     }
-    if (!hasCredit(s, user)) {
+    if (!free && !hasCredit(s, user)) {
       UI.toast(`This image costs ${priceLabel(s.quality, s.size)} and you have ${UI.money(user.credit_cents)}. Add credit${s.reference ? " to generate it" : `, or use ${UI.IMAGE_QUALITY.turbo4.label}, in Advanced settings, for free`}.`, "error");
       openCredit();
       return;
@@ -438,16 +451,18 @@
     btn.disabled = true;
     btn.textContent = "Sending…";
     try {
-      const { images, reference, swap, ...input } = s;
+      const { images, reference, swap: _swap, ...input } = s;
       input.seed = SeedField.value();
       for (const k of ["prompt", "camera_prompt", "technical_prompt"]) input[k] = sent(input[k]);
       // With a guide the backend writes the prompt.
       if (guide) Object.assign(input, { prompt: undefined, guide: { task: guide.id, fields: sentFields(Guides.pick(guide.id, guides.fields, filesOf(s))) } });
-      const r = await API.createImage(input, images, swap && asWritten(guide, s));
+      const r = user ? await API.createImage(input, images, asWritten(guide, s), free)
+        : await API.guestImage({ ...input, prompt: Guides.describe(guide.id, input.guide.fields) }, images, saved.id);
       keepForm(true); // the next image starts from this one: users try variations
       location.href = `requests.html?new=${encodeURIComponent(r.id)}`;
     } catch (err) {
       UI.toast(err.message || "Couldn't add the request.", "error");
+      if (free) loadFreeSwaps(); // maybe it isn't any more
       btn.disabled = false;
       btn.textContent = "Generate";
     }
@@ -513,5 +528,6 @@
   if (!Kept.load() && !API.currentUser()) startImages();
 
   render();
+  loadFreeSwaps();
   describeOwn(); // those added before signing in
 })();
