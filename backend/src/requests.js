@@ -11,6 +11,7 @@ import { checkPrompt } from "./moderation.js";
 import { findImage } from "./library.js";
 import { read as readSettings } from "./settings.js";
 import { savedFor } from "./swaps.js";
+import { savedVideoFor } from "./saved-videos.js";
 import { charge, imagePriceCents, priceCents, tier } from "./credit.js";
 import { ACTIVE, applyJob, cancelJob, endpointFor, endpointOf, jobsInProgress, mediaOf, refreshFromRunpod, runJob, save } from "./runpod.js";
 import { fail, json, newId, now, origin, readJson, sign, verify } from "./util.js";
@@ -77,18 +78,19 @@ export async function upload(request, env) {
 export async function copyUpload(request, env) {
   const user = await requireUser(request, env);
   const body = await readJson(request);
-  let key;
+  let key, swapId = null;
   if (body.library) key = (await findImage(env, String(body.library))).key;
   else if (body.request) {
     const row = await ownRequest(request, env, String(body.request));
     if (mediaOf(row) !== "image" || row.status !== "completed") fail(400, "Only finished images can be used.");
     key = row.video_key;
+    swapId = row.saved_swap; // it may have a saved video (saved-videos.js)
   } else fail(400, "Please choose an image.");
   await checkUploadsToday(env, user);
   const obj = key && await env.BUCKET.get(key);
   if (!obj) fail(404, "This image is no longer stored. Please choose another one.");
   const [type, ext] = body.library ? ["image/jpeg", "jpg"] : ["image/png", "png"];
-  return json({ id: await storeUpload(env, user, obj.body, { type, ext, size: obj.size, libraryId: body.library ? String(body.library) : null }) });
+  return json({ id: await storeUpload(env, user, obj.body, { type, ext, size: obj.size, libraryId: body.library ? String(body.library) : null, swapId }) });
 }
 
 async function checkUploadsToday(env, user) {
@@ -98,13 +100,13 @@ async function checkUploadsToday(env, user) {
   if (day >= limit(env, "MAX_UPLOADS_PER_DAY", 500)) fail(429, "Too many uploads today. Please try again tomorrow.");
 }
 
-/** libraryId: the library image it's a copy of, counted when a request uses it (insertAndRun). */
-async function storeUpload(env, user, data, { type, ext, size, libraryId = null }) {
+/** libraryId: the library image it's a copy of, counted when a request uses it (insert). swapId: the saved swap. */
+async function storeUpload(env, user, data, { type, ext, size, libraryId = null, swapId = null }) {
   const id = newId("up_");
   const key = `uploads/${id}.${ext}`;
   await env.BUCKET.put(key, data, { httpMetadata: { contentType: type } });
-  await env.DB.prepare("INSERT INTO uploads (id, user_id, key, content_type, size, library_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .bind(id, user.id, key, type, size, libraryId, now()).run();
+  await env.DB.prepare("INSERT INTO uploads (id, user_id, key, content_type, size, library_id, swap_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, user.id, key, type, size, libraryId, swapId, now()).run();
   return id;
 }
 
@@ -330,12 +332,13 @@ async function createImage(request, env, user, body) {
   if (!endpoint && !saved) fail(503, "Images aren't available yet.");
 
   const cents = saved ? 0 : imagePriceCents(input);
-  if (!cents) {
-    if (!saved && !user.verified_at) fail(403, "Please confirm your email to make free images. We sent you a link.");
+  if (saved) await checkSavedToday(env, user);
+  else if (!cents) {
+    if (!user.verified_at) fail(403, "Please confirm your email to make free images. We sent you a link.");
     const today = await env.DB.prepare(
       `SELECT COUNT(*) AS n FROM requests WHERE user_id = ? AND media = 'image' AND created_at > ?
-       AND COALESCE(json_extract(payment, '$.cents'), 0) = 0 AND (saved_swap IS NOT NULL) = ?`,
-    ).bind(user.id, now() - 86400e3, saved ? 1 : 0).first("n");
+       AND COALESCE(json_extract(payment, '$.cents'), 0) = 0 AND saved_swap IS NULL`,
+    ).bind(user.id, now() - 86400e3).first("n");
     if (today >= limit(env, "MAX_FREE_IMAGES_PER_DAY", 50))
       fail(429, "You've made a lot of free images today. Please try again tomorrow, or use a paid quality.");
   }
@@ -354,20 +357,46 @@ async function createImage(request, env, user, body) {
   return json(await toApi(env, row));
 }
 
+/** Saved results, images (swaps.js) and videos (saved-videos.js) together, are free but limited per day too. */
+async function checkSavedToday(env, user) {
+  const today = await env.DB.prepare("SELECT COUNT(*) AS n FROM requests WHERE user_id = ? AND created_at > ? AND (saved_swap IS NOT NULL OR saved_video IS NOT NULL)")
+    .bind(user.id, now() - 86400e3).first("n");
+  if (today >= limit(env, "MAX_FREE_IMAGES_PER_DAY", 50)) fail(429, "You've made a lot of free images and videos today. Please try again tomorrow.");
+}
+
+/** POST /api/requests {free: true, image_use: "frames", upload_ids, references}: a video from a first frame
+ * that has a saved one (saved-videos.js), as the form says when its settings and texts are all its own.
+ * Refused, not charged, if there is none (any more). */
+async function createSavedVideo(env, user, body) {
+  const { imageUse, uploadIds, references } = checkImages(body);
+  const ups = await takeUploads(env, user, uploadIds);
+  const saved = imageUse === "frames" && ups.length === 1 && !body.video_upload_id ? await savedVideoFor(env, ups[0]) : null;
+  if (!saved) fail(409, "This video isn't free any more. Please check the price and press Generate again.");
+  await checkSavedToday(env, user);
+  // What the form has chosen, for the details; the length is the video's.
+  const input = { prompt: Guides.find("animate").title, quality: "full", size: "small", aspect_ratio: "image", frames: Math.round(saved.seconds * 24) };
+  const row = newRow(user, { media: "video", input, cents: 0, endpoint: null, imageUse, references, imageUps: ups });
+  row.saved_video = saved.id;
+  await insert(env, row, ups);
+  await giveSaved(env, row, saved);
+  return json(await toApi(env, row));
+}
+
 /** Completes a request with a saved result: a copy, so that it's deleted with the request, and stays if the
  * admins remove theirs. */
 async function giveSaved(env, row, saved) {
   try {
     const obj = await env.BUCKET.get(saved.key);
     if (!obj) throw new Error(`${saved.key} isn't in the bucket`);
-    const key = `images/${row.id}.png`;
-    await env.BUCKET.put(key, obj.body, { httpMetadata: { contentType: "image/png" } });
+    const isVideo = mediaOf(row) === "video";
+    const key = isVideo ? `videos/${row.id}.mp4` : `images/${row.id}.png`;
+    await env.BUCKET.put(key, obj.body, { httpMetadata: { contentType: isVideo ? "video/mp4" : "image/png" } });
     const t = now();
     await save(env, row, { status: "completed", progress: 1, started_at: row.created_at, finished_at: t, video_key: key,
-      output: JSON.stringify({ width: saved.width, height: saved.height }) });
+      output: JSON.stringify({ width: saved.width, height: saved.height, ...(isVideo && { frames: JSON.parse(row.input).frames, seconds: saved.seconds }) }) });
   } catch (e) {
-    await logError(env, "generation", `Couldn't give a saved character swap: ${e.message || e}`, { user_id: row.user_id, request: row.id });
-    await save(env, row, { status: "failed", finished_at: now(), error: "We couldn't make this image. Please try again." });
+    await logError(env, "generation", `Couldn't give a saved ${mediaOf(row)}: ${e.message || e}`, { user_id: row.user_id, request: row.id });
+    await save(env, row, { status: "failed", finished_at: now(), error: `We couldn't make this ${mediaOf(row)}. Please try again.` });
   }
 }
 
@@ -441,6 +470,7 @@ export async function create(request, env) {
   const user = await requireUser(request, env);
   const body = await readJson(request);
   if (body.media === "image") return createImage(request, env, user, body);
+  if (body.free === true) return createSavedVideo(env, user, body);
   const { imageUse: use, uploadIds, references } = checkImages(body);
   const refVideo = checkVideo(body);
   const imageUse = refVideo ? "reference" : use;
@@ -493,6 +523,7 @@ async function toApi(env, row, positions, starting) {
     input, description: Guides.targetScene(input), references, reference_video: parse(row.reference_video),
     image_use: references.length || row.reference_video ? row.image_use || "reference" : null,
     payment: parse(row.payment), output: parse(row.output),
+    ...(row.saved_swap && { swap: row.saved_swap }), // it may have a saved video, free
     expires_at: row.finished_at && !ACTIVE.has(row.status) ? row.finished_at + keepMs(env) : null,
   };
 }

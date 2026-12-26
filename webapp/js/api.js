@@ -48,7 +48,10 @@
  *   deleteRequest(id)                  DELETE /api/requests/:id
  *   videoUrl(request)     -> url       GET    /api/requests/:id/video
  *   freeSwaps()  -> [{ scene, character, aspect }]   GET /api/swaps   (library ids; combinations with a saved result, free; also id, width, height)
- *   guestImage(input, images, swap) -> request, guestImages() -> request[], deleteGuestImage(id)   the free ones of visitors who
+ *   freeVideos() -> [{ id, library | swap, width, height, seconds }]   GET /api/videos   (saved videos, free, by their first frame:
+ *                                                  a library image or a saved swap; backend/src/saved-videos.js)
+ *   saveVideo(first, video), deleteSavedVideo(id), savedVideoUrl(id)   admins (the videos are public)
+ *   guestImage(input, images, swap), guestVideo(id, frame) -> request, guestRequests() -> request[], deleteGuestRequest(id)   the free ones of visitors who
  *                                                  aren't signed in: kept in this browser only, 24 h, with guest: true
  *   listSwaps, saveSwap({scene, character, image, thumb}), deleteSwap(id), swapUrl(id, which)   the saved results of character
  *                                                  swaps (admins; /api/admin/swaps, backend/src/swaps.js; the pictures are public, /api/swaps/:id/image|thumb)
@@ -100,12 +103,21 @@ const API = (() => {
     else localStorage.removeItem(USER);
   }
 
-  // The free images of visitors who aren't signed in (guestImage).
+  // The free images and videos of visitors who aren't signed in (guestImage, guestVideo).
   const GUEST = "naturalai.guest", GUEST_MS = 24 * 3600e3, MAX_GUEST = 50;
   const guest = () => {
     try { return JSON.parse(localStorage.getItem(GUEST) || "[]").filter((r) => r.expires_at > Date.now()); } catch { return []; }
   };
   const setGuest = (rs) => (rs.length ? localStorage.setItem(GUEST, JSON.stringify(rs.slice(0, MAX_GUEST))) : localStorage.removeItem(GUEST));
+
+  function addGuest(details) {
+    const t = Date.now();
+    const r = { id: `g_${t.toString(36)}${Math.random().toString(36).slice(2, 8)}`, guest: true, status: "completed", progress: 1,
+      created_at: t, started_at: t, finished_at: t, expires_at: t + GUEST_MS, reference_video: null,
+      payment: { amount: 0, cents: 0, method: "credit" }, ...details };
+    setGuest([r, ...guest()]);
+    return r;
+  }
 
   async function call(method, path, body) {
     const opts = { method, headers: {}, credentials: "same-origin" };
@@ -256,11 +268,11 @@ const API = (() => {
 
     // The images go first (sendFile), then the request with the uploads' ids.
     async createRequest(form) {
-      const { images, image_use, video, ...input } = form;
+      const { images, image_use, video, free, ...input } = form; // free: shown as free, so never charged
       const ups = await Promise.all([...images, ...(video ? [video] : [])].map(sendFile));
       const references = images.map(({ name, width, height, thumb }) => ({ name, width, height, thumb }));
       const ids = ups.map((u) => u.id);
-      const body = { input, image_use, upload_ids: ids.slice(0, images.length), references };
+      const body = { input, image_use, upload_ids: ids.slice(0, images.length), references, ...(free && { free }) };
       if (video) {
         const { name, width, height, seconds, thumb } = video;
         Object.assign(body, { video_upload_id: ids[images.length], reference_video: { name, width, height, seconds, thumb } });
@@ -308,28 +320,51 @@ const API = (() => {
       return call("GET", "/api/swaps");
     },
 
+    async freeVideos() {
+      return call("GET", "/api/videos");
+    },
+
+    savedVideoUrl(id) {
+      return `/api/videos/${encodeURIComponent(id)}/video`;
+    },
+
+    /** first: { library: id } or { swap: id }; video: { file, width, height, seconds }. */
+    async saveVideo(first, { file, width, height, seconds }) {
+      return call("POST", `/api/admin/videos?${new URLSearchParams({ ...first, width, height, seconds })}`, file);
+    },
+
+    async deleteSavedVideo(id) {
+      await call("DELETE", `/api/admin/videos/${encodeURIComponent(id)}`);
+    },
+
     /** A saved result for a visitor who isn't signed in: nothing is sent to the server. swap: its id. */
     async guestImage(input, images, swap) {
       const s = (await this.freeSwaps()).find((x) => x.id === swap);
       if (!s) throw new Error("This image isn't free any more. Please check the price and press Generate again.");
-      const t = Date.now();
-      const r = { id: `g_${t.toString(36)}${Math.random().toString(36).slice(2, 8)}`, guest: true, swap, media: "image", status: "completed", progress: 1,
-        created_at: t, started_at: t, finished_at: t, expires_at: t + GUEST_MS, input, image_use: "reference",
-        references: images.map(({ name, width, height }) => ({ name, width, height })), reference_video: null,
-        payment: { amount: 0, cents: 0, method: "credit" }, output: { width: s.width, height: s.height } };
-      setGuest([r, ...guest()]);
-      return r;
+      return addGuest({ media: "image", swap, input, image_use: "reference",
+        references: images.map(({ name, width, height }) => ({ name, width, height })), output: { width: s.width, height: s.height } });
     },
 
-    /** Without those whose result the admins have deleted since. */
-    async guestImages() {
+    /** The same with a saved video. frame: its first frame, { name, width, height, thumb }, with the thumb's address. */
+    async guestVideo(id, frame) {
+      const v = (await this.freeVideos()).find((x) => x.id === id);
+      if (!v) throw new Error("This video isn't free any more. Please check the price and press Generate again.");
+      const frames = Math.round(v.seconds * 24);
+      // As the backend's for signed-in users (requests.js, createSavedVideo).
+      return addGuest({ media: "video", saved_video: id, image_use: "frames", references: [frame],
+        input: { prompt: "Bring the image to life", quality: "full", size: "small", aspect_ratio: "image", frames },
+        output: { width: v.width, height: v.height, frames, seconds: v.seconds } });
+    },
+
+    /** Without those whose result the admins have deleted since. An image that has a saved video, with its id: `video`. */
+    async guestRequests() {
       if (!guest().length) return [];
-      const ids = new Set((await this.freeSwaps()).map((x) => x.id));
-      setGuest(guest().filter((r) => ids.has(r.swap)));
-      return guest();
+      const [swaps, videos] = await Promise.all([this.freeSwaps(), this.freeVideos()]);
+      setGuest(guest().filter((r) => (r.media === "video" ? videos.some((x) => x.id === r.saved_video) : swaps.some((x) => x.id === r.swap))));
+      return guest().map((r) => (r.media === "image" ? { ...r, video: videos.find((x) => x.swap === r.swap)?.id } : r));
     },
 
-    deleteGuestImage(id) {
+    deleteGuestRequest(id) {
       setGuest(guest().filter((r) => r.id !== id));
     },
 
@@ -383,6 +418,7 @@ const API = (() => {
     },
 
     videoUrl(r) {
+      if (r.guest) return this.savedVideoUrl(r.saved_video);
       return `/api/requests/${encodeURIComponent(r.id)}/video`;
     },
 

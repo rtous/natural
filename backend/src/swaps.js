@@ -5,6 +5,7 @@
 
 import { requireAdmin } from "./admin.js";
 import { findImage, jpegPart, MAX_THUMB_BYTES } from "./library.js";
+import { deleteFiles as deleteVideoFiles } from "./saved-videos.js";
 import { fail, json, newId, now } from "./util.js";
 
 const MAX_BYTES = 12 * 1024 * 1024; // a png of 1344x768 is ~2 MB
@@ -33,7 +34,7 @@ export async function list(request, env) {
 }
 
 /** POST /api/admin/swaps, multipart: scene and character (library ids), image (PNG) and thumb (JPEG).
- * Replaces the one the combination had in that shape. */
+ * Replaces the one the combination had in that shape, whose saved video goes too: its first frame was that one. */
 export async function put(request, env) {
   await requireAdmin(request, env);
   if (!(request.headers.get("content-type") || "").startsWith("multipart/form-data")) fail(415, "Expected a form.");
@@ -56,13 +57,16 @@ export async function put(request, env) {
     env.BUCKET.put(row.thumb_key, thumb.bytes, { httpMetadata: { contentType: "image/jpeg" } })]);
   const old = env.DB.prepare("SELECT key, thumb_key FROM swaps WHERE scene_id = ? AND character_id = ? AND aspect = ?").bind(scene.id, character.id, aspect);
   const cols = Object.keys(row);
-  const [{ results: replaced }] = await env.DB.batch([old,
+  const oldVideo = env.DB.prepare(`DELETE FROM videos WHERE swap_id IN
+    (SELECT id FROM swaps WHERE scene_id = ? AND character_id = ? AND aspect = ?) RETURNING key`).bind(scene.id, character.id, aspect);
+  const [{ results: videos }, { results: replaced }] = await env.DB.batch([oldVideo, old,
     env.DB.prepare(`INSERT OR REPLACE INTO swaps (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).bind(...Object.values(row))]);
   await deleteFiles(env, replaced);
+  await deleteVideoFiles(env, videos);
   return json(toApi({ ...row, scene_name: scene.name, character_name: character.name }));
 }
 
-async function find(env, id) {
+export async function find(env, id) {
   const row = await env.DB.prepare("SELECT * FROM swaps WHERE id = ?").bind(id).first();
   if (!row) fail(404, "This result doesn't exist (any more).");
   return row;
@@ -70,12 +74,15 @@ async function find(env, id) {
 
 const deleteFiles = async (env, rows) => { if (rows.length) await env.BUCKET.delete(rows.flatMap((r) => [r.key, r.thumb_key])); };
 
-/** DELETE /api/admin/swaps/:id. Users who were given it keep their copy. */
+/** DELETE /api/admin/swaps/:id, with its saved video. Users who were given it keep their copy. */
 export async function remove(request, env, id) {
   await requireAdmin(request, env);
   const row = await find(env, id);
-  await env.DB.prepare("DELETE FROM swaps WHERE id = ?").bind(row.id).run();
+  const [{ results: videos }] = await env.DB.batch([
+    env.DB.prepare("DELETE FROM videos WHERE swap_id = ? RETURNING key").bind(row.id),
+    env.DB.prepare("DELETE FROM swaps WHERE id = ?").bind(row.id)]);
   await deleteFiles(env, [row]);
+  await deleteVideoFiles(env, videos);
   return json({ ok: true });
 }
 
@@ -88,10 +95,14 @@ export async function image(request, env, id, which) {
     "content-length": String(obj.size), "cache-control": "private, max-age=604800" } });
 }
 
-/** Deletes a library image's saved results: it's being deleted (library.js). */
+/** Deletes a library image's saved results, and the videos that start from it or from them: it's being deleted (library.js). */
 export async function removeOf(env, libraryId) {
-  const { results } = await env.DB.prepare("DELETE FROM swaps WHERE scene_id = ?1 OR character_id = ?1 RETURNING key, thumb_key").bind(libraryId).all();
-  await deleteFiles(env, results);
+  const [{ results: videos }, { results: swaps }] = await env.DB.batch([
+    env.DB.prepare(`DELETE FROM videos WHERE library_id = ?1
+      OR swap_id IN (SELECT id FROM swaps WHERE scene_id = ?1 OR character_id = ?1) RETURNING key`).bind(libraryId),
+    env.DB.prepare("DELETE FROM swaps WHERE scene_id = ?1 OR character_id = ?1 RETURNING key, thumb_key").bind(libraryId)]);
+  await deleteFiles(env, swaps);
+  await deleteVideoFiles(env, videos);
 }
 
 /** GET /api/swaps: the combinations that have a saved result, so that the form shows them as free, and gives

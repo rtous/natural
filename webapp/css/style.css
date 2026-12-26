@@ -340,7 +340,7 @@ fieldset { border: 0; padding: 0; margin: 0; }
 @media (max-width: 560px) { .lib-describe-row { flex-direction: column; align-items: stretch; } .lib-describe-row img { width: 100%; max-height: 180px; } }
 .lib-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .lib-item.busy .lib-thumb { animation: pulse 1.4s ease-in-out infinite; }
-#lib-add.disabled, #swap-upload.disabled { opacity: .5; pointer-events: none; }
+#lib-add.disabled, #swap-upload.disabled, #video-upload.disabled { opacity: .5; pointer-events: none; }
 #lib-empty { margin-top: 18px; cursor: default; }
 .mine-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 14px; max-height: 60vh; overflow-y: auto; }
 .mine-item { display: flex; flex-direction: column; gap: 4px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--text); cursor: pointer; overflow: hidden; text-align: left; font: inherit; }

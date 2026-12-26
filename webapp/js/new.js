@@ -378,6 +378,22 @@
 
   form.addEventListener("change", render);
 
+  // ---------------------------------------------------------------- saved videos
+  // For some first frames there is a saved video (backend/src/saved-videos.js): given at once, free, if
+  // everything else is as the form had it: no last frame, and its own settings, texts and random seed.
+  let freeVideos = [];
+  const loadFreeVideos = () => API.freeVideos().then((x) => { freeVideos = x; render(); }, (e) => console.warn("Free videos:", e));
+  const isDefault = (name) => form.querySelector(`input[name="${name}"]:checked`).defaultChecked;
+  function savedFor(s) {
+    const source = images[0]?.source;
+    if (s.imageUse !== "frames" || !source || images[1]) return null;
+    const guide = guideFor(s);
+    if (guide?.id !== "animate" || SeedField.own || !["quality", "size", "length", "framing"].every(isDefault)
+      || [audioPrompt, cameraAngle, technicalPrompt].some((x) => x.value !== x.defaultValue)
+      || guide.fields.some((x) => (guides.fields[x.id] || "") !== (guides.auto[x.id] || ""))) return null;
+    return freeVideos.find((x) => (source.library ? x.library === source.library : source.swap && x.swap === source.swap)) || null;
+  }
+
   // ---------------------------------------------------------------- render
   /** A tip when the prompt and the images don't go together, or null. */
   function promptHint(s) {
@@ -546,6 +562,8 @@
 
     const input = toInput(s);
     const user = API.currentUser();
+    const saved = savedFor(s);
+    if (saved) $("sum-time").textContent = "Ready at once";
     const price = Pricing.fmt(Pricing.price(input));
     // Credit: shown at the top for signed-in users; the price comes out of it.
     $("credit").hidden = !user;
@@ -557,9 +575,9 @@
       $("verify-credit").textContent = user.welcome_cents ? ` to get your ${UI.money(user.welcome_cents)} of free credit` : "";
     }
     const short = !!user && !hasCredit(input, user);
-    $("sum-price").innerHTML = `<b>${price}</b> <span class="${short ? "warn-text" : "muted"} small">${
+    $("sum-price").innerHTML = saved ? "<b>Free</b>" : `<b>${price}</b> <span class="${short ? "warn-text" : "muted"} small">${
       short ? '· not enough credit · <button type="button" class="link-btn" id="price-add">Add credit</button>' : "from your credit"}</span>`;
-    $("sum-pay-note").hidden = !!user;
+    $("sum-pay-note").hidden = !!user || !!saved; // a saved one needs no account
   }
 
   const priceCents = (input) => Math.round(Pricing.price(input) * 100);
@@ -670,7 +688,8 @@
     const imagesOk = s.imageUse !== "frames" || !!images[0]; // a last frame needs a first one
     $("err-image").hidden = imagesOk;
     const guide = guideFor(s);
-    const problem = guide && Guides.problem(guide.id, guides.fields, filesOf(s));
+    const saved = savedFor(s);
+    const problem = guide && !saved && Guides.problem(guide.id, guides.fields, filesOf(s));
     $("err-prompt").textContent = "Please write a prompt.";
     $("err-prompt").hidden = !!(guide || s.prompt);
     $("err-guide").hidden = !problem;
@@ -690,25 +709,26 @@
       image_use: s.imageUse,
       images: images.filter(Boolean).map(({ url, ...i }) => i),
       video: s.withVideo ? video : null,
+      free: !!saved,
     };
 
-    // Signed out: a free account first (where the video's progress and download will be), then
-    // back here with the form filled in, to press Generate.
+    // Signed out: a free account first (where the video's progress and download will be), but not for a
+    // saved video. Then back here with the form filled in, to press Generate.
     const user = API.currentUser();
-    if (!user) {
+    if (!user && !saved) {
       keepForm();
       location.href = `signup.html?next=${encodeURIComponent("new.html?edit")}`;
       return;
     }
     // Not enough credit: buy some first. The form is kept, so the user comes back from Stripe to it.
     // With the free credit still to come, that's what to do first.
-    if (!hasCredit(toInput(s), user) && user.welcome_cents >= priceCents(toInput(s))) {
+    if (!saved && !hasCredit(toInput(s), user) && user.welcome_cents >= priceCents(toInput(s))) {
       UI.toast(`Confirm your email first to get your ${UI.money(user.welcome_cents)} of free credit. We sent you a link.`, "error");
       $("verify").scrollIntoView({ behavior: "smooth", block: "center" });
       API.refreshUser(); // maybe confirmed on another device
       return;
     }
-    if (!hasCredit(toInput(s), user)) {
+    if (!saved && !hasCredit(toInput(s), user)) {
       UI.toast(`This video costs ${Pricing.fmt(Pricing.price(toInput(s)))} and you have ${UI.money(user.credit_cents)}. Add credit to generate it.`, "error");
       openCredit();
       return;
@@ -718,11 +738,14 @@
     btn.textContent = "Sending…";
     try {
       if (request.video) request.video = await RefVideo.trim(request.video, s.frames);
-      const r = await API.createRequest(request);
+      const [{ name, width, height, source } = {}] = request.images;
+      const r = user ? await API.createRequest(request)
+        : await API.guestVideo(saved.id, { name, width, height, thumb: source.library ? API.libraryUrl(source.library, "thumb") : API.swapUrl(source.swap, "thumb") });
       keepForm(true); // the next video starts from this one: users try variations
       location.href = `requests.html?new=${encodeURIComponent(r.id)}`;
     } catch (err) {
       UI.toast(err.message || "Couldn't add the request.", "error");
+      if (saved) loadFreeVideos(); // maybe it isn't any more
       btn.disabled = false;
       btn.textContent = "Generate";
     }
@@ -795,7 +818,7 @@
       if (!r) return UI.toast("That image is no longer available.", "error");
       form.querySelector('input[name="use"][value="frames"]').checked = true;
       images[1] = null; // a second image kept from the last form isn't this video's last frame
-      return Refs.mineFile(r).then((f) => loadFile(0, f, { request: r.id }, Refs.madeFrom(r)));
+      return Refs.mineFile(r).then((f) => loadFile(0, f, Refs.mineSource(r), Refs.madeFrom(r)));
     }).catch((err) => UI.toast(err.message || "Couldn't load your image.", "error"));
   }
 
@@ -805,5 +828,6 @@
   });
 
   render();
+  loadFreeVideos();
   describeOwn(); // those added before signing in
 })();

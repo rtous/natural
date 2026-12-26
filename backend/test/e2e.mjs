@@ -1901,7 +1901,7 @@ await check("character swaps: results saved by admins, given free instead of gen
   assert.equal(uses(), used + 1);
   const listed = (await u("GET", "/api/requests")).data[0];
   assert.equal(listed.id, r.id);
-  assert.ok(!JSON.stringify(listed).includes(saved.id));
+  assert.equal(listed.swap, saved.id); // for its saved video, if it has one
   const file = await u("GET", `/api/requests/${r.id}/image`);
   assert.deepEqual([file.status, file.headers.get("content-type"), file.headers.get("content-length")], [200, "image/png", "200"]);
   assert.deepEqual(sql(`SELECT upload_key, upload_key_2 FROM requests WHERE id = '${r.id}'`), [{ upload_key: null, upload_key_2: null }]);
@@ -1952,6 +1952,86 @@ await check("character swaps: results saved by admins, given free instead of gen
   assert.equal((await set({ swap_scene: scene, swap_character: third })).data.swap_character, third);
   assert.equal((await set({ swap_scene: "", swap_character: "" })).data.swap_scene, "");
   for (const id of [scene, third]) await admin("DELETE", `/api/library/${id}`);
+});
+
+await check("saved videos: from a library image or a saved swap as first frame, free; gone with their image", async () => {
+  const admin = await libAdmin("savedvideos"), u = client(), anon = client();
+  await u("POST", "/api/auth/signup", { name: "svuser", email: "svuser" + email, password: "12345678" });
+  setCredit("svuser" + email, 0);
+  const add = async () => (await admin("POST", "/api/library", libForm())).data.id;
+  const [scene, character] = [await add(), await add()];
+  const png = new Uint8Array(200).fill(1);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 5, 64, 0, 0, 3, 0]);
+  const saveSwap = async () => {
+    const f = new FormData();
+    f.append("scene", scene); f.append("character", character);
+    f.append("image", new Blob([png], { type: "image/png" }), "image.png");
+    f.append("thumb", new Blob([jpegOf(480, 270)], { type: "image/jpeg" }), "thumb.jpg");
+    return (await admin("POST", "/api/admin/swaps", f)).data.id;
+  };
+  const swap = await saveSwap();
+  const mp4 = new Uint8Array(300).fill(7);
+  mp4.set([0, 0, 0, 24, ...new TextEncoder().encode("ftypisom")]);
+  const save = (c, first, { body = mp4, type = "video/mp4", size = "width=544&height=320&seconds=5.17" } = {}) =>
+    c("POST", `/api/admin/videos?${first}&${size}`, body, { "content-type": type });
+  // Only admins, and only what it should be.
+  assert.equal((await save(anon, `library=${scene}`)).status, 401);
+  assert.equal((await save(u, `library=${scene}`)).status, 403);
+  assert.equal((await save(admin, "library=li_none")).status, 404);
+  assert.equal((await save(admin, `library=${scene}&swap=${swap}`)).status, 400);
+  assert.equal((await save(admin, `library=${scene}`, { size: "width=0&height=320&seconds=5" })).status, 400);
+  assert.equal((await save(admin, `library=${scene}`, { type: "image/png" })).status, 415);
+  assert.equal((await save(admin, `library=${scene}`, { body: new Uint8Array(300) })).status, 415);
+  const old = (await save(admin, `library=${scene}`)).data;
+  const lib = (await save(admin, `library=${scene}`)).data; // in its place
+  const sw = (await save(admin, `swap=${swap}`)).data;
+  assert.deepEqual([lib.library, lib.swap, sw.library, sw.swap, sw.seconds], [scene, null, null, swap, 5.2]);
+  const listed = async () => (await anon("GET", "/api/videos")).data.map((x) => x.id).sort();
+  assert.deepEqual(await listed(), [lib.id, sw.id].sort());
+  assert.ok(!inBucket(`saved-videos/${old.id}.mp4`) && inBucket(`saved-videos/${lib.id}.mp4`));
+  const file = await anon("GET", `/api/videos/${lib.id}/video`);
+  assert.deepEqual([file.status, file.headers.get("content-type"), file.headers.get("content-length")], [200, "video/mp4", "300"]);
+
+  const jobs = async () => (await (await fetch(FAKE + "/_jobs")).json()).length;
+  const sent = await jobs();
+  const upload = async (source) => (await u("POST", "/api/uploads", source)).data.id;
+  const ask = (upload_ids, over = {}) => u("POST", "/api/requests", { free: true, image_use: "frames", upload_ids, references: upload_ids.map(() => REF), input: {}, ...over });
+  // From the library image: no credit and no confirmed email needed.
+  const r = await ask([await upload({ library: scene })]);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual([r.data.media, r.data.status, r.data.payment.cents, r.data.output], ["video", "completed", 0, { width: 544, height: 320, frames: 125, seconds: 5.2 }]);
+  assert.equal((await u("GET", `/api/requests/${r.data.id}/video`)).headers.get("content-length"), "300");
+  // From the user's copy of the saved swap.
+  const image = (await u("POST", "/api/requests", { media: "image", swap: true, free: true, image_use: "reference",
+    upload_ids: [await upload({ library: scene }), await upload({ library: character })], references: [REF, REF],
+    input: { quality: "max", size: "large", aspect_ratio: "landscape", guide: { task: "person", fields: { old: "the woman", who2: "A woman." } } } })).data;
+  assert.deepEqual([image.status, image.swap], ["completed", swap]);
+  assert.equal((await ask([await upload({ request: image.id })])).data.output.seconds, 5.2);
+  // Not saved for that frame, with a last frame, or as a reference: refused, not charged.
+  assert.equal((await ask([await upload({ library: character })])).status, 409);
+  assert.equal((await ask([await upload({ library: scene }), await upload({ library: scene })])).status, 409);
+  assert.equal((await ask([await upload({ library: scene })], { image_use: "reference" })).status, 409);
+  assert.equal(await jobs(), sent); // nothing was generated
+  // Without `free`, a new one, at its price.
+  const paid = { free: undefined, input: { quality: "full", size: "small", aspect_ratio: "image", frames: 124, prompt: "She smiles." } };
+  assert.equal((await ask([await upload({ library: scene })], paid)).status, 402);
+  setCredit("svuser" + email, 1000);
+  assert.equal((await ask([await upload({ library: scene })], paid)).data.payment.cents, 129);
+  assert.equal(await jobs(), sent + 1);
+
+  // Replacing the swap's picture, or deleting an image, deletes the video; the users' copies stay.
+  await saveSwap();
+  assert.deepEqual(await listed(), [lib.id]);
+  assert.ok(!inBucket(`saved-videos/${sw.id}.mp4`));
+  assert.equal((await admin("DELETE", `/api/library/${scene}`)).status, 200);
+  assert.deepEqual(await listed(), []);
+  assert.ok(!inBucket(`saved-videos/${lib.id}.mp4`));
+  assert.equal((await u("GET", `/api/requests/${r.data.id}/video`)).status, 200);
+  const last = (await save(admin, `library=${character}`)).data;
+  assert.equal((await u("DELETE", `/api/admin/videos/${last.id}`)).status, 403);
+  assert.equal((await admin("DELETE", `/api/admin/videos/${last.id}`)).status, 200);
+  assert.equal((await admin("DELETE", `/api/admin/videos/${last.id}`)).status, 404);
+  await admin("DELETE", `/api/library/${character}`);
 });
 
 await check("age confirmation: on every page but the legal ones, before the page's content", async () => {

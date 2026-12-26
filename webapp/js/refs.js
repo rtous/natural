@@ -82,6 +82,8 @@ const Refs = (() => {
     return new File([blob], name, { type: blob.type || fallbackType });
   }
   const mineFile = (r) => asFile(API.imageUrl(r, true), imageName(r), "image/png", "Couldn't load that image. It may have been deleted.");
+  /** swap: the saved swap it's a copy of, if any (it may have a saved video, js/new.js). */
+  const mineSource = (r) => ({ request: r.id, ...(r.swap && { swap: r.swap }) });
   const libraryFile = (item) => asFile(API.libraryUrl(item.id), item.name, "image/jpeg", "Couldn't load that image.");
 
   // ---------------------------------------------------------------- the dialog
@@ -161,7 +163,7 @@ const Refs = (() => {
     note: 'Images you made with <a href="new-image.html">New image</a>. They\'re kept for 24 hours after they\'re made.',
     empty: 'You have no images yet. <a href="new-image.html">Make one</a>, then come back here.',
     load: async () => (await API.listRequests()).filter(isImage),
-    thumb: (r) => API.imageUrl(r, true), label: (r) => r.input.prompt || "", toFile: mineFile, source: (r) => ({ request: r.id }),
+    thumb: (r) => API.imageUrl(r, true), label: (r) => r.input.prompt || "", toFile: mineFile, source: mineSource,
   }, onFile);
 
   /** The user's own finished videos (signed in only), for the Video editor. A video has no picture of
@@ -180,5 +182,5 @@ const Refs = (() => {
     },
   }, onFile);
 
-  return { prepare, scaled, showUploads, allowed, describe, isDescribing, madeFrom, isImage, imageName, mineFile, libraryFile, library, mine, myVideos };
+  return { prepare, scaled, showUploads, allowed, describe, isDescribing, madeFrom, isImage, imageName, mineFile, mineSource, libraryFile, library, mine, myVideos };
 })();

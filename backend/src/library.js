@@ -131,7 +131,7 @@ export async function update(request, env, id) {
   return json(toApi(await findImage(env, row.id)));
 }
 
-/** DELETE /api/library/:id, with its saved character swaps (swaps.js). Admins only. */
+/** DELETE /api/library/:id, with its saved character swaps and videos (swaps.js). Admins only. */
 export async function remove(request, env, id) {
   await requireAdmin(request, env);
   const row = await findImage(env, id);

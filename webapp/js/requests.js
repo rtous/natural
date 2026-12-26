@@ -1,5 +1,5 @@
 // The "My requests" page: the user's requests, their status, download and cancel. For visitors who aren't
-// signed in, the free images this browser keeps (js/api.js, guestImage); they stay in the list if they sign up.
+// signed in, the free images and videos this browser keeps (js/api.js, guestImage and guestVideo); they stay in the list if they sign up.
 (() => {
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
@@ -18,7 +18,7 @@
   const GROUP = { queued: "active", running: "active", completed: "completed", failed: "ended", cancelled: "ended" };
 
   if (newId) {
-    UI.toast(newId.startsWith("g_") ? "Your image is ready." : "Request added to the queue.", "ok");
+    UI.toast(newId.startsWith("g_") ? "It's ready." : "Request added to the queue.", "ok");
     history.replaceState(null, "", "requests.html");
   }
   // What the worker is doing, from the endpoint's progress updates (runpod/README.md#progress).
@@ -95,6 +95,8 @@
     if (r.status === "completed") a.push(`<button class="btn btn-primary btn-sm" data-act="download">⬇ Download</button>`);
     if (r.status === "completed" && r.media === "image" && !r.guest)
       a.push(`<a class="btn btn-ghost btn-sm" href="new.html?image=${encodeURIComponent(r.id)}" title="A new video that starts from this image">🎬 Make a video</a>`);
+    // A free image got without an account: only if there is a saved video that starts from it, given at once.
+    if (r.guest && r.video) a.push(`<button class="btn btn-ghost btn-sm" data-act="video">🎬 Make a video</button>`);
     if (r.status === "queued" || r.status === "running") a.push(`<button class="btn btn-ghost btn-sm danger" data-act="cancel">Cancel</button>`);
     if (["completed", "failed", "cancelled"].includes(r.status)) a.push(`<button class="btn btn-ghost btn-sm" data-act="delete" title="Remove from the list">Remove</button>`);
     return a.join("");
@@ -174,7 +176,7 @@
   async function refresh() {
     const user = API.currentUser();
     try {
-      const [own, guest] = await Promise.all([user ? API.listRequests() : [], API.guestImages().catch(() => [])]);
+      const [own, guest] = await Promise.all([user ? API.listRequests() : [], API.guestRequests().catch(() => [])]);
       items = [...own, ...guest].sort((a, b) => b.created_at - a.created_at);
     } catch (e) {
       if (user && !API.currentUser()) return location.reload(); // the session expired
@@ -232,8 +234,19 @@
       }
       return refresh().then(UI.refreshNavBadge);
     }
+    if (act === "video") {
+      btn.disabled = true;
+      try {
+        await API.guestVideo(r.video, { name: "Your image", ...r.output, thumb: API.swapUrl(r.swap, "thumb") });
+        UI.toast("Your video is ready.", "ok");
+      } catch (err) {
+        UI.toast(err.message, "error");
+      }
+      await refresh();
+      return scrollTo({ top: 0, behavior: "smooth" }); // it's the first one
+    }
     if (act === "delete") {
-      if (r.guest) API.deleteGuestImage(r.id);
+      if (r.guest) API.deleteGuestRequest(r.id);
       else await API.deleteRequest(r.id);
       UI.toast("Removed.");
       return refresh();

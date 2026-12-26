@@ -9,6 +9,7 @@ import { add as libraryAdd, image as libraryImage, list as libraryList, remove a
 import { cancel, copyUpload, create, cron, file, list, remove, upload, video, webhook } from "./requests.js";
 import { get as settingsGet, update as settingsUpdate, uploadsScript } from "./settings.js";
 import { combinations as swapCombinations, image as swapImage, list as swapList, put as swapPut, remove as swapRemove } from "./swaps.js";
+import { list as videoList, put as videoPut, remove as videoRemove, video as savedVideo } from "./saved-videos.js";
 import { checkout as creditCheckout, packs as creditPacks, webhook as stripeWebhook } from "./stripe.js";
 import { HttpError, json } from "./util.js";
 import { visit } from "./visits.js";
@@ -48,6 +49,10 @@ const ROUTES = [
   ["GET", "/api/admin/stats", adminStats],
   ["GET", "/api/swaps", swapCombinations],
   ["GET", `/api/swaps/${ID}/(image|thumb)`, swapImage],
+  ["GET", "/api/videos", videoList],
+  ["GET", `/api/videos/${ID}/video`, savedVideo],
+  ["POST", "/api/admin/videos", videoPut],
+  ["DELETE", `/api/admin/videos/${ID}`, videoRemove],
   ["GET", "/api/admin/swaps", swapList],
   ["POST", "/api/admin/swaps", swapPut],
   ["DELETE", `/api/admin/swaps/${ID}`, swapRemove],
