@@ -99,8 +99,9 @@ globalThis.Guides = (() => {
   // ---------------------------------------------------------------- the guides
   // when(files): files = { use: "reference" | "frames" | null, images: 0..2, video: true | false, still }.
   // still: true for an image (New image), where "What happens?" can be left empty.
-  // A field with notStill isn't asked for an image. In New image a field can start filled in: with
-  // the library's description of the image `from` (0 the first), or else with the text `still`.
+  // A field with notStill isn't asked for an image. A field can start filled in (autofill, below): with
+  // the description of the file `from` (0 the first image, "video" the video), or else, in New image,
+  // with the text `still`.
   // build(f, ctx): f = the fields' texts; ctx = { frames, images }. `full`: much better at Full quality.
   const refs = (images, video) => (x) => x.use === "reference" && x.images === images && x.video === video;
   const LIST = [
@@ -152,9 +153,9 @@ globalThis.Guides = (() => {
     {
       id: "motion", title: "Copy the movement", desc: "The character of image 1 moves like the person in the video.",
       when: (x) => x.use === "reference" && x.images > 0 && x.video,
-      fields: [WHO, { id: "move", label: "What movement is in video 1?", hint: "Every movement, in order.", long: true,
+      fields: [{ ...WHO, from: 0 }, { id: "move", label: "What movement is in video 1?", hint: "Every movement, in order.", long: true,
           placeholder: "raises both arms high, opens them wide to the sides, then squats down" },
-        { id: "place", label: "Where does it happen now?", labelTwo: "What place is in image 2?", placeholder: "a sunny meadow with flowers, full body, static camera" }],
+        { id: "place", from: 1, label: "Where does it happen now?", labelTwo: "What place is in image 2?", placeholder: "a sunny meadow with flowers, full body, static camera" }],
       build: (f, { images }) => {
         const place = images > 1 ? `the place of <Picture 2>: ${phrase(f.place)}` : phrase(f.place);
         return {
@@ -172,7 +173,7 @@ globalThis.Guides = (() => {
     {
       id: "replace", title: "Replace the person in the video", desc: "The video stays the same, with the character of image 1 in it.",
       when: refs(1, true), full: true,
-      fields: [WHO, { ...WHO, id: "old", label: "Who is replaced in video 1?", hint: "How they look in the video, and where they are.", placeholder: "the young woman with short black hair and a black top, sitting at the table" }],
+      fields: [{ ...WHO, from: 0 }, { ...WHO, id: "old", from: "video", label: "Who is replaced in video 1?", hint: "How they look in the video, and where they are.", placeholder: "the young woman with short black hair and a black top, sitting at the table" }],
       build: (f) => ({
         subjects: [`<Subject 1> is the character from <Picture 1>: ${phrase(f.who)}.`,
           `<Subject 2> is the person in <Video 1>: ${phrase(f.old)}. Their position, pose, motion and framing stay from <Video 1>.`,
@@ -187,7 +188,7 @@ globalThis.Guides = (() => {
     {
       id: "edit", title: "Change something in the video", desc: "The same video with one thing different: the style, the clothes, the background…",
       when: refs(0, true), full: true,
-      fields: [{ id: "scene", label: "What is in video 1?", placeholder: "a man in a white t-shirt dancing in an empty grey studio" },
+      fields: [{ id: "scene", from: "video", label: "What is in video 1?", placeholder: "a man in a white t-shirt dancing in an empty grey studio" },
         { id: "change", label: "What should change?", long: true, placeholder: "The studio becomes a snowy forest at night, lit by the moon." }],
       build: (f) => ({
         subjects: [`<Subject 1> is the content of <Video 1>: ${phrase(f.scene)}.`, "<Video 1> is the source video for the target video edit."],
@@ -251,6 +252,22 @@ globalThis.Guides = (() => {
   const isOptional = (field, files) => !!(field.optional || (files.still && field.id === "action"));
   /** The fields a guide asks for with these files. */
   const fieldsFor = (g, files) => g.fields.filter((x) => !(x.notStill && files.still));
+
+  /** The texts a guide's fields start with, by field. described: the files with a description, as
+   * { file: 0 | 1 | "video", name, text, own }. It goes in the field that asks about that file (`from`);
+   * without one, a file of the user's own (`own`) goes in the target scene's, "What happens?". */
+  function startTexts(g, files, described) {
+    const fields = fieldsFor(g, files);
+    return Object.fromEntries(fields.map((x) => {
+      const given = described.filter((d) => d.text && (x.from === d.file
+        || (x.id === "action" && d.own && !fields.some((y) => y.from === d.file))));
+      // Two in one field: each with its file's name, and room for both.
+      const text = given.length < 2 ? given[0]?.text
+        : given.map((d) => `${d.name}: ${d.text.slice(0, Math.floor(MAX_FIELD / given.length) - d.name.length - 3)}`).join(" ");
+      return [x.id, text || (files.still && x.still) || ""];
+    }));
+  }
+
   const find = (id) => LIST.find((g) => g.id === id && !g.off) || null;
 
   return {
@@ -263,6 +280,16 @@ globalThis.Guides = (() => {
     find,
     fieldsFor,
     isOptional,
+
+    /** Writes the start texts in a form's fields ({ fields, auto }; auto: what this wrote), and follows the
+     * files as they change. What the user wrote stays, and so does a field they emptied, until its text changes. */
+    autofill(form, g, files, described) {
+      for (const [id, text] of Object.entries(startTexts(g, files, described))) {
+        const now = form.fields[id] || "", auto = form.auto[id] || "";
+        if (now === auto || (!now && text !== auto)) form.fields[id] = text;
+        form.auto[id] = text;
+      }
+    },
 
     /** A warning to show with a field, or null: with references, users tend to leave what happens
      * almost empty, as if the files said it. Not with a first frame, where the image is the start. */

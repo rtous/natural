@@ -1432,18 +1432,61 @@ await check("library: a suggested description: by the first model, or the second
   for (const i of [ok, refused, never, down]) assert.equal((await a("DELETE", `/api/library/${i.id}`)).status, 200);
 });
 
-await check("describing a picture outside the library, as a video's middle frame: admins only, a JPEG", async () => {
+await check("describing a picture outside the library, a user's own: signed in, while uploads are on, a number a day; a JPEG", async () => {
   const a = await libAdmin("describer"), u = client();
   await u("POST", "/api/auth/signup", { name: "User", email: "describeuser" + email, password: "12345678" });
   const send = (c, kind, body = jpegOf(700, 900)) => c("POST", `/api/describe?kind=${kind}`, body, { "content-type": "image/jpeg" });
   assert.equal((await send(client(), "scene")).status, 401);
+  const uploads = (user_uploads) => a("PATCH", "/api/settings", { user_uploads });
+  await uploads(false);
   assert.equal((await send(u, "scene")).status, 403);
-  assert.deepEqual((await send(a, "scene")).data, { description: "A place by gemma." });
+  assert.deepEqual((await send(a, "scene")).data, { description: "A place by gemma." }); // admins, always
+  await uploads(true);
+  assert.deepEqual((await send(u, "scene")).data, { description: "A place by gemma." });
+  const today = new Date().toISOString().slice(0, 10), mine = `WHERE email = 'describeuser${email}'`;
+  const count = () => sql(`SELECT describe_day, describe_count FROM users ${mine}`)[0];
+  assert.deepEqual(count(), { describe_day: today, describe_count: 1 });
+  sql(`UPDATE users SET describe_count = 99 ${mine}`);
+  assert.deepEqual((await Promise.all([send(u, "scene"), send(u, "scene"), send(u, "scene")])).map((r) => r.status).sort(), [200, 429, 429]);
+  sql(`UPDATE users SET describe_day = '2000-01-01' ${mine}`); // another day: from the start
+  assert.equal((await send(u, "scene")).status, 200);
+  assert.deepEqual(count(), { describe_day: today, describe_count: 1 });
   assert.deepEqual((await send(a, "character")).data, { description: "A person by gemma." });
   assert.equal((await send(a, "other")).status, 400);
   assert.equal((await send(a, "scene", MP4)).status, 415);
   assert.equal((await send(a, "scene", new Uint8Array(4 * 1024 * 1024 + 1))).status, 413);
   assert.equal((await send(a, "scene", jpegOf(702, 900))).status, 503);
+});
+
+await check("guided prompts: where the files' descriptions go, and what the user wrote stays", async () => {
+  const { Guides } = globalThis;
+  const fill = (id, files, described, form = { fields: {}, auto: {} }) => { Guides.autofill(form, Guides.find(id), files, described); return form.fields; };
+  const ref = { use: "reference", images: 1, video: false }, own = (file, text, name = "") => ({ file, text, name, own: true });
+  // One file of the user's own: in the target scene. One from the library, only in a field about it.
+  for (const f of [ref, { ...ref, still: true }]) assert.deepEqual(fill("scene", f, [own(0, "A beach.")]), { who: "", action: "A beach." });
+  assert.deepEqual(fill("scene", ref, [{ ...own(0, "A beach."), own: false }]), { who: "", action: "" });
+  // Two: the first in the target scene, the second in the question about it.
+  const two = { ...ref, images: 2 }, both = [own(0, "A beach."), own(1, "A man in a coat.")];
+  assert.deepEqual(fill("person", two, both), { scene: "", old: "", who2: "A man in a coat.", action: "A beach." });
+  assert.deepEqual(fill("person", { ...two, still: true }, both), { old: "the woman", who2: "A man in a coat.", action: "A beach." });
+  assert.deepEqual(fill("person", { ...two, still: true }, both.map((d) => ({ ...d, own: false }))), { old: "the woman", who2: "A man in a coat.", action: "A beach." });
+  // First and last frame: both in one field, within its length.
+  const frames = { use: "frames", images: 2, video: false }, long = "x".repeat(1000);
+  assert.deepEqual(fill("between", frames, [own(0, "A.", "First frame"), own(1, "B.", "Last frame")]), { action: "First frame: A. Last frame: B." });
+  assert.ok(fill("between", frames, [own(0, long, "First frame"), own(1, long, "Last frame")]).action.length <= Guides.MAX_FIELD);
+  // With a video.
+  const video = { use: "reference", images: 0, video: true };
+  assert.deepEqual(fill("continue", video, [own("video", "A studio.")]), { scene: "", action: "A studio." });
+  assert.deepEqual(fill("edit", video, [own("video", "A studio.")]), { scene: "A studio.", change: "" });
+  assert.deepEqual(fill("replace", { ...video, images: 1 }, [own(0, "A robot."), own("video", "A man.")]), { who: "A robot.", old: "A man." });
+  assert.deepEqual(fill("motion", { ...video, images: 1 }, [own(0, "A robot."), own("video", "A man.")]), { who: "A robot.", move: "", place: "" });
+  // What the user wrote, or emptied, stays; the form's own text follows the file.
+  const form = { fields: { action: "Mine" }, auto: {} };
+  assert.equal(fill("scene", ref, [own(0, "A beach.")], form).action, "Mine");
+  form.fields.action = "";
+  assert.equal(fill("scene", ref, [own(0, "A beach.")], form).action, "");
+  assert.equal(fill("scene", ref, [own(0, "A forest.")], form).action, "A forest.");
+  assert.equal(fill("scene", ref, [], form).action, "");
 });
 
 await check("library: only small JPEGs are stored", async () => {

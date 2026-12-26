@@ -18,7 +18,7 @@
 
   // Up to two images, in two slots, used as references or as the video's first and last frame. The
   // backend picks the model: references -> Ref2VA; frames, or nothing at all -> FL2VA.
-  const images = [null, null]; // each { name, width, height, dataUrl, thumb, url, source } (source: js/refs.js)
+  const images = [null, null]; // each { name, width, height, dataUrl, thumb, url, source, description } (js/refs.js)
   const slots = [...form.querySelectorAll(".slot[data-slot]")];
 
   const TEXT = {
@@ -63,7 +63,8 @@
 
   // The kind of video (js/guides.js), or "own" for the user's own prompt. Chosen for each combination of
   // files, as each has its own guides; what is typed in a field is kept for the others that have it.
-  const guides = { chosen: {}, fields: {} };
+  // auto: what the form itself wrote in a field (Guides.autofill).
+  const guides = { chosen: {}, fields: {}, auto: {} };
   const filesOf = (s) => ({ use: s.imageUse, images: images.filter(Boolean).length, video: s.withVideo });
   const filesKey = (files) => `${files.use}-${files.images}-${files.video}`;
   /** The guide in use, or null with the user's own prompt. Until one is chosen: the first one, or their
@@ -177,6 +178,7 @@
         form.querySelector(`input[name="aspect"][value="${c}"]`).checked = true;
       }
       render();
+      describeOwn();
     };
     img.onerror = () => UI.toast("Couldn't read that image.", "error");
     img.src = url;
@@ -193,6 +195,18 @@
     return c.toDataURL("image/jpeg", q);
   }
 
+  /** The user's own files are described, to fill in the prompt. Of the images used as references, one is
+   * usually a person: the second, to put in the first one; with a video, the first. */
+  function describeOwn() {
+    const person = val("use") !== "reference" ? -1 : video || preparing ? 0 : 1;
+    images.forEach((i, n) => Refs.describe(i, n === person ? "character" : "scene", render));
+    Refs.describe(video, "scene", render);
+  }
+  /** The files in use, with their descriptions, for Guides.autofill. */
+  const described = (s) => [
+    ...images.filter(Boolean).map((i, n) => ({ file: n, name: s.imageUse === "frames" ? ["First frame", "Last frame"][n] : `Image ${n + 1}`, text: i.description, own: !i.source })),
+    ...(s.withVideo ? [{ file: "video", name: "Video 1", text: video.description, own: true }] : []),
+  ];
   Refs.showUploads(form);
   slots.forEach((slot, n) => {
     const input = slot.querySelector("input[type=file]");
@@ -259,6 +273,7 @@
       form.querySelector(`input[name="aspect"][value="${Shapes.closest(video.width, video.height)}"]`).checked = true;
     }
     render();
+    describeOwn();
   }
 
   function showProgress(p) {
@@ -323,6 +338,7 @@
       $("err-guide").hidden = $("err-prompt").hidden = true;
     }
     box.querySelector(`input[value="${guide?.id || "own"}"]`).checked = true;
+    if (guide) Guides.autofill(guides, guide, files, described(s));
     const fields = $("guide-fields");
     const key = `${guide?.id}-${files.images}-${lone()}`;
     if (fields.dataset.key !== key) {
@@ -332,8 +348,11 @@
         (x.hint ? `<p class="muted small">${UI.esc(x.hint)}</p>` : "") +
         (Guides.warning(x, files) ? `<div class="hint warn small" id="w-${x.id}">${UI.esc(Guides.warning(x, files))}</div>` : "") +
         `<textarea id="g-${x.id}"${Guides.warning(x, files) ? ` aria-describedby="w-${x.id}"` : ""} data-field="${x.id}" rows="${x.long ? 3 : 2}" maxlength="${Guides.MAX_FIELD}" placeholder="${UI.esc(`For example: ${x.placeholder}`)}"></textarea>`).join("");
-      fields.querySelectorAll("textarea").forEach((t) => (t.value = guides.fields[t.dataset.field] || ""));
     }
+    fields.querySelectorAll("textarea").forEach((t) => { // only if it changed, to keep the cursor in place
+      const text = guides.fields[t.dataset.field] || "";
+      if (t.value !== text) t.value = text;
+    });
     $("own-prompt").hidden = !!guide;
     $("guide-full").hidden = !(guide?.full && s.quality !== "full");
   }
@@ -408,7 +427,7 @@
       const img = slot.querySelector("img");
       if (img.src !== i.url) img.src = i.url;
       slot.querySelector(".dz-name").textContent = i.name;
-      slot.querySelector(".dz-meta").textContent = `${i.width}×${i.height} · ${Shapes.describe(i.width, i.height)} · ${Shapes.ratioLabel(i.width, i.height)}`;
+      slot.querySelector(".dz-meta").textContent = `${i.width}×${i.height} · ${Shapes.describe(i.width, i.height)} · ${Shapes.ratioLabel(i.width, i.height)}${Refs.isDescribing(i) ? " · writing its description…" : ""}`;
     });
     videoSlot.hidden = use !== "reference" || !UserUploads.ENABLED;
     const [empty, busy] = videoSlot.querySelectorAll(".dz-empty");
@@ -423,7 +442,7 @@
       videoSlot.querySelector(".dz-name").textContent = video.name;
       const length = video.original ?? video.seconds;
       const cut = !matched && !Shapes.matches(video.width, video.height, s.aspect_ratio);
-      videoSlot.querySelector(".dz-meta").textContent = `“video 1” · ${length} s · ${Shapes.describe(video.width, video.height)}${cut ? " · its edges are cropped to the new video's shape" : ""}`;
+      videoSlot.querySelector(".dz-meta").textContent = `“video 1” · ${length} s · ${Shapes.describe(video.width, video.height)}${cut ? " · its edges are cropped to the new video's shape" : ""}${Refs.isDescribing(video) ? " · writing its description…" : ""}`;
       const note = videoSlot.querySelector(".dz-trim");
       note.hidden = length <= s.frames / 24;
       note.textContent = `Trimmed to its first ${newSeconds} s, the length of the new video.`;
@@ -784,4 +803,5 @@
   });
 
   render();
+  describeOwn(); // those added before signing in
 })();

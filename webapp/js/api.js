@@ -35,8 +35,8 @@
  *   addToLibrary({name, kind, image, thumb}) -> image   POST /api/library   (admins; image, thumb: JPEG blobs, made small by js/library.js)
  *   changeInLibrary(id, {name, kind, description}) -> image   PATCH /api/library/:id   (admins; any of them; kind: moves it)
  *   suggestDescription(id) -> text                 POST /api/library/:id/describe   (admins; written by an AI model, not saved)
- *   describePicture(jpeg, kind) -> text            POST /api/describe   (admins; the same for a JPEG Blob that isn't in the
- *                                                  library; for a video: await RefVideo.middleFrame(file), js/video.js. Not used yet)
+ *   describePicture(jpeg, kind) -> text            POST /api/describe   (the same for a JPEG Blob of the user's own, or their
+ *                                                  video's middle frame: js/refs.js, describe. Signed in, if uploads are on)
  *   deleteFromLibrary(id)                          DELETE /api/library/:id  (admins)
  *   libraryUrl(id, "image" | "thumb") -> url       GET /api/library/:id/image|thumb   (no sign-in needed)
  *

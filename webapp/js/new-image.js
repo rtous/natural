@@ -24,7 +24,7 @@
   let example = 0;
 
   // Up to two reference images (Reference tab), each { name, width, height, dataUrl, thumb, url, source } (js/refs.js),
-  // and the description of one from the library.
+  // and the description of one from the library, or of the user's own (Refs.describe).
   const refImages = [null, null];
   const slots = [...form.querySelectorAll(".slot[data-slot]")];
   // They stay in the slot they were put in. A lone one in the second slot is "image 2" in the form, and
@@ -45,7 +45,7 @@
   // With reference images, the kind of image (js/guides.js, the video form's guides for 1 or 2
   // reference images) or "own" for the user's own prompt. Chosen for each number of images; what is
   // typed in a field is kept for the others that have it. Without images, always the user's prompt.
-  // auto: what the form itself wrote in a field (autofill).
+  // auto: what the form itself wrote in a field (Guides.autofill).
   const guides = { chosen: {}, fields: {}, auto: {} };
   const filesOf = (s) => ({ use: "reference", images: s.images.length, video: false, still: true });
   /** The guide in use, or null with the user's own prompt. Until one is chosen: the first one, or
@@ -107,7 +107,7 @@
       const img = slot.querySelector("img");
       if (img.src !== i.url) img.src = i.url;
       slot.querySelector(".dz-name").textContent = i.name;
-      slot.querySelector(".dz-meta").textContent = `“image ${n + 1}” · ${i.width}×${i.height} · ${Shapes.describe(i.width, i.height)}`;
+      slot.querySelector(".dz-meta").textContent = `“image ${n + 1}” · ${i.width}×${i.height} · ${Shapes.describe(i.width, i.height)}${Refs.isDescribing(i) ? " · writing its description…" : ""}`;
     });
     const user = API.currentUser();
     const n = prompt.value.length;
@@ -166,18 +166,6 @@
     render();
   });
 
-  /** Fills in the guide's fields that start with a text or with an image's description (js/guides.js, `still`
-   * and `from`), and follows the images as they change. What the user wrote stays, and so does a field they
-   * emptied, until its image changes. */
-  function autofill(guide, files) {
-    for (const x of Guides.fieldsFor(guide, files)) {
-      const text = (x.from != null && refImages[x.from]?.description) || x.still || "";
-      const now = guides.fields[x.id] || "", auto = guides.auto[x.id] || "";
-      if (now === auto || (!now && text !== auto)) guides.fields[x.id] = text;
-      guides.auto[x.id] = text;
-    }
-  }
-
   /** The choice of guide and its fields. Rebuilt only when they change, to keep the cursor in place. */
   function renderGuides(s) {
     const files = filesOf(s);
@@ -194,7 +182,7 @@
         `<span class="muted small">${UI.esc(shown(g.desc))}</span></span></label>`).join("");
     }
     box.querySelector(`input[value="${guide?.id || "own"}"]`).checked = true;
-    if (guide) autofill(guide, files);
+    if (guide) Guides.autofill(guides, guide, files, s.images.map((i, n) => ({ file: n, name: `Image ${n + 1}`, text: i.description, own: !i.source })));
     const fields = $("guide-fields");
     const key = `${guide?.id}-${files.images}-${lone()}`;
     if (fields.dataset.key !== key) {
@@ -235,16 +223,19 @@
   form.addEventListener("change", render);
 
   // ---------------------------------------------------------------- reference images
-  async function loadFile(n, file, source, description = "") {
+  async function loadFile(n, file, source, description) {
     if (!file) return;
     try {
       refImages[n] = { ...(await Refs.prepare(file)), source, description };
       $("err-image").hidden = true;
       render();
+      describeOwn();
     } catch (err) {
       UI.toast(err.message, "error");
     }
   }
+  /** The user's own images are described, to fill in the prompt. Image 2 is usually a person to put in image 1. */
+  const describeOwn = () => refImages.forEach((i, n) => Refs.describe(i, n === 1 ? "character" : "scene", render));
   Refs.showUploads(form);
   slots.forEach((slot, n) => {
     const input = slot.querySelector("input[type=file]");
@@ -462,4 +453,5 @@
   });
 
   render();
+  describeOwn(); // those added before signing in
 })();

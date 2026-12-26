@@ -43,6 +43,30 @@ const Refs = (() => {
   /** Whether an image kept with a form can still be used: one uploaded before that was switched off can't. */
   const allowed = (i) => !!i && (UserUploads.ENABLED || !!i.source);
 
+  // ---------------------------------------------------------------- describing the user's own files
+  const describing = new WeakSet(); // the files waiting for it
+  /** Asks the server for a description of a file of the user's own (an image or a prepared video, as the
+   * forms keep them) and keeps it in the file, as `description`: only in this tab, with the form, which
+   * starts one of its texts with it (js/guides.js, autofill). onChange: when it starts and ends. Only
+   * once for each file; if it fails the text is just left to the user. Signed out, it's done when they
+   * are back signed in. kind: "scene", or "character" to describe only the person. */
+  async function describe(file, kind, onChange) {
+    if (!file || file.source || file.description != null || describing.has(file) || !UserUploads.ENABLED || !API.currentUser()) return;
+    describing.add(file);
+    onChange();
+    let text = "";
+    try {
+      const blob = await (await fetch(file.dataUrl)).blob();
+      text = await API.describePicture(blob.type.startsWith("video/") ? await RefVideo.middleFrame(blob) : blob, kind);
+    } catch (e) {
+      console.warn("Description:", e);
+    }
+    file.description = text;
+    describing.delete(file);
+    onChange();
+  }
+  const isDescribing = (file) => describing.has(file);
+
   // ---------------------------------------------------------------- where an image comes from
   /** A finished image of the user's (new-image.html). */
   const isImage = (r) => r.media === "image" && r.status === "completed";
@@ -153,5 +177,5 @@ const Refs = (() => {
     },
   }, onFile);
 
-  return { prepare, scaled, showUploads, allowed, isImage, imageName, mineFile, libraryFile, library, mine, myVideos };
+  return { prepare, scaled, showUploads, allowed, describe, isDescribing, isImage, imageName, mineFile, libraryFile, library, mine, myVideos };
 })();
