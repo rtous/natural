@@ -53,7 +53,8 @@ const server = http.createServer(async (req, res) => {
       const width = jpg.readUInt16BE(jpg.indexOf(Buffer.from([0xff, 0xc0])) + 7);
       if (width === 703 && first) return send(500, {});
       if (width === 702 || (width === 701 && first)) return send(200, { response: "I'm sorry, but I can't describe this image." });
-      const about = /main person/.test(text[0].text) ? "person" : "place";
+      const asked = text[0].text;
+      const about = /from the waist up/.test(asked) && !/Never mention/.test(asked) ? "bust" : /main person/.test(asked) ? "person" : "place";
       return send(200, { choices: [{ message: { content: ` A ${about} by ${first ? "gemma" : "mistral"}. ` } }] });
     }
     if (/aidown/.test(text) || (/aifirstdown/.test(text) && req.url.includes("llama"))) return send(500, {});

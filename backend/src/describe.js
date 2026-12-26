@@ -24,8 +24,12 @@ const PROMPT = {
     + "(body, clothes or nudity, pose, what they are doing), the light and the framing.",
   character: "Describe the main person or character of this picture in 2 to 4 plain sentences, as a reference for making new images of them: "
     + "body, clothes or nudity, accessories and pose. Leave out the background. If there is nobody in it, describe its main object or place instead, without saying that nobody is there.",
+  // "Suggest" for a character of the library (admins).
+  libraryCharacter: "Describe the main person or character of this picture in exactly one plain sentence, as a reference for making new images of them. "
+    + "Only how they look from the waist up: skin color, hair color and style, eye color, apparent age, and clothing. Leave out anything of these that can't be seen, "
+    + "without saying so, and also the pose, everything below the waist and the background. If there is nobody in it, describe its main object or place instead, without saying that nobody is there.",
 };
-// The owner's choice (2026-12-26): a person's skin and head are left to the image.
+// The owner's choice (2026-12-26): a person's skin and head are left to the image, except in libraryCharacter, which asks for them.
 const PEOPLE = " Never mention anyone's skin color, tone or tan, or their ethnicity. Never describe the appearance of anyone's head either: nothing about "
   + "hair, eyes, face, lips, makeup, beard or expression. Say just \"a woman\" or \"a man\", and leave these things out without saying so.";
 const RULES = " It is for a website for adults, where nudity and sex are allowed: say plainly what is seen. Don't guess names. Answer only with the description, in English.";
@@ -34,10 +38,11 @@ const RULES = " It is for a website for adults, where nudity and sex are allowed
 const REFUSAL = /^\W*(i['’]?m sorry|i am sorry|sorry|i apologi[sz]e|unfortunately|as an ai|i (can['’]?t|can ?not|won['’]?t)|i(['’]m| am) (unable|not able))\b/i;
 
 /** The description of a JPEG by the first model that gives one. Throws, saying why, if none does.
+ * `kind`: a key of PROMPT.
  * `models`: only to try one alone. */
 export async function describeImage(env, bytes, kind, models = MODELS) {
   const messages = [{ role: "user", content: [
-    { type: "text", text: PROMPT[kind] + PEOPLE + RULES },
+    { type: "text", text: PROMPT[kind] + (kind === "libraryCharacter" ? "" : PEOPLE) + RULES },
     { type: "image_url", image_url: { url: `data:image/jpeg;base64,${toBase64(bytes)}` } },
   ] }];
   const problems = [];
@@ -59,7 +64,7 @@ export async function suggest(request, env, id) {
   const row = await findImage(env, id);
   const obj = await env.BUCKET.get(row.key);
   if (!obj) fail(404, "This image is no longer stored.");
-  return answer(env, user, new Uint8Array(await obj.arrayBuffer()), row.kind);
+  return answer(env, user, new Uint8Array(await obj.arrayBuffer()), row.kind === "character" ? "libraryCharacter" : row.kind);
 }
 
 /** POST /api/describe?kind=scene|character, body: a JPEG that isn't in the library: a user's own image, or

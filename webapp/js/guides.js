@@ -78,6 +78,7 @@ globalThis.Guides = (() => {
   /** How much of the subject is seen, by the value of the forms' "Shot framing". desc: for the user;
    * prompt: for the model, up to 190 characters (with the angle's 300, within the backend's 500). */
   const FRAMING = {
+    none: { desc: "Nothing is added to your prompt: the framing is up to it.", prompt: "" }, // only in New image
     full: { desc: "From head to toe, with some space around.",
       prompt: "Full-body shot: the entire subject is visible from head to toe, feet included, with some space above and below." },
     "three-quarter": { desc: "From the head to about the knees.",

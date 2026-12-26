@@ -665,16 +665,16 @@ await check("a lone reference in the second slot: \"image 2\" in the form, \"ima
 await check("shot framing: the forms' choices, each with its text, apart from the camera angle", async () => {
   const { Guides, PromptRules } = globalThis; // set by src/requests.js
   const ids = Object.keys(Guides.FRAMING);
-  assert.deepEqual(ids, ["full", "three-quarter", "medium", "medium-close-up", "close-up"]);
+  assert.deepEqual(ids, ["none", "full", "three-quarter", "medium", "medium-close-up", "close-up"]);
   for (const page of ["new.html", "new-image.html"]) {
     const html = readFileSync(new URL(`../../webapp/${page}`, import.meta.url), "utf8");
     const inputs = [...html.matchAll(/name="framing" value="([^"]+)"( checked)?/g)];
-    assert.deepEqual(inputs.map((x) => x[1]), ids, page);
+    assert.deepEqual(inputs.map((x) => x[1]), page === "new.html" ? ids.filter((x) => x !== "none") : ids, page); // "Nothing": only in New image
     assert.deepEqual(inputs.filter((x) => x[2]).map((x) => x[1]), ["three-quarter"], page);
   }
   for (const id of ids) {
     const text = Guides.FRAMING[id].prompt;
-    assert.equal(Guides.camera("Low angle", id), `Low angle. ${text}`);
+    assert.equal(Guides.camera("Low angle", id), `Low angle. ${text}`.trim());
     assert.equal(Guides.camera("  ", id), text);
     assert.ok(Guides.camera("x".repeat(300), id).length <= 500, "within the backend's limit");
     assert.equal(PromptRules.check(`A nude woman on a bed. ${Guides.camera("Eye-level camera angle.", id)}`), null);
@@ -1424,7 +1424,7 @@ await check("library: a suggested description: by the first model, or the second
   assert.equal((await suggest(a, { id: "li_none" })).status, 404);
   assert.deepEqual((await suggest(a, ok)).data, { description: "A place by gemma." });
   await a("PATCH", `/api/library/${ok.id}`, { kind: "character" });
-  assert.deepEqual((await suggest(a, ok)).data, { description: "A person by gemma." });
+  assert.deepEqual((await suggest(a, ok)).data, { description: "A bust by gemma." }); // a prompt of its own
   for (const i of [refused, down]) assert.deepEqual((await suggest(a, i)).data, { description: "A place by mistral." });
   const none = await suggest(a, never);
   assert.equal(none.status, 503);

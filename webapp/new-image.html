@@ -170,6 +170,7 @@
           <div class="field-label" id="framing-label">Shot framing</div>
           <p class="muted small">How much of the subject is in the picture. It's added to your prompt.</p>
           <div class="segmented" id="framing" role="radiogroup" aria-labelledby="framing-label" aria-describedby="framing-desc">
+            <label><input type="radio" name="framing" value="none"><span>Nothing</span></label>
             <label><input type="radio" name="framing" value="full"><span>Full Body</span></label>
             <label><input type="radio" name="framing" value="three-quarter" checked><span>Three-Quarter Body</span></label>
             <label><input type="radio" name="framing" value="medium"><span>Medium Shot (Waist-Up)</span></label>
@@ -179,9 +180,11 @@
           <p class="muted small" id="framing-desc"></p>
           </div>
 
+          <div id="technical-block"><!-- not in a character swap -->
           <label class="field-label" for="technical-prompt">Technical <span class="muted small">Optional</span></label>
           <p class="muted small">The look of the picture: realism, camera and lens. It's added to your prompt.</p>
           <textarea id="technical-prompt" rows="4" maxlength="1000">An extremely photorealistic professional image. The image must look like an actual photograph taken with a professional camera, not a CGI render or AI-generated illustration. All people in the image with natural facial features, subtle skin imperfections, visible pores, realistic skin texture. Shot on a Sony A7R V with an 85mm f/1.4 portrait lens, aperture f/2.0, ISO 100.</textarea>
+          </div>
         </section>
 
         <!-- Advanced settings: closed at first; its title line shows the current choices -->

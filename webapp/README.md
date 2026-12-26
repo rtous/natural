@@ -47,11 +47,11 @@ See [`backend/README.md`](../backend/README.md) (`npm test`, or `wrangler dev` w
 
 **Audio prompt:** a second, optional text ("Atmospheric background music." by default) for music and sounds. It's stored apart (`input.audio_prompt`); the backend adds it after the prompt, as the endpoint takes one (`fullPrompt` in `js/guides.js`).
 
-**Camera angle and shot framing** (both forms): the angle is a text, "Eye-level camera angle." by default; the framing is one of five choices (`Guides.FRAMING` in `js/guides.js`), *Three-Quarter Body* by default, each with a sentence that says how much of the subject is visible. `Guides.camera` joins them in `input.camera_prompt`, which the backend adds to the prompt.
+**Camera angle and shot framing** (both forms): the angle is a text, "Eye-level camera angle." by default; the framing is one of five choices (`Guides.FRAMING` in `js/guides.js`), *Three-Quarter Body* by default, each with a sentence that says how much of the subject is visible; New image also has *Nothing*, which adds no text. `Guides.camera` joins them in `input.camera_prompt`, which the backend adds to the prompt.
 
 **Guided prompts** (`js/guides.js`): the *Prompt* step offers kinds of video that depend on the files given (copy the movement, replace the person in the video, continue the video…), each with two or three short fields, plus *Write my own prompt*. The page sends `input.guide` (`{task, fields}`) and the **backend writes the prompt**, in MiniMax's official format, with the same file; `input.prompt` is then a summary to show in *My requests*. The descriptions matter as much as the format: with the format alone the results were unreliable ([tests, round 5](../docs/TESTS.md#round-5-two-references-and-prompts-on-a-runpod-a40-2026-12-13)). With references, the field for what happens has a warning to describe the result in detail (`Guides.warning`). Guides marked `full` suggest Full quality. With no files, or if the user already wrote a prompt, *Write my own prompt* is selected at first.
 
-**Camera angle and shot framing:** hidden and not sent with two references (two images, or an image and a video), where they are part of the scene's description.
+**Camera angle and shot framing:** hidden and not sent with two references (two images, or an image and a video), where they are part of the scene's description. In New image, a *Character swap* doesn't show or send the *Technical* text either.
 
 **Saved videos** (`savedFor` in `js/new.js`): with only a first frame, and all the rest as the form had it, New video may show the price as free and give a video saved by the admins, also without an account ([`backend/README.md`](../backend/README.md#saved-videos)).
 

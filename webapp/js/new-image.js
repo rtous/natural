@@ -68,10 +68,11 @@
     const swap = isSwap(), reference = swap || val("mode") === "reference";
     const given = imagesNow();
     const quality = reference ? "max" : val("quality");
+    // With two references the angle and the framing are the scene's, and part of its description.
+    const noCamera = swap || !!(reference && given[0] && given[1]);
     return { prompt: prompt.value.trim(), quality, size: val("size"), aspect_ratio: val("aspect"),
-             images: reference ? given.filter(Boolean) : [], reference, swap,
-             // With two references the angle and the framing are the scene's, and part of its description.
-             camera_prompt: swap || (reference && given[0] && given[1]) ? "" : Guides.camera(cameraAngle.value, val("framing")), technical_prompt: technicalPrompt.value.trim() };
+             images: reference ? given.filter(Boolean) : [], reference, swap, noCamera,
+             camera_prompt: noCamera ? "" : Guides.camera(cameraAngle.value, val("framing")), technical_prompt: swap ? "" : technicalPrompt.value.trim() }; // a swap keeps the look of its scene
   }
 
   // Combinations of two library images with a saved result (backend/src/swaps.js): given at once, free.
@@ -121,7 +122,8 @@
     $("prompt-help").textContent = s.reference
       ? "Say what to take from each image, calling them “image 1” and “image 2”, then describe the scene, the light and the style. In English if you can."
       : "Describe the whole image: who or what is in it, the place, the light and the style. In English if you can.";
-    $("camera-block").hidden = !s.camera_prompt; // the framing always has a text, so: two references
+    $("camera-block").hidden = s.noCamera; // not by the text, which can be empty: no angle, and "Nothing" as the framing
+    $("technical-block").hidden = s.swap;
     $("framing-desc").textContent = Guides.FRAMING[val("framing")].desc;
     prompt.placeholder = s.reference ? shown(REF_EXAMPLES[0]) : EXAMPLES[0];
     renderGuides(s);
@@ -379,7 +381,8 @@
   /** Whether it's a character swap (in its tab, or the same with Reference) with just the texts the form wrote,
    * and no seed of the user's: there may be a result saved for its images (backend/src/swaps.js). With their
    * own, they get what they ask for. */
-  const asWritten = (guide, s) => guide?.id === "person" && !SeedField.own && technicalPrompt.value === technicalPrompt.defaultValue
+  const asWritten = (guide, s) => guide?.id === "person" && !SeedField.own
+    && (s.swap || technicalPrompt.value === technicalPrompt.defaultValue) // not shown nor sent in the swap tab
     && Guides.fieldsFor(guide, filesOf(s)).every((x) => (guides.fields[x.id] || "") === (guides.auto[x.id] || ""));
 
   form.addEventListener("submit", async (e) => {
@@ -438,7 +441,7 @@
     btn.disabled = true;
     btn.textContent = "Sending…";
     try {
-      const { images, reference, swap: _swap, ...input } = s;
+      const { images, reference, swap: _swap, noCamera: _noCamera, ...input } = s;
       input.seed = SeedField.value();
       for (const k of ["prompt", "camera_prompt", "technical_prompt"]) input[k] = sent(input[k]);
       // With a guide the backend writes the prompt.
