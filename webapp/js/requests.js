@@ -133,6 +133,7 @@
             <dl class="kv small">
               <dt>Requested</dt><dd>${created}</dd>
               ${r.payment ? `<dt>Paid</dt><dd>${!r.payment.cents ? "Free" : `${Pricing.fmt(r.payment.amount)}${r.payment.method === "credit" ? " from your credit" : ""}${r.payment.refunded ? " · refunded" : ""}`}</dd>` : ""}
+              ${r.description && r.description !== r.input.prompt ? `<dt>Scene</dt><dd>${UI.esc(r.description)}</dd>` : ""}
               ${r.references.map((x, n) => `<dt>${r.image_use === "frames" ? ["First frame", "Last frame"][n] : `Image ${n + 1}`}</dt><dd>${UI.esc(x.name)} · ${x.width}×${x.height}</dd>`).join("")}
               ${r.input.camera_prompt ? `<dt>Camera</dt><dd>${UI.esc(r.input.camera_prompt)}</dd>` : ""}
               ${r.input.technical_prompt ? `<dt>Technical</dt><dd>${UI.esc(r.input.technical_prompt)}</dd>` : ""}

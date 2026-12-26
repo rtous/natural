@@ -226,7 +226,7 @@ globalThis.Guides = (() => {
     {
       id: "animate", title: "Bring the image to life", desc: "The video starts from the image as it is.",
       when: (x) => x.use === "frames" && x.images === 1,
-      fields: [{ ...WHO, id: "scene", label: "What is in the image?", hint: "", placeholder: "a young woman by a train window, at night, in the rain" },
+      fields: [{ ...WHO, id: "scene", from: 0, label: "What is in the image?", hint: "", placeholder: "a young woman by a train window, at night, in the rain" },
         { ...WHAT, label: "What happens from there?", hint: "The movement, the camera, and what people say.", placeholder: "She lifts her eyes from the letter and looks at the lights outside. The camera moves slowly closer." }],
       base: (f) => ["For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.",
         `The shot begins from <Picture 1>, keeping its style, people, clothes, colours and layout: ${phrase(f.scene)}. ${sentence(f.action)}`],
@@ -253,9 +253,31 @@ globalThis.Guides = (() => {
   /** The fields a guide asks for with these files. */
   const fieldsFor = (g, files) => g.fields.filter((x) => !(x.notStill && files.still));
 
+  /** What a request's target scene is, in the user's words: their own prompt, or the guide's field for
+   * it. "" if they left it empty, or if the guide has none ("Replace the person in the video"). */
+  const TARGET = { text: ["scene", "action"], motion: ["place"], edit: ["change"] }; // the others: "What happens?"
+  function targetScene({ prompt, guide }) {
+    if (!guide) return clean(prompt);
+    const texts = (TARGET[guide.task] || ["action"]).map((id) => clean(guide.fields[id])).filter(Boolean);
+    return texts.length > 1 ? join(...texts.map(sentence)) : texts[0] || "";
+  }
+
+  /** The target scene of something made here, to describe it as a file of a new request: without the
+   * names of the files it was made from ("the woman in image 1"), as there they'd be other files, and
+   * not longer than a field. */
+  function sceneAsFile(text) {
+    const file = "<?\\b(?:image|picture|video)s?\\s*#?\\d+\\b>?(?:\\s*(?:,|and|&|or)\\s*<?(?:(?:image|picture|video)\\s*#?)?\\d+\\b>?)?";
+    const t = clean(clean(text)
+      .replace(new RegExp(`${file}(?=['’]s\\b)`, "gi"), "the subject")
+      .replace(new RegExp(`\\s*\\b(?:(?:as|like) (?:in|on)|in|from|of|as|like)\\s+${file}`, "gi"), "")
+      .replace(new RegExp(file, "gi"), "the subject"))
+      .replace(/^[,;:\s]+/, "").replace(/^the subject/, "The subject");
+    return t.length <= MAX_FIELD ? t : t.slice(0, MAX_FIELD + 1).replace(/\s+\S*$/, "").slice(0, MAX_FIELD);
+  }
+
   /** The texts a guide's fields start with, by field. described: the files with a description, as
    * { file: 0 | 1 | "video", name, text, own }. It goes in the field that asks about that file (`from`);
-   * without one, a file of the user's own (`own`) goes in the target scene's, "What happens?". */
+   * without one, a file of the user's own, or made by them here (`own`), goes in the target scene's, "What happens?". */
   function startTexts(g, files, described) {
     const fields = fieldsFor(g, files);
     return Object.fromEntries(fields.map((x) => {
@@ -280,6 +302,8 @@ globalThis.Guides = (() => {
     find,
     fieldsFor,
     isOptional,
+    targetScene,
+    sceneAsFile,
 
     /** Writes the start texts in a form's fields ({ fields, auto }; auto: what this wrote), and follows the
      * files as they change. What the user wrote stays, and so does a field they emptied, until its text changes. */

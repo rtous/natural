@@ -152,7 +152,7 @@
   }
 
   // ---------------------------------------------------------------- images
-  function loadFile(n, file, source) {
+  function loadFile(n, file, source, description) {
     if (!file) return;
     if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return UI.toast("Please use a JPG, PNG or WebP image.", "error");
     if (file.size > 20 * 1024 * 1024) return UI.toast("That image is over 20 MB.", "error");
@@ -170,6 +170,7 @@
         thumb: scaled(img, 240, 0.8),
         url,
         source,
+        description,
       };
       $("err-image").hidden = true;
       // Preselect the closest standard shape for "Choose a shape".
@@ -204,7 +205,7 @@
   }
   /** The files in use, with their descriptions, for Guides.autofill. */
   const described = (s) => [
-    ...images.filter(Boolean).map((i, n) => ({ file: n, name: s.imageUse === "frames" ? ["First frame", "Last frame"][n] : `Image ${n + 1}`, text: i.description, own: !i.source })),
+    ...images.filter(Boolean).map((i, n) => ({ file: n, name: s.imageUse === "frames" ? ["First frame", "Last frame"][n] : `Image ${n + 1}`, text: i.description, own: !i.source?.library })),
     ...(s.withVideo ? [{ file: "video", name: "Video 1", text: video.description, own: true }] : []),
   ];
   Refs.showUploads(form);
@@ -228,7 +229,7 @@
   slots.forEach((slot, n) => {
     slot.querySelector('[data-act="library"]').addEventListener("click", () => Refs.library((f, source) => loadFile(n, f, source),
       n === 1 && val("use") === "reference" ? "character" : "scene")); // image 2 is usually the person; a last frame isn't
-    slot.querySelector('[data-act="mine"]').addEventListener("click", () => Refs.mine((f, source) => loadFile(n, f, source)));
+    slot.querySelector('[data-act="mine"]').addEventListener("click", () => Refs.mine((f, source, r) => loadFile(n, f, source, Refs.madeFrom(r))));
   });
 
   // "Prompt only": the files are set aside, not deleted, and come back with the other tabs. Meanwhile
@@ -794,7 +795,7 @@
       if (!r) return UI.toast("That image is no longer available.", "error");
       form.querySelector('input[name="use"][value="frames"]').checked = true;
       images[1] = null; // a second image kept from the last form isn't this video's last frame
-      return Refs.mineFile(r).then((f) => loadFile(0, f, { request: r.id }));
+      return Refs.mineFile(r).then((f) => loadFile(0, f, { request: r.id }, Refs.madeFrom(r)));
     }).catch((err) => UI.toast(err.message || "Couldn't load your image.", "error"));
   }
 

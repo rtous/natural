@@ -62,6 +62,7 @@
  *                               // stage "loading" | "preparing" | "sampling" | "decoding" | "uploading";
  *                               // step / steps while sampling. All optional: the page shows what it has
  *     error,                    // when failed
+ *     description,              // the target scene, in the user's words (js/guides.js, targetScene): describes it when used as a file
  *     input: {                  // what is sent to the RunPod endpoint as "input" (Ref2VA with
  *                              // reference images; FL2VA with a first/last frame, or no images)
  *       prompt, audio_prompt, quality,

@@ -152,7 +152,10 @@ const Refs = (() => {
     thumb: (i) => API.libraryUrl(i.id, "thumb"), label: (i) => i.name, toFile: libraryFile, source: (i) => ({ library: i.id }), section,
   }, onFile);
 
-  /** The user's own finished images (signed in only). */
+  /** What describes something the user made here when it's used as a file: its target scene, as they wrote it. */
+  const madeFrom = (r) => Guides.sceneAsFile(r.description);
+
+  /** The user's own finished images (signed in only). onFile(file, source, request): madeFrom(request) describes it. */
   const mine = (onFile) => open({
     title: "Your images",
     note: 'Images you made with <a href="new-image.html">New image</a>. They\'re kept for 24 hours after they\'re made.',
@@ -177,5 +180,5 @@ const Refs = (() => {
     },
   }, onFile);
 
-  return { prepare, scaled, showUploads, allowed, describe, isDescribing, isImage, imageName, mineFile, libraryFile, library, mine, myVideos };
+  return { prepare, scaled, showUploads, allowed, describe, isDescribing, madeFrom, isImage, imageName, mineFile, libraryFile, library, mine, myVideos };
 })();

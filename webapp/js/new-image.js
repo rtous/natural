@@ -24,7 +24,7 @@
   let example = 0;
 
   // Up to two reference images (Reference tab), each { name, width, height, dataUrl, thumb, url, source } (js/refs.js),
-  // and the description of one from the library, or of the user's own (Refs.describe).
+  // and the description of one from the library, or of the user's own (Refs.describe, or Refs.madeFrom if made here).
   const refImages = [null, null];
   const slots = [...form.querySelectorAll(".slot[data-slot]")];
   // They stay in the slot they were put in. A lone one in the second slot is "image 2" in the form, and
@@ -182,7 +182,7 @@
         `<span class="muted small">${UI.esc(shown(g.desc))}</span></span></label>`).join("");
     }
     box.querySelector(`input[value="${guide?.id || "own"}"]`).checked = true;
-    if (guide) Guides.autofill(guides, guide, files, s.images.map((i, n) => ({ file: n, name: `Image ${n + 1}`, text: i.description, own: !i.source })));
+    if (guide) Guides.autofill(guides, guide, files, s.images.map((i, n) => ({ file: n, name: `Image ${n + 1}`, text: i.description, own: !i.source?.library })));
     const fields = $("guide-fields");
     const key = `${guide?.id}-${files.images}-${lone()}`;
     if (fields.dataset.key !== key) {
@@ -243,7 +243,7 @@
     slot.querySelector('[data-act="remove"]').addEventListener("click", (e) => { e.preventDefault(); refImages[n] = null; render(); });
     slot.querySelector('[data-act="library"]').addEventListener("click", () => Refs.library((f, source, item) => loadFile(n, f, source, item.description),
       n === 1 ? "character" : "scene")); // image 2 is usually the person to put in image 1
-    slot.querySelector('[data-act="mine"]').addEventListener("click", () => Refs.mine((f, source) => loadFile(n, f, source)));
+    slot.querySelector('[data-act="mine"]').addEventListener("click", () => Refs.mine((f, source, r) => loadFile(n, f, source, Refs.madeFrom(r))));
     if (!UserUploads.ENABLED) return;
     input.addEventListener("change", () => { loadFile(n, input.files[0]); input.value = ""; });
     slot.querySelector('[data-act="change"]').addEventListener("click", (e) => { e.preventDefault(); input.click(); });

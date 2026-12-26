@@ -745,6 +745,7 @@ await check("guided prompt: written by the backend, shown as the user's words, e
   assert.match(job.input.prompt, /\n\nsummary:\n\[reference generation\] /);
   assert.match(job.input.prompt, /overall_soundscape:\nBirds, no music\.\n\nnon_diegetic_music:\nN\/A$/);
   assert.ok(!("guide" in job.input) && !("audio_prompt" in job.input));
+  assert.equal(r.data.description, "a meadow"); // the target scene
   await until(v, r.data.id, (x) => x.status === "completed");
   assert.equal((await v("DELETE", `/api/requests/${r.data.id}`)).status, 200);
   assert.ok(!sql(`SELECT input FROM requests WHERE id = '${r.data.id}'`)[0].input.includes("secretrabbit"));
@@ -1241,6 +1242,7 @@ await check("images: camera and technical texts, and guided prompts with referen
     input: { ...base, quality: "max", guide: { task: "scene", fields: { who: "a stillimglook man" } } } });
   assert.equal(still.status, 200, JSON.stringify(still.data));
   assert.equal(still.data.input.prompt, "New scene with image 1: a stillimglook man");
+  assert.equal(still.data.description, ""); // left empty
   const stillJob = (await (await fetch(FAKE + "/_jobs")).json()).find((j) => j.input.prompt?.includes("stillimglook"));
   assert.match(stillJob.input.prompt, /appears in a new scene\.\n\n/);
   assert.match(stillJob.input.prompt, /looks exactly as in <Picture 1>\. Eye-level camera angle\./);
@@ -1470,6 +1472,8 @@ await check("guided prompts: where the files' descriptions go, and what the user
   assert.deepEqual(fill("person", two, both), { scene: "", old: "", who2: "A man in a coat.", action: "A beach." });
   assert.deepEqual(fill("person", { ...two, still: true }, both), { old: "the woman", who2: "A man in a coat.", action: "A beach." });
   assert.deepEqual(fill("person", { ...two, still: true }, both.map((d) => ({ ...d, own: false }))), { old: "the woman", who2: "A man in a coat.", action: "A beach." });
+  // A first frame: what is in it, so that only what happens is left to write.
+  assert.deepEqual(fill("animate", { use: "frames", images: 1, video: false }, [own(0, "A beach.")]), { scene: "A beach.", action: "" });
   // First and last frame: both in one field, within its length.
   const frames = { use: "frames", images: 2, video: false }, long = "x".repeat(1000);
   assert.deepEqual(fill("between", frames, [own(0, "A.", "First frame"), own(1, "B.", "Last frame")]), { action: "First frame: A. Last frame: B." });
@@ -1487,6 +1491,30 @@ await check("guided prompts: where the files' descriptions go, and what the user
   assert.equal(fill("scene", ref, [own(0, "A beach.")], form).action, "");
   assert.equal(fill("scene", ref, [own(0, "A forest.")], form).action, "A forest.");
   assert.equal(fill("scene", ref, [], form).action, "");
+});
+
+await check("the target scene of a creation: each guide's, and how it describes it when used as a file", async () => {
+  const { Guides } = globalThis;
+  const scene = (task, fields) => Guides.targetScene({ prompt: "summary", guide: { task, fields } });
+  assert.equal(Guides.targetScene({ prompt: " A fox.\n Snow. " }), "A fox. Snow.");
+  assert.equal(Guides.targetScene({ prompt: "" }), ""); // erased
+  for (const id of ["scene", "person", "continue", "reuse", "animate", "between"]) assert.equal(scene(id, { who: "a man", scene: "x", action: "He runs." }), "He runs.");
+  assert.equal(scene("text", { scene: "a fox in the snow", action: "It walks" }), "a fox in the snow. It walks.");
+  assert.equal(scene("motion", { who: "a", move: "b", place: "a meadow" }), "a meadow");
+  assert.equal(scene("edit", { scene: "a", change: "It snows." }), "It snows.");
+  assert.equal(scene("replace", { who: "a", old: "b" }), "");
+  for (const [text, want] of [
+    ["The person in image 1 walking on a beach, wearing the clothes of image 2, candid photo.", "The person walking on a beach, wearing the clothes, candid photo."],
+    ["Image 1 rides a horse", "The subject rides a horse"],
+    ["The people from images 1 and 2 dance as in video 1.", "The people dance."],
+    ["The dog in <Picture 1> sleeps", "The dog sleeps"],
+    ["A room in image 1's style", "A room in the subject's style"],
+    ["A painting of 2 dogs, a video camera and an image of 1920", "A painting of 2 dogs, a video camera and an image of 1920"],
+  ]) assert.equal(Guides.sceneAsFile(text), want);
+  const long = Guides.sceneAsFile("word ".repeat(400));
+  assert.ok(long.length <= Guides.MAX_FIELD && long.endsWith("word"));
+  assert.equal(Guides.sceneAsFile("x".repeat(1500)).length, Guides.MAX_FIELD);
+  assert.equal(Guides.sceneAsFile(undefined), "");
 });
 
 await check("library: only small JPEGs are stored", async () => {

@@ -447,13 +447,15 @@ async function toApi(env, row, positions, starting) {
   if (row.status === "queued" && !positions) positions = await queuePositions(env);
   const parse = (s) => (s ? JSON.parse(s) : null);
   const ref = parse(row.reference);
+  const input = parse(row.input);
   const references = Array.isArray(ref) ? ref : ref?.thumb ? [ref] : []; // one object before migration 0004
   return {
     id: row.id, media: mediaOf(row), created_at: row.created_at, started_at: row.started_at, finished_at: row.finished_at,
     status: row.status, queue_position: row.status === "queued" ? positions?.get(row.id) ?? null : null,
     server_starting: row.status === "queued" && !!starting?.has(endpointOf(env, row)),
     progress: row.progress, stage: row.stage, step: row.step, steps: row.steps, error: row.error,
-    input: parse(row.input), references, reference_video: parse(row.reference_video),
+    // Read from the input, so it's erased with the prompt (purge).
+    input, description: Guides.targetScene(input), references, reference_video: parse(row.reference_video),
     image_use: references.length || row.reference_video ? row.image_use || "reference" : null,
     payment: parse(row.payment), output: parse(row.output),
     expires_at: row.finished_at && !ACTIVE.has(row.status) ? row.finished_at + keepMs(env) : null,
