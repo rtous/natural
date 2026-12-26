@@ -1,5 +1,5 @@
 // Sign-in and sign-up pages. After either, go to ?next= (the app page that sent the user here)
-// or to the "New video" page. Also the pages for a forgotten password (forgot.html, and reset.html
+// or to the "New image" page. Also the pages for a forgotten password (forgot.html, and reset.html
 // from the email's link) and for confirming an email address (confirm.html, from its link).
 (() => {
   // The links end in #token: take it, and remove it from the address bar and the history.
@@ -30,7 +30,7 @@
   const err = document.getElementById("auth-error");
   const params = new URLSearchParams(location.search);
   // Only same-folder pages (with a simple query), never another site.
-  const next = /^[\w-]+\.html(\?[\w=&%.-]*)?$/.test(params.get("next") || "") ? params.get("next") : "new.html";
+  const next = /^[\w-]+\.html(\?[\w=&%.-]*)?$/.test(params.get("next") || "") ? params.get("next") : "new-image.html";
 
   // Coming from the form with a video ready: say why an account is needed.
   const ctx = document.getElementById("auth-context");
