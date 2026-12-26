@@ -438,8 +438,7 @@
       slot.querySelector(".slot-title").textContent = TEXT[use].slots[n];
       slot.querySelector(".dz-empty").hidden = !!i;
       slot.querySelector(".dz-filled").hidden = !i;
-      slot.querySelector('[data-act="mine"]').hidden = !!i || !API.currentUser();
-      slot.querySelector(".slot-links").hidden = !!i;
+      slot.querySelector('[data-act="mine"]').hidden = !API.currentUser();
       if (!i) return;
       const img = slot.querySelector("img");
       if (img.src !== i.url) img.src = i.url;

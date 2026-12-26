@@ -131,7 +131,6 @@
       slot.querySelector(".slot-title").textContent = (s.swap ? ["Scene", "Character"] : ["Image 1", "Image 2 (optional)"])[n];
       slot.querySelector(".dz-empty").hidden = !!i;
       slot.querySelector(".dz-filled").hidden = !i;
-      slot.querySelector(".slot-links").hidden = !!i;
       slot.querySelector('[data-act="mine"]').hidden = !API.currentUser();
       if (!i) return;
       const img = slot.querySelector("img");
