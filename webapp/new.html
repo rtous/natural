@@ -380,6 +380,15 @@
           <p class="muted small">Exactly what the AI model will get, made from everything you wrote in Prompt, above. To change it, edit those texts.</p>
           <pre class="sent-prompt" id="sent-prompt" tabindex="0" aria-label="Prompt sent to the model"></pre>
           <p class="muted small" id="sent-prompt-empty">Write your prompt first, and you'll see it here.</p>
+          <p class="hint warn small" id="sent-prompt-unused" hidden>Not used now: your manual prompt, below, is sent instead.</p>
+        </section>
+
+        <!-- Sent as it is instead of the one above, if not empty -->
+        <section class="card">
+          <h2><label for="manual-prompt">Prompt sent to the model (manual)</label></h2>
+          <p class="muted small" id="manual-help">Optional. If you write here, the AI model gets exactly this text instead of the prompt above, and everything you wrote in Prompt is ignored. Call your files as the model knows them: &lt;Picture 1&gt;, &lt;Picture 2&gt; or &lt;Video 1&gt;.</p>
+          <textarea id="manual-prompt" rows="6" maxlength="10000" aria-describedby="manual-help"></textarea>
+          <div class="field-error" id="err-manual" hidden></div>
         </section>
 
           </div>

@@ -9,6 +9,11 @@
   // guided prompt's description of the shot (js/guides.js, build).
   const cameraAngle = $("camera-angle");
   const technicalPrompt = $("technical-prompt");
+  // Advanced settings' manual prompt: if not empty, the model gets it as it is, instead of the one made
+  // from the form's other texts, which aren't checked nor sent.
+  const manualPrompt = $("manual-prompt");
+  const manual = () => manualPrompt.value.trim();
+  manualPrompt.addEventListener("input", () => { $("err-manual").hidden = true; render(); });
 
   // A reference video, besides the images: { name, width, height, seconds, dataUrl, thumb, url }, made
   // small in the browser (js/video.js). Not used with a first or last frame.
@@ -368,6 +373,7 @@
     $("sent-prompt").hidden = !text;
     $("sent-prompt").textContent = text;
     $("sent-prompt-empty").hidden = !!text;
+    $("sent-prompt-unused").hidden = !manual();
   }
   prompt.addEventListener("input", () => { $("err-prompt").hidden = true; render(); });
 
@@ -388,7 +394,7 @@
     const source = images[0]?.source;
     if (s.imageUse !== "frames" || !source || images[1]) return null;
     const guide = guideFor(s);
-    if (guide?.id !== "animate" || SeedField.own || !["quality", "size", "length", "framing"].every(isDefault)
+    if (manual() || guide?.id !== "animate" || SeedField.own || !["quality", "size", "length", "framing"].every(isDefault)
       || [audioPrompt, cameraAngle, technicalPrompt].some((x) => x.value !== x.defaultValue)
       || guide.fields.some((x) => guides.fields[x.id] && guides.fields[x.id] !== guides.auto[x.id])) return null; // emptied: nothing asked
     return freeVideos.find((x) => (source.library ? x.library === source.library : source.swap && x.swap === source.swap)) || null;
@@ -552,7 +558,7 @@
     else if (s.refImages && !matched && !s.sameShape) shape += s.match_composition ? " · borders" : " · reframed";
     $("sum-shape").textContent = shape;
     SeedField.render();
-    $("advanced-now").textContent = [shape, UI.SIZE[s.size], `Seed ${$("sum-seed").textContent}`].join(" · ");
+    $("advanced-now").textContent = [shape, UI.SIZE[s.size], `Seed ${$("sum-seed").textContent}`, ...(manual() ? ["Manual prompt"] : [])].join(" · ");
     const d = Shapes.outputDims(s, shaper);
     $("sum-dims").textContent = `${UI.SIZE[s.size]}${d ? ` · ${d.width}×${d.height}` : ""}`;
     $("sum-length").textContent = UI.lengthLabel(s.frames);
@@ -669,12 +675,13 @@
   // ---------------------------------------------------------------- submit
   /** The user's texts are against the rules (js/rules.js): says so by the prompt. The backend checks it too. */
   function againstRules(s, guide) {
-    const broken = PromptRules.check([...(guide ? Object.values(Guides.pick(guide.id, guides.fields, filesOf(s))) : [s.prompt]),
+    const broken = PromptRules.check(manual() || [...(guide ? Object.values(Guides.pick(guide.id, guides.fields, filesOf(s))) : [s.prompt]),
       s.camera_prompt, s.technical_prompt, s.audio_prompt].join("\n"));
     if (!broken) return false;
-    const box = $(guide ? "err-guide" : "err-prompt");
+    const box = $(manual() ? "err-manual" : guide ? "err-guide" : "err-prompt");
     box.textContent = broken.message;
     box.hidden = false;
+    if (manual()) $("advanced").open = true;
     box.scrollIntoView({ behavior: "smooth", block: "center" });
     API.reportError(broken.log, "prompt");
     return true;
@@ -686,14 +693,15 @@
     if (preparing && s.imageUse !== "frames") return UI.toast("Your video is still being prepared. Please wait a moment.");
     const imagesOk = s.imageUse !== "frames" || !!images[0]; // a last frame needs a first one
     $("err-image").hidden = imagesOk;
-    const guide = guideFor(s);
+    const guide = manual() ? null : guideFor(s);
+    const written = !!(manual() || guide || s.prompt);
     const saved = savedFor(s);
     const problem = guide && !saved && Guides.problem(guide.id, guides.fields, filesOf(s));
     $("err-prompt").textContent = "Please write a prompt.";
-    $("err-prompt").hidden = !!(guide || s.prompt);
+    $("err-prompt").hidden = written;
     $("err-guide").hidden = !problem;
     $("err-guide").textContent = shown(problem || "");
-    if (!imagesOk || problem || !(guide || s.prompt)) {
+    if (!imagesOk || problem || !written) {
       (!imagesOk ? $("images") : guide ? $("err-guide") : prompt).scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
@@ -705,6 +713,7 @@
       seed: SeedField.value(),
       // With a guide the backend writes the prompt.
       ...(guide ? { prompt: undefined, guide: { task: guide.id, fields: sentFields(Guides.pick(guide.id, guides.fields, filesOf(s))) } } : {}),
+      ...(manual() ? { prompt: manual(), manual_prompt: true, audio_prompt: undefined, camera_prompt: undefined, technical_prompt: undefined } : {}),
       image_use: s.imageUse,
       images: images.filter(Boolean).map(({ url, ...i }) => i),
       video: s.withVideo ? video : null,
@@ -755,7 +764,7 @@
   function snapshot(sent) {
     const radios = {};
     form.querySelectorAll("input[type=radio]:checked").forEach((r) => (radios[r.name] = r.value));
-    return { prompt: prompt.value, guides, seed: SeedField.save(sent), audio: audioPrompt.value, angle: cameraAngle.value, technical: technicalPrompt.value, radios, images: images.map((i) => i && { ...i, url: undefined }), video: video && { ...video, url: undefined } };
+    return { prompt: prompt.value, manual: manualPrompt.value, guides, seed: SeedField.save(sent), audio: audioPrompt.value, angle: cameraAngle.value, technical: technicalPrompt.value, radios, images: images.map((i) => i && { ...i, url: undefined }), video: video && { ...video, url: undefined } };
   }
 
   /** sent: the request was sent, so the next one gets another random seed. */
@@ -770,6 +779,7 @@
 
   function restore(ui) {
     prompt.value = ui.prompt;
+    manualPrompt.value = ui.manual || "";
     Object.assign(guides, ui.guides);
     SeedField.restore(ui.seed);
     if (ui.audio != null) audioPrompt.value = ui.audio;

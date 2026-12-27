@@ -63,7 +63,7 @@ See [`backend/README.md`](../backend/README.md) (`npm test`, or `wrangler dev` w
 
 **Seed** (`SeedField` in `js/common.js`): both forms show the seed that will be used (in Advanced settings) and let the user change it. A random one is replaced after each request; a typed one stays until *New random seed*. *My requests* shows each request's seed in its details.
 
-**Prompt sent to the model** (`Guides.modelPrompt` in `js/guides.js`): *Advanced settings* shows it in both forms, read-only, as it changes. The backend sends what the same function writes, so they can't differ.
+**Prompt sent to the model** (`Guides.modelPrompt` in `js/guides.js`): *Advanced settings* shows it in both forms, read-only, as it changes. The backend sends what the same function writes, so they can't differ. Below it, **Prompt sent to the model (manual)**, empty by default: if it has text, that is what the model gets, as it is (the request has `manual_prompt: true` and the text as its `prompt`). The form's other texts are then neither required nor sent, names like "image 1" aren't changed, and saved free results don't apply. The rules on prompts and the AI filter check it like any other.
 
 **Prompts about minors** (`js/minors.js`): refused, by rules on words: terms ("child", "boy", "girl", "teenager"…), ages under 18 in digits or words, and the main ones in Spanish and Catalan, with exceptions ("baby blue", "A minor", "10-year-old whisky"). The backend checks the whole prompt sent to the model, before charging; the forms check first, to say it sooner. Both log the term, with the user but not the prompt, in the admin page's errors (*Refused prompts*). It doesn't look at the images or videos, and misspellings or indirect descriptions pass.
 

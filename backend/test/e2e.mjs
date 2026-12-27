@@ -1205,6 +1205,33 @@ await check("images: Max with reference images goes to Ref2VA, with the files an
   // Without images, Max still goes to FL2VA (the test above).
 });
 
+await check("manual prompt: sent as it is, for videos and images, instead of the other texts", async () => {
+  const m = client(), to = "manual" + email;
+  await m("POST", "/api/auth/signup", { name: "Manual", email: to, password: "12345678" });
+  setCredit(to, 1000);
+  const others = { camera_prompt: "Eye-level.", technical_prompt: "Sony.", guide: { task: "nonsense" }, manual_prompt: true };
+  const text = `manualvideo:\nimage 1 and <Picture 1>  as is ${"x".repeat(3000)}`;
+  const base = { quality: "turbo4", size: "small", aspect_ratio: "landscape", frames: 22 };
+  const v = await m("POST", "/api/requests", { image_use: "reference", upload_ids: [await uploadOne(m)], references: [REF],
+    input: { ...base, ...others, audio_prompt: "Waves.", prompt: ` ${text} ` } });
+  assert.equal(v.status, 200, JSON.stringify(v.data));
+  assert.ok(v.data.input.manual_prompt && !v.data.input.guide && !v.data.input.camera_prompt && !v.data.description);
+  const job = await jobFor(text);
+  assert.equal(job?.endpoint, "ref2va");
+  assert.ok(!("manual_prompt" in job.input));
+  const i = await m("POST", "/api/requests", { media: "image", image_use: "reference", upload_ids: [await uploadOne(m)], references: [REF],
+    input: { ...others, quality: "max", size: "small", aspect_ratio: "square", prompt: "manualimage of image 1" } });
+  assert.equal(i.status, 200, JSON.stringify(i.data));
+  const imageJob = await jobFor("manualimage of image 1");
+  assert.ok(imageJob && !("manual_prompt" in imageJob.input));
+  for (const prompt of ["", "x".repeat(10_001), "a boy"]) {
+    assert.equal((await m("POST", "/api/requests", { input: { ...base, ...others, prompt } })).status, 400);
+    assert.equal((await m("POST", "/api/requests", { media: "image", input: { ...base, ...others, prompt } })).status, 400);
+  }
+  sql("DELETE FROM error_log WHERE source = 'prompt'"); // the next tests count them
+  for (const r of [v, i]) await until(m, r.data.id, (x) => x.status === "completed");
+});
+
 await check("images: camera and technical texts, and guided prompts with reference images", async () => {
   const i = client(), to = "imglook" + email;
   await i("POST", "/api/auth/signup", { name: "ImgLook", email: to, password: "12345678" });

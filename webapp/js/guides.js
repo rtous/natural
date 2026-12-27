@@ -257,7 +257,8 @@ globalThis.Guides = (() => {
   /** What a request's target scene is, in the user's words: their own prompt, or the guide's field for
    * it. "" if they left it empty, or if the guide has none ("Replace the person in the video"). */
   const TARGET = { text: ["scene", "action"], motion: ["place"], edit: ["change"] }; // the others: "What happens?"
-  function targetScene({ prompt, guide }) {
+  function targetScene({ prompt, guide, manual_prompt: manual }) {
+    if (manual) return ""; // written for the model, maybe in its own format: it doesn't describe the scene to a user
     if (!guide) return clean(prompt);
     const texts = (TARGET[guide.task] || ["action"]).map((id) => clean(guide.fields[id])).filter(Boolean);
     return texts.length > 1 ? join(...texts.map(sentence)) : texts[0] || "";
@@ -364,8 +365,10 @@ globalThis.Guides = (() => {
 
     /** The prompt exactly as the model gets it, for videos and images: the backend sends it, and the
      * forms show it (Advanced settings). guide: { task, fields }, or null with the user's own `prompt`;
-     * images: how many; video: whether there is a reference video. */
-    modelPrompt({ prompt, guide, camera, technical, audio = "", images, video = false, frames }) {
+     * images: how many; video: whether there is a reference video. manual: `prompt` is the form's manual
+     * prompt, sent as it is. */
+    modelPrompt({ prompt, manual = false, guide, camera, technical, audio = "", images, video = false, frames }) {
+      if (manual) return prompt;
       const tag = (text) => tagFiles(text, images, video);
       const look = this.look(camera, technical);
       return guide ? this.build(guide.task, guide.fields, { images, frames, audio, look }, tag)

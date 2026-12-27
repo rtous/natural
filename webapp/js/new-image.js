@@ -47,6 +47,11 @@
   // or to a guided prompt's description of the shot.
   const cameraAngle = $("camera-angle");
   const technicalPrompt = $("technical-prompt");
+  // Advanced settings' manual prompt: if not empty, the model gets it as it is, instead of the one made
+  // from the form's other texts, which aren't checked nor sent.
+  const manualPrompt = $("manual-prompt");
+  const manual = () => manualPrompt.value.trim();
+  manualPrompt.addEventListener("input", () => { $("err-manual").hidden = true; render(); });
 
   // With reference images, the kind of image (js/guides.js, the video form's guides for 1 or 2
   // reference images) or "own" for the user's own prompt. Chosen for each number of images; what is
@@ -157,7 +162,7 @@
       (s.images.length ? ` · ${s.images.length} reference${s.images.length > 1 ? "s" : ""}` : "");
     $("sum-quality").textContent = UI.IMAGE_QUALITY[s.quality].label;
     SeedField.render();
-    $("advanced-now").textContent = `${UI.IMAGE_QUALITY[s.quality].label} · ${UI.SIZE[s.size]} · ${UI.SHAPE[s.aspect_ratio]} · Seed ${$("sum-seed").textContent}`;
+    $("advanced-now").textContent = `${UI.IMAGE_QUALITY[s.quality].label} · ${UI.SIZE[s.size]} · ${UI.SHAPE[s.aspect_ratio]} · Seed ${$("sum-seed").textContent}${manual() ? " · Manual prompt" : ""}`;
     $("sum-time").textContent = saved ? "Ready at once" : UI.IMAGE_QUALITY[s.quality].wait;
 
     // Credit: shown at the top for signed-in users; a paid image's price comes out of it.
@@ -239,6 +244,7 @@
     $("sent-prompt").hidden = !text;
     $("sent-prompt").textContent = text;
     $("sent-prompt-empty").hidden = !!text;
+    $("sent-prompt-unused").hidden = !manual();
   }
   $("example").addEventListener("click", () => {
     const list = val("mode") === "reference" ? REF_EXAMPLES : EXAMPLES;
@@ -366,13 +372,13 @@
   // ---------------------------------------------------------------- submit
   /** The user's texts are against the rules (js/rules.js): says so by the prompt. The backend checks it too. */
   function againstRules(s, guide) {
-    const broken = PromptRules.check([...(guide ? Object.values(Guides.pick(guide.id, guides.fields, filesOf(s))) : [s.prompt]),
+    const broken = PromptRules.check(manual() || [...(guide ? Object.values(Guides.pick(guide.id, guides.fields, filesOf(s))) : [s.prompt]),
       s.camera_prompt, s.technical_prompt].join("\n"));
     if (!broken) return false;
-    const box = $(guide ? "err-guide" : "err-prompt");
+    const box = $(manual() ? "err-manual" : guide ? "err-guide" : "err-prompt");
     box.textContent = broken.message;
     box.hidden = false;
-    if (s.swap) $("advanced").open = true;
+    if (s.swap || manual()) $("advanced").open = true;
     box.scrollIntoView({ behavior: "smooth", block: "center" });
     API.reportError(broken.log, "prompt");
     return true;
@@ -381,7 +387,7 @@
   /** Whether it's a character swap (in its tab, or the same with Reference) with just the texts the form wrote,
    * and no seed of the user's: there may be a result saved for its images (backend/src/swaps.js). With their
    * own, they get what they ask for. */
-  const asWritten = (guide, s) => guide?.id === "person" && !SeedField.own
+  const asWritten = (guide, s) => !manual() && guide?.id === "person" && !SeedField.own
     && (s.swap || technicalPrompt.value === technicalPrompt.defaultValue) // not shown nor sent in the swap tab
     && Guides.fieldsFor(guide, filesOf(s)).every((x) => (guides.fields[x.id] || "") === (guides.auto[x.id] || ""));
 
@@ -396,7 +402,7 @@
       $("images").scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
-    const guide = guideFor(s);
+    const guide = manual() ? null : guideFor(s);
     const problem = guide && Guides.problem(guide.id, guides.fields, filesOf(s));
     $("err-guide").hidden = !problem;
     $("err-guide").textContent = shown(problem || "");
@@ -406,8 +412,8 @@
       return;
     }
     $("err-prompt").textContent = "Please write a prompt.";
-    $("err-prompt").hidden = !!(guide || s.prompt);
-    if (!guide && !s.prompt) {
+    $("err-prompt").hidden = !!(manual() || guide || s.prompt);
+    if (!manual() && !guide && !s.prompt) {
       prompt.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
@@ -446,6 +452,7 @@
       for (const k of ["prompt", "camera_prompt", "technical_prompt"]) input[k] = sent(input[k]);
       // With a guide the backend writes the prompt.
       if (guide) Object.assign(input, { prompt: undefined, guide: { task: guide.id, fields: sentFields(Guides.pick(guide.id, guides.fields, filesOf(s))) } });
+      if (manual()) Object.assign(input, { prompt: manual(), manual_prompt: true, camera_prompt: undefined, technical_prompt: undefined });
       const r = user ? await API.createImage(input, images, asWritten(guide, s), free)
         : await API.guestImage({ ...input, prompt: Guides.describe(guide.id, input.guide.fields) }, images, saved.id);
       keepForm(true); // the next image starts from this one: users try variations
@@ -466,7 +473,7 @@
     const user = API.currentUser()?.email || null;
     const images = Object.fromEntries(Object.entries(sets).map(([k, set]) => [k, set.map((i) => i && { ...i, url: undefined })]));
     // The browser keeps ~5 MB: without the images if they don't fit.
-    const ui = { prompt: prompt.value, radios, guides, seed: SeedField.save(sent), angle: cameraAngle.value, technical: technicalPrompt.value };
+    const ui = { prompt: prompt.value, manual: manualPrompt.value, radios, guides, seed: SeedField.save(sent), angle: cameraAngle.value, technical: technicalPrompt.value };
     try { Kept.save({ ui: { ...ui, images }, user }); } catch {
       try { Kept.save({ ui, user }); } catch { Kept.clear(); }
     }
@@ -479,6 +486,7 @@
   if (kept?.user && kept.user !== API.currentUser()?.email) Kept.clear();
   else if (kept) {
     prompt.value = kept.ui.prompt || "";
+    manualPrompt.value = kept.ui.manual || "";
     // A list: kept by the page from before Character swap, whose images were the Reference tab's.
     const images = Array.isArray(kept.ui.images) ? { reference: kept.ui.images } : kept.ui.images || {};
     for (const [k, set] of Object.entries(images)) set.forEach((i, n) => (sets[k][n] = Refs.allowed(i) ? { ...i, url: i.dataUrl } : null));

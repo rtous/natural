@@ -149,6 +149,17 @@ function dimsLike(size, { width: w, height: h }) {
   return { height, width: Math.max(32, Math.round((height * r) / 32) * 32) };
 }
 
+const MAX_MANUAL_PROMPT = 10_000; // as the forms': room for any prompt the guides write, to edit it
+
+/** The forms' manual prompt (manual_prompt: true): `prompt` is what the model gets, as it is, so the texts
+ * that would be added to it are dropped. Null if the request has none. */
+function checkManual(i) {
+  if (i.manual_prompt !== true) return null;
+  const prompt = String(i.prompt || "").trim();
+  if (prompt.length > MAX_MANUAL_PROMPT) fail(400, `The manual prompt is too long (${MAX_MANUAL_PROMPT} characters at most).`);
+  return { ...i, prompt, guide: undefined, audio_prompt: "", camera_prompt: "", technical_prompt: "" };
+}
+
 /** A guided prompt, {task, fields} (webapp/js/guides.js), checked; null for the user's own prompt. */
 function checkGuide(i, files) {
   if (!i.guide) return null;
@@ -183,12 +194,14 @@ function checkSeed(i) {
  * images: how many; withVideo: whether there is a reference video. */
 function checkInput(i, imageUse, images, withVideo) {
   if (!i || typeof i !== "object") fail(400, "Missing the video's settings.");
+  const manual = checkManual(i);
+  if (manual) i = manual;
   const withImages = images > 0;
   const guide = checkGuide(i, { use: imageUse, images, video: withVideo });
   // With a guide, `prompt` is only what the user sees: the one for the model is written in create().
   const prompt = guide ? Guides.describe(guide.task, guide.fields) : String(i.prompt || "").trim();
   if (!prompt) fail(400, "Please write a prompt.");
-  if (!guide && prompt.length > 2000) fail(400, "The prompt is too long (2000 characters at most).");
+  if (!guide && !manual && prompt.length > 2000) fail(400, "The prompt is too long (2000 characters at most).");
   const audio = String(i.audio_prompt || "").trim();
   if (audio.length > 500) fail(400, "The audio prompt is too long (500 characters at most).");
   const { camera, technical } = checkLook(i);
@@ -199,6 +212,7 @@ function checkInput(i, imageUse, images, withVideo) {
   // Another shape would leave black bars in every frame (docs/TESTS.md, round 3).
   if (imageUse === "frames" && i.aspect_ratio !== "image") fail(400, "With a first frame, the video takes that image's shape.");
   const input = { prompt, quality: i.quality, aspect_ratio: i.aspect_ratio, seed: checkSeed(i) };
+  if (manual) input.manual_prompt = true;
   if (guide) input.guide = guide;
   if (audio) input.audio_prompt = audio;
   if (camera) input.camera_prompt = camera;
@@ -304,8 +318,10 @@ export function imageJob(env, input, references = 0) {
  * confirmed email and has its own count for the daily limit. free: true: the form showed it as free, so it's
  * refused, not charged, if the result is gone meanwhile. */
 async function createImage(request, env, user, body) {
-  const i = body.input;
+  let i = body.input;
   if (!i || typeof i !== "object") fail(400, "Missing the image's settings.");
+  const manual = checkManual(i);
+  if (manual) i = manual;
   const { uploadIds, references } = checkImages(body);
   const n = uploadIds.length;
   if (n && (body.image_use ?? "reference") !== "reference") fail(400, "Images can only be used as references.");
@@ -314,21 +330,22 @@ async function createImage(request, env, user, body) {
   // With a guide, `prompt` is only what the user sees: the model's is written below.
   const prompt = guide ? Guides.describe(guide.task, guide.fields) : String(i.prompt || "").trim();
   if (!prompt) fail(400, "Please write a prompt.");
-  if (!guide && prompt.length > 2000) fail(400, "The prompt is too long (2000 characters at most).");
+  if (!guide && !manual && prompt.length > 2000) fail(400, "The prompt is too long (2000 characters at most).");
   if (!IMAGE_QUALITIES.includes(i.quality)) fail(400, "Unknown quality.");
   if (!["small", "medium", "large"].includes(i.size)) fail(400, "Unknown size.");
   if (!["landscape", "portrait", "square"].includes(i.aspect_ratio)) fail(400, "Unknown shape.");
   if (n && i.quality !== "max") fail(400, "Reference images need AI MODEL 1 (high quality).");
   const { camera, technical } = checkLook(i);
   const input = { prompt, quality: i.quality, size: i.size, aspect_ratio: i.aspect_ratio, seed: checkSeed(i) };
+  if (manual) input.manual_prompt = true;
   if (guide) input.guide = guide;
   if (camera) input.camera_prompt = camera;
   if (technical) input.technical_prompt = technical;
-  const modelPrompt = Guides.modelPrompt({ prompt, guide, camera, technical, images: n, frames: DEFAULT_FRAMES });
+  const modelPrompt = Guides.modelPrompt({ prompt, manual: !!manual, guide, camera, technical, images: n, frames: DEFAULT_FRAMES });
   const saved = body.swap === true && guide?.task === "person" ? await savedFor(env, await takeUploads(env, user, uploadIds), i.aspect_ratio) : null;
   if (body.free === true && !saved) fail(409, "This image isn't free any more. Please check the price and press Generate again.");
   if (!saved) await checkPrompt(env, user, modelPrompt, "image");
-  const { guide: _g, camera_prompt: _c, technical_prompt: _t, ...sent } = input; // the endpoints take one prompt
+  const { manual_prompt: _m, guide: _g, camera_prompt: _c, technical_prompt: _t, ...sent } = input; // the endpoints take one prompt
   const { endpoint, job } = imageJob(env, { ...sent, prompt: modelPrompt }, n);
   if (!endpoint && !saved) fail(503, "Images aren't available yet.");
 
@@ -478,8 +495,8 @@ export async function create(request, env) {
   const input = checkInput(body.input, imageUse, uploadIds.length, !!refVideo);
   const endpoint = endpointFor(env, imageUse);
   if (!endpoint) fail(503, "Videos without a reference image aren't available yet.");
-  const { audio_prompt, camera_prompt, technical_prompt, guide, ...sent } = input; // the endpoint takes one prompt
-  const modelPrompt = Guides.modelPrompt({ prompt: input.prompt, guide, camera: camera_prompt, technical: technical_prompt,
+  const { manual_prompt, audio_prompt, camera_prompt, technical_prompt, guide, ...sent } = input; // the endpoint takes one prompt
+  const modelPrompt = Guides.modelPrompt({ prompt: input.prompt, manual: manual_prompt, guide, camera: camera_prompt, technical: technical_prompt,
     audio: audio_prompt, images: uploadIds.length, video: !!refVideo, frames: input.frames });
   await checkPrompt(env, user, modelPrompt, "video");
 

@@ -76,6 +76,7 @@
  *       prompt, audio_prompt, quality,
  *       camera_prompt, technical_prompt,   // the form's camera angle and framing as one text (Guides.camera), and its Technical text: the backend
  *                              // adds them after the prompt, or to a guided prompt's description of the shot
+ *       manual_prompt,         // true: `prompt` is the form's manual one, which the model gets as it is
  *       guide: { task, fields },   // a guided prompt (js/guides.js), instead of the user's own: the backend
  *                              // writes what the model gets, and `prompt` is its summary to show
  *       seed,                  // 0 to 2^31 - 1: the form's, random unless the user typed one (js/common.js, SeedField)
