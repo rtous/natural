@@ -1,5 +1,5 @@
-// The "New image" form, with four tabs: an image with some changes (Edit), a character put in a scene
-// (Character swap, the one open at first), from the prompt only, or a prompt with a reference image. Quality
+// The "New image" form, with four tabs: an image with some changes (Edit, the one open at first), a character put in a scene
+// (Character swap), from the prompt only, or a prompt with a reference image. Quality
 // and size (Max and Large) and shape (Landscape) are in Advanced settings. With images only Max is offered: the
 // backend sends them to the video model's references endpoint (Ref2VA). Simpler
 // than the video form (js/new.js), whose credit, email and sign-up handling it follows.
