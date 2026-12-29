@@ -114,9 +114,10 @@
     const s = {
       prompt: prompt.value.trim(),
       audio_prompt: audioPrompt.value.trim(),
-      // With two references the angle and the framing are the scene's, and part of its description.
-      camera_prompt: imageUse === "reference" && given.length + withVideo > 1 ? "" : Guides.camera(cameraAngle.value, val("framing")),
-      technical_prompt: technicalPrompt.value.trim(),
+      // With two references the angle and the framing are the scene's, and part of its description. A first
+      // frame has its own already, and its look.
+      camera_prompt: use === "frames" || imageUse === "reference" && given.length + withVideo > 1 ? "" : Guides.camera(cameraAngle.value, val("framing")),
+      technical_prompt: use === "frames" ? "" : technicalPrompt.value.trim(),
       quality: val("quality"),
       size: val("size"),
       aspect_ratio: aspect,
@@ -394,8 +395,8 @@
     const source = images[0]?.source;
     if (s.imageUse !== "frames" || !source || images[1]) return null;
     const guide = guideFor(s);
-    if (manual() || guide?.id !== "animate" || SeedField.own || !["quality", "size", "length", "framing"].every(isDefault)
-      || [audioPrompt, cameraAngle, technicalPrompt].some((x) => x.value !== x.defaultValue)
+    if (manual() || guide?.id !== "animate" || SeedField.own || !["quality", "size", "length"].every(isDefault)
+      || audioPrompt.value !== audioPrompt.defaultValue
       || guide.fields.some((x) => guides.fields[x.id] && guides.fields[x.id] !== guides.auto[x.id])) return null; // emptied: nothing asked
     return freeVideos.find((x) => (source.library ? x.library === source.library : source.swap && x.swap === source.swap)) || null;
   }
@@ -431,7 +432,8 @@
     const matched = ["image", "video"].includes(s.aspect_ratio);
     const text = textFor(s);
 
-    $("camera-block").hidden = !s.camera_prompt; // the framing always has a text, so: two references
+    $("camera-block").hidden = !s.camera_prompt; // the framing always has a text, so: two references, or first / last frame
+    $("technical-block").hidden = val("use") === "frames"; // not by the text, which can be empty
     $("framing-desc").textContent = Guides.FRAMING[val("framing")].desc;
 
     // images

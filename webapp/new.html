@@ -189,7 +189,7 @@
           <div class="field-error" id="err-prompt" hidden>Please write a prompt.</div>
           </div>
 
-          <div id="camera-block"><!-- not with two references -->
+          <div id="camera-block"><!-- not with two references, nor with a first / last frame -->
           <label class="field-label" for="camera-angle">Camera angle <span class="muted small">Optional</span></label>
           <p class="muted small">Where the camera looks from. It's added to your prompt.</p>
           <textarea id="camera-angle" rows="1" maxlength="300">Eye-level camera angle.</textarea>
@@ -207,9 +207,11 @@
           <p class="muted small" id="framing-desc"></p>
           </div>
 
+          <div id="technical-block"><!-- not with a first / last frame -->
           <label class="field-label" for="technical-prompt">Technical <span class="muted small">Optional</span></label>
           <p class="muted small">The look of the picture: realism, camera and lens. It's added to your prompt.</p>
           <textarea id="technical-prompt" rows="4" maxlength="1000">An extremely photorealistic professional image. The image must look like an actual photograph taken with a professional camera, not a CGI render or AI-generated illustration. All people in the image with natural facial features, subtle skin imperfections, visible pores, realistic skin texture. Shot on a Sony A7R V with an 85mm f/1.4 portrait lens, aperture f/2.0, ISO 100.</textarea>
+          </div>
 
           <label class="field-label" for="audio-prompt">Audio <span class="muted small">Optional</span></label>
           <p class="muted small">The music and sounds. It's added to your prompt. What people say goes above, with what happens.</p>
