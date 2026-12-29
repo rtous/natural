@@ -1275,7 +1275,7 @@ await check("images: camera and technical texts, and guided prompts with referen
   assert.match(stillJob.input.prompt, /looks exactly as in <Picture 1>\. Eye-level camera angle\./);
   // Editing an image: only for images, and both fields are needed.
   const one = { use: "reference", images: 1, video: false };
-  assert.deepEqual(Guides.available({ ...one, still: true }).map((g) => g.id), ["scene", "edit-image"]);
+  assert.deepEqual(Guides.available({ ...one, still: true }).map((g) => g.id), ["edit-image", "scene"]);
   assert.deepEqual(Guides.available(one).map((g) => g.id), ["scene"]);
   assert.match(Guides.problem("edit-image", { scene: "a" }, { ...one, still: true }), /Which changes/);
   const edit = await i("POST", "/api/requests", { media: "image", image_use: "reference", upload_ids: [await uploadOne(i)], references: [REF],

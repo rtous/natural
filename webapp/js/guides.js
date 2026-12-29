@@ -109,17 +109,6 @@ globalThis.Guides = (() => {
   const refs = (images, video) => (x) => x.use === "reference" && x.images === images && x.video === video;
   const LIST = [
     {
-      id: "scene", title: "New scene with image 1", desc: "The person, animal or object of the image in a new video.",
-      stillTitle: "New scene with character from image 1", stillDesc: "The person, animal or object of the image in a new image.",
-      when: refs(1, false), fields: [{ ...WHO, library: 0 }, WHAT],
-      build: (f) => ({
-        subjects: [`<Subject 1> is the main subject of <Picture 1>: ${phrase(f.who)}.`],
-        summary: `[reference generation] <Subject 1> appears in a new scene. ${sentence(f.action)}`,
-        retention: ["<Subject 1> (appears in [Shot 1]): fully_preserved - the identity, look and clothes of <Picture 1>."],
-        description: `[Shot 1] <Subject 1>, ${phrase(f.who)}, looks exactly as in <Picture 1>. ${sentence(f.action)}`,
-      }),
-    },
-    {
       id: "edit-image", title: "Edit image 1", desc: "The same image with the changes you ask for.",
       when: (x) => x.still && refs(1, false)(x), noLook: true, // it keeps the image's own
       fields: [{ id: "scene", from: 0, label: "Describe the scene in image 1", hint: "The image as it is now: who or what is in it, the place and the light.", long: true,
@@ -133,6 +122,17 @@ globalThis.Guides = (() => {
           "<Picture 1> (appears in [Shot 1]): partially_preserved - the people, objects, place, poses, light, style and framing that the changes don't mention are kept."],
         // As in "person": a description of several sentences doesn't fit inside this one.
         description: `[Shot 1] The scene is the one of <Picture 1>${/[.!?]\s/.test(phrase(f.scene)) ? "" : `, ${phrase(f.scene)}`}, with the same composition and framing, and with these changes. ${sentence(f.change)}`,
+      }),
+    },
+    {
+      id: "scene", title: "New scene with image 1", desc: "The person, animal or object of the image in a new video.",
+      stillTitle: "New scene with character from image 1", stillDesc: "The person, animal or object of the image in a new image.",
+      when: refs(1, false), fields: [{ ...WHO, library: 0 }, WHAT],
+      build: (f) => ({
+        subjects: [`<Subject 1> is the main subject of <Picture 1>: ${phrase(f.who)}.`],
+        summary: `[reference generation] <Subject 1> appears in a new scene. ${sentence(f.action)}`,
+        retention: ["<Subject 1> (appears in [Shot 1]): fully_preserved - the identity, look and clothes of <Picture 1>."],
+        description: `[Shot 1] <Subject 1>, ${phrase(f.who)}, looks exactly as in <Picture 1>. ${sentence(f.action)}`,
       }),
     },
     {
