@@ -100,6 +100,8 @@ globalThis.Guides = (() => {
   // ---------------------------------------------------------------- the guides
   // when(files): files = { use: "reference" | "frames" | null, images: 0..2, video: true | false, still }.
   // still: true for an image (New image), where "What happens?" can be left empty.
+  // stillTitle, stillDesc: the title and desc in New image, where they differ. noLook: the form's camera and
+  // technical texts aren't offered nor sent.
   // A field with notStill isn't asked for an image. A field can start filled in (autofill, below): with
   // the description of the file `from` (0 the first image, "video" the video), or else, in New image,
   // with the text `still`; or with `start`, in both forms. `library`: as `from`, only for a library image.
@@ -108,12 +110,29 @@ globalThis.Guides = (() => {
   const LIST = [
     {
       id: "scene", title: "New scene with image 1", desc: "The person, animal or object of the image in a new video.",
+      stillTitle: "New scene with character from image 1", stillDesc: "The person, animal or object of the image in a new image.",
       when: refs(1, false), fields: [{ ...WHO, library: 0 }, WHAT],
       build: (f) => ({
         subjects: [`<Subject 1> is the main subject of <Picture 1>: ${phrase(f.who)}.`],
         summary: `[reference generation] <Subject 1> appears in a new scene. ${sentence(f.action)}`,
         retention: ["<Subject 1> (appears in [Shot 1]): fully_preserved - the identity, look and clothes of <Picture 1>."],
         description: `[Shot 1] <Subject 1>, ${phrase(f.who)}, looks exactly as in <Picture 1>. ${sentence(f.action)}`,
+      }),
+    },
+    {
+      id: "edit-image", title: "Edit image 1", desc: "The same image with the changes you ask for.",
+      when: (x) => x.still && refs(1, false)(x), noLook: true, // it keeps the image's own
+      fields: [{ id: "scene", from: 0, label: "Describe the scene in image 1", hint: "The image as it is now: who or what is in it, the place and the light.", long: true,
+          placeholder: "a woman with long dark hair and a green dress, sitting by the window of a café" },
+        { id: "change", label: "Which changes do you want to make?", hint: "Only what should be different. The rest stays as it is.", long: true,
+          placeholder: "Her dress is red, and it's night outside the window." }],
+      build: (f) => ({
+        subjects: [`<Subject 1> is the content of <Picture 1>: ${phrase(f.scene)}.`, "<Picture 1> is the source image for the target edit."],
+        summary: `[reference generation] The target is an edited version of <Picture 1>. ${sentence(f.change)} Everything else stays the same.`,
+        retention: [`<Subject 1> (appears in [Shot 1]): partially_preserved - kept as in <Picture 1> except for these changes: ${phrase(f.change)}.`,
+          "<Picture 1> (appears in [Shot 1]): partially_preserved - the people, objects, place, poses, light, style and framing that the changes don't mention are kept."],
+        // As in "person": a description of several sentences doesn't fit inside this one.
+        description: `[Shot 1] The scene is the one of <Picture 1>${/[.!?]\s/.test(phrase(f.scene)) ? "" : `, ${phrase(f.scene)}`}, with the same composition and framing, and with these changes. ${sentence(f.change)}`,
       }),
     },
     {
@@ -256,7 +275,7 @@ globalThis.Guides = (() => {
 
   /** What a request's target scene is, in the user's words: their own prompt, or the guide's field for
    * it. "" if they left it empty, or if the guide has none ("Replace the person in the video"). */
-  const TARGET = { text: ["scene", "action"], motion: ["place"], edit: ["change"] }; // the others: "What happens?"
+  const TARGET = { text: ["scene", "action"], motion: ["place"], edit: ["change"], "edit-image": ["scene", "change"] }; // the others: "What happens?"
   function targetScene({ prompt, guide, manual_prompt: manual }) {
     if (manual) return ""; // written for the model, maybe in its own format: it doesn't describe the scene to a user
     if (!guide) return clean(prompt);
@@ -375,7 +394,7 @@ globalThis.Guides = (() => {
         : tag(fullPrompt(fullPrompt(prompt, look), audio));
     },
 
-    /** In the user's words, to show with the request. */
-    describe: (id, fields) => `${find(id).title}: ${find(id).fields.map((x) => phrase(fields[x.id])).filter(Boolean).join(" · ")}`,
+    /** In the user's words, to show with the request. still: for an image. */
+    describe: (id, fields, still = false) => `${(still && find(id).stillTitle) || find(id).title}: ${find(id).fields.map((x) => phrase(fields[x.id])).filter(Boolean).join(" · ")}`,
   };
 })();

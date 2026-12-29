@@ -1250,7 +1250,7 @@ await check("images: camera and technical texts, and guided prompts with referen
   const guided = await i("POST", "/api/requests", { media: "image", image_use: "reference", upload_ids: [up], references: [REF],
     input: { ...base, quality: "max", guide: { task: "scene", fields: { who: "a woman in a red imglook dress", action: "she sits in a café." } } } });
   assert.equal(guided.status, 200, JSON.stringify(guided.data));
-  assert.match(guided.data.input.prompt, /^New scene with image 1: /);
+  assert.match(guided.data.input.prompt, /^New scene with character from image 1: /);
   const jobs = await (await fetch(FAKE + "/_jobs")).json();
   const job = jobs.find((j) => j.input.prompt?.includes("red imglook dress"));
   assert.equal(job.endpoint, "ref2va");
@@ -1268,11 +1268,23 @@ await check("images: camera and technical texts, and guided prompts with referen
   const still = await i("POST", "/api/requests", { media: "image", image_use: "reference", upload_ids: [await uploadOne(i)], references: [REF],
     input: { ...base, quality: "max", guide: { task: "scene", fields: { who: "a stillimglook man" } } } });
   assert.equal(still.status, 200, JSON.stringify(still.data));
-  assert.equal(still.data.input.prompt, "New scene with image 1: a stillimglook man");
+  assert.equal(still.data.input.prompt, "New scene with character from image 1: a stillimglook man");
   assert.equal(still.data.description, ""); // left empty
   const stillJob = (await (await fetch(FAKE + "/_jobs")).json()).find((j) => j.input.prompt?.includes("stillimglook"));
   assert.match(stillJob.input.prompt, /appears in a new scene\.\n\n/);
   assert.match(stillJob.input.prompt, /looks exactly as in <Picture 1>\. Eye-level camera angle\./);
+  // Editing an image: only for images, and both fields are needed.
+  const one = { use: "reference", images: 1, video: false };
+  assert.deepEqual(Guides.available({ ...one, still: true }).map((g) => g.id), ["scene", "edit-image"]);
+  assert.deepEqual(Guides.available(one).map((g) => g.id), ["scene"]);
+  assert.match(Guides.problem("edit-image", { scene: "a" }, { ...one, still: true }), /Which changes/);
+  const edit = await i("POST", "/api/requests", { media: "image", image_use: "reference", upload_ids: [await uploadOne(i)], references: [REF],
+    input: { ...base, camera_prompt: "", technical_prompt: "", quality: "max", guide: { task: "edit-image", fields: { scene: "an editimglook woman. She sits.", change: "her dress is red" } } } });
+  assert.equal(edit.status, 200, JSON.stringify(edit.data));
+  assert.equal(edit.data.description, "an editimglook woman. She sits. her dress is red.");
+  const editJob = (await (await fetch(FAKE + "/_jobs")).json()).find((j) => j.input.prompt?.includes("editimglook"));
+  assert.match(editJob.input.prompt, /edited version of <Picture 1>\. her dress is red\. Everything else stays the same\./);
+  assert.match(editJob.input.prompt, /\[Shot 1\] The scene is the one of <Picture 1>, with the same composition and framing, and with these changes\. her dress is red\.\n\n/);
   // Replacing a person: for an image what is in image 1 isn't asked ("a scene"); for a video it is.
   const pair = { use: "reference", images: 2, video: false }, forImage = { ...pair, still: true };
   const two = Guides.build("person", { old: "the woman", who2: "c" }, { images: 2, frames: 22 });
@@ -1288,7 +1300,7 @@ await check("images: camera and technical texts, and guided prompts with referen
   assert.match(long, /<Picture 2>: A tall woman\. She has red hair\.\n/);
   assert.match(long, /a scene, with <Subject 1> in the position/);
   assert.match(Guides.problem("scene", { who: "a" }, { use: "reference", images: 1, video: false }), /What happens/);
-  for (const r of [own, guided, still]) await until(i, r.data.id, (x) => x.status === "completed");
+  for (const r of [own, guided, still, edit]) await until(i, r.data.id, (x) => x.status === "completed");
 });
 
 await check("images: Minimum is free, needs a confirmed email, and is limited per day", async () => {

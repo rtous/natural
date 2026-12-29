@@ -328,7 +328,7 @@ async function createImage(request, env, user, body) {
   if (i.guide && !n) fail(400, "Guided prompts need reference images.");
   const guide = checkGuide(i, { use: "reference", images: n, video: false, still: true });
   // With a guide, `prompt` is only what the user sees: the model's is written below.
-  const prompt = guide ? Guides.describe(guide.task, guide.fields) : String(i.prompt || "").trim();
+  const prompt = guide ? Guides.describe(guide.task, guide.fields, true) : String(i.prompt || "").trim();
   if (!prompt) fail(400, "Please write a prompt.");
   if (!guide && !manual && prompt.length > 2000) fail(400, "The prompt is too long (2000 characters at most).");
   if (!IMAGE_QUALITIES.includes(i.quality)) fail(400, "Unknown quality.");

@@ -74,10 +74,13 @@
     const given = imagesNow();
     const quality = reference ? "max" : val("quality");
     // With two references the angle and the framing are the scene's, and part of its description.
-    const noCamera = swap || !!(reference && given[0] && given[1]);
+    const images = reference ? given.filter(Boolean) : [];
+    // An edit keeps the angle, the framing and the look of its image.
+    const noLook = swap || !!guideFor({ swap, images })?.noLook;
+    const noCamera = noLook || images.length > 1;
     return { prompt: prompt.value.trim(), quality, size: val("size"), aspect_ratio: val("aspect"),
-             images: reference ? given.filter(Boolean) : [], reference, swap, noCamera,
-             camera_prompt: noCamera ? "" : Guides.camera(cameraAngle.value, val("framing")), technical_prompt: swap ? "" : technicalPrompt.value.trim() }; // a swap keeps the look of its scene
+             images, reference, swap, noCamera, noLook,
+             camera_prompt: noCamera ? "" : Guides.camera(cameraAngle.value, val("framing")), technical_prompt: noLook ? "" : technicalPrompt.value.trim() }; // a swap keeps the look of its scene
   }
 
   // Combinations of two library images with a saved result (backend/src/swaps.js): given at once, free.
@@ -128,7 +131,7 @@
       ? "Say what to take from each image, calling them “image 1” and “image 2”, then describe the scene, the light and the style. In English if you can."
       : "Describe the whole image: who or what is in it, the place, the light and the style. In English if you can.";
     $("camera-block").hidden = s.noCamera; // not by the text, which can be empty: no angle, and "Nothing" as the framing
-    $("technical-block").hidden = s.swap;
+    $("technical-block").hidden = s.noLook;
     $("framing-desc").textContent = Guides.FRAMING[val("framing")].desc;
     prompt.placeholder = s.reference ? shown(REF_EXAMPLES[0]) : EXAMPLES[0];
     renderGuides(s);
@@ -211,8 +214,8 @@
     if (box.dataset.n !== filesShown) {
       box.dataset.n = filesShown;
       box.innerHTML = [...Guides.available(files), { id: "own", title: "Write my own prompt", desc: "Free text, for anything else." }].map((g) =>
-        `<label class="option"><input type="radio" name="guide" value="${g.id}"><span class="option-body"><span class="option-title">${UI.esc(shown(g.title))}</span>` +
-        `<span class="muted small">${UI.esc(shown(g.desc))}</span></span></label>`).join("");
+        `<label class="option"><input type="radio" name="guide" value="${g.id}"><span class="option-body"><span class="option-title">${UI.esc(shown(g.stillTitle || g.title))}</span>` +
+        `<span class="muted small">${UI.esc(shown(g.stillDesc || g.desc))}</span></span></label>`).join("");
     }
     box.querySelector(`input[value="${guide?.id || "own"}"]`).checked = true;
     // In a swap an image is the scene or the character by its slot, also while the other one is missing.
@@ -447,14 +450,14 @@
     btn.disabled = true;
     btn.textContent = "Sending…";
     try {
-      const { images, reference, swap: _swap, noCamera: _noCamera, ...input } = s;
+      const { images, reference, swap: _swap, noCamera: _noCamera, noLook: _noLook, ...input } = s;
       input.seed = SeedField.value();
       for (const k of ["prompt", "camera_prompt", "technical_prompt"]) input[k] = sent(input[k]);
       // With a guide the backend writes the prompt.
       if (guide) Object.assign(input, { prompt: undefined, guide: { task: guide.id, fields: sentFields(Guides.pick(guide.id, guides.fields, filesOf(s))) } });
       if (manual()) Object.assign(input, { prompt: manual(), manual_prompt: true, camera_prompt: undefined, technical_prompt: undefined });
       const r = user ? await API.createImage(input, images, asWritten(guide, s), free)
-        : await API.guestImage({ ...input, prompt: Guides.describe(guide.id, input.guide.fields) }, images, saved.id);
+        : await API.guestImage({ ...input, prompt: Guides.describe(guide.id, input.guide.fields, true) }, images, saved.id);
       keepForm(true); // the next image starts from this one: users try variations
       location.href = `requests.html?new=${encodeURIComponent(r.id)}`;
     } catch (err) {
