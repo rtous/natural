@@ -100,8 +100,7 @@ globalThis.Guides = (() => {
   // ---------------------------------------------------------------- the guides
   // when(files): files = { use: "reference" | "frames" | null, images: 0..2, video: true | false, still }.
   // still: true for an image (New image), where "What happens?" can be left empty.
-  // stillTitle, stillDesc: the title and desc in New image, where they differ. noLook: the form's camera and
-  // technical texts aren't offered nor sent.
+  // New image offers only "edit-image" and "person", each in its tab. stillTitle: the title of an image's request, where it differs.
   // A field with notStill isn't asked for an image. A field can start filled in (autofill, below): with
   // the description of the file `from` (0 the first image, "video" the video), or else, in New image,
   // with the text `still`; or with `start`, in both forms. `library`: as `from`, only for a library image.
@@ -110,7 +109,7 @@ globalThis.Guides = (() => {
   const LIST = [
     {
       id: "edit-image", title: "Edit image 1", desc: "The same image with the changes you ask for.",
-      when: (x) => x.still && refs(1, false)(x), noLook: true, // it keeps the image's own
+      when: (x) => x.still && refs(1, false)(x),
       fields: [{ id: "scene", from: 0, label: "Describe the scene in image 1", hint: "The image as it is now: who or what is in it, the place and the light.", long: true,
           placeholder: "a woman with long dark hair and a green dress, sitting by the window of a café" },
         { id: "change", label: "Which changes do you want to make?", hint: "Only what should be different. The rest stays as it is.", long: true,
@@ -126,7 +125,7 @@ globalThis.Guides = (() => {
     },
     {
       id: "scene", title: "New scene with image 1", desc: "The person, animal or object of the image in a new video.",
-      stillTitle: "New scene with character from image 1", stillDesc: "The person, animal or object of the image in a new image.",
+      stillTitle: "New scene with character from image 1",
       when: refs(1, false), fields: [{ ...WHO, library: 0 }, WHAT],
       build: (f) => ({
         subjects: [`<Subject 1> is the main subject of <Picture 1>: ${phrase(f.who)}.`],

@@ -1,6 +1,6 @@
-// The "New image" form: a character put in a scene (Character swap, the first tab), from the prompt only,
-// or with up to two reference images, a prompt, a quality
-// and size (Max and Large) and a shape (Landscape), unless changed in Advanced settings. With references only Max is offered: the
+// The "New image" form, with four tabs: an image with some changes (Edit), a character put in a scene
+// (Character swap, the one open at first), from the prompt only, or a prompt with a reference image. Quality
+// and size (Max and Large) and shape (Landscape) are in Advanced settings. With images only Max is offered: the
 // backend sends them to the video model's references endpoint (Ref2VA). Simpler
 // than the video form (js/new.js), whose credit, email and sign-up handling it follows.
 (() => {
@@ -20,26 +20,26 @@
   ];
   const REF_EXAMPLES = [
     "The person in image 1 sitting by the window of a cozy café, warm morning light, natural photo.",
-    "The person in image 1 walking on a beach at sunset, wearing the clothes of image 2, candid photo.",
+    "The person in image 1 walking on a beach at sunset, wearing the same clothes, candid photo.",
   ];
   let example = 0;
 
-  // The images of the Character swap tab (the scene and the character) and of the Reference tab (up to
-  // two), each { name, width, height, dataUrl, thumb, url, source } (js/refs.js),
+  // The images of each tab that has them: one, or the scene and the character of a swap. Each is { name, width, height, dataUrl, thumb, url, source } (js/refs.js),
   // and the description of one from the library, or of the user's own (Refs.describe, or Refs.madeFrom if made here).
-  // A swap is what Reference does with two images and its first guide ("person", js/guides.js), with its
-  // texts already written: they are in Advanced settings. In them the images are "image 1" and "image 2" too.
-  const sets = { swap: [null, null], reference: [null, null] };
-  const isSwap = () => val("mode") === "swap";
-  const imagesNow = () => sets[isSwap() ? "swap" : "reference"];
+  // In the texts they are "image 1" and "image 2".
+  const sets = { edit: [null], swap: [null, null], reference: [null] };
+  const imagesNow = () => sets[val("mode")] || [];
+  // The tabs with a guided prompt (js/guides.js); the others have the user's own. A swap's texts are
+  // already written: they are in Advanced settings.
+  const GUIDE = { edit: "edit-image", swap: "person" };
+  const MODE_DESC = {
+    edit: "The same image with the changes you ask for. The rest stays as it is.",
+    swap: "The character takes the place of the person in the scene. The prompt is written for you: you can change it in Advanced settings, below.",
+    prompt: "No images: the picture is made from your prompt alone.",
+    reference: "A new picture from your prompt, with what you want to take from the image.",
+  };
   const slots = [...form.querySelectorAll(".slot[data-slot]")];
-  // They stay in the slot they were put in. A lone one in the second slot is "image 2" in the form, and
-  // "image 1" in what is sent (js/guides.js, loneSent).
-  const lone = () => val("mode") === "reference" && !sets.reference[0] && !!sets.reference[1];
-  const shown = (text) => (lone() ? Guides.loneShown(text) : text);
-  const sent = (text) => (lone() ? Guides.loneSent(text) : text);
-  const sentFields = (fields) => Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, sent(v)]));
-  let qualityBeforeRef = null; // the quality chosen before the Reference tab, to give it back
+  let qualityBeforeRef = null; // the quality chosen before a tab with images, to give it back
 
   const val = (name) => form.querySelector(`input[name="${name}"]:checked`).value;
   // The camera angle and technical texts, filled in (new-image.html) and editable. The angle and the
@@ -53,34 +53,21 @@
   const manual = () => manualPrompt.value.trim();
   manualPrompt.addEventListener("input", () => { $("err-manual").hidden = true; render(); });
 
-  // With reference images, the kind of image (js/guides.js, the video form's guides for 1 or 2
-  // reference images) or "own" for the user's own prompt. Chosen for each number of images; what is
-  // typed in a field is kept for the others that have it. Without images, always the user's prompt.
-  // auto: what the form itself wrote in a field (Guides.autofill).
-  const guides = { chosen: {}, fields: {}, auto: {} };
-  const filesOf = (s) => ({ use: "reference", images: s.swap ? 2 : s.images.length, video: false, still: true });
-  /** The guide in use, or null with the user's own prompt. Until one is chosen: the first one, or
-   * their own if they already wrote it. */
-  function guideFor(s) {
-    if (s.swap) return Guides.find("person");
-    if (!s.images.length) return null;
-    const files = filesOf(s);
-    const chosen = guides.chosen[files.images] || (prompt.value.trim() ? "own" : null);
-    return chosen === "own" ? null : Guides.available(files).find((g) => g.id === chosen) || Guides.available(files)[0] || null;
-  }
+  // What is typed in the guided prompts' fields. auto: what the form itself wrote in one (Guides.autofill).
+  const guides = { fields: {}, auto: {} };
+  /** The guide in use, or null with the user's own prompt. */
+  const guideFor = (s) => (GUIDE[s.mode] ? Guides.find(GUIDE[s.mode]) : null);
+  /** With a guide, all the images it needs, also while one is missing. */
+  const filesOf = (s) => ({ use: "reference", images: guideFor(s) ? sets[s.mode].length : s.images.length, video: false, still: true });
 
   function state() {
-    const swap = isSwap(), reference = swap || val("mode") === "reference";
-    const given = imagesNow();
+    const mode = val("mode"), swap = mode === "swap", reference = mode !== "prompt";
     const quality = reference ? "max" : val("quality");
-    // With two references the angle and the framing are the scene's, and part of its description.
-    const images = reference ? given.filter(Boolean) : [];
-    // An edit keeps the angle, the framing and the look of its image.
-    const noLook = swap || !!guideFor({ swap, images })?.noLook;
-    const noCamera = noLook || images.length > 1;
+    const images = imagesNow().filter(Boolean);
+    const noLook = swap || mode === "edit"; // they keep the angle, the framing and the look of their image
     return { prompt: prompt.value.trim(), quality, size: val("size"), aspect_ratio: val("aspect"),
-             images, reference, swap, noCamera, noLook,
-             camera_prompt: noCamera ? "" : Guides.camera(cameraAngle.value, val("framing")), technical_prompt: noLook ? "" : technicalPrompt.value.trim() }; // a swap keeps the look of its scene
+             mode, images, reference, swap, noLook,
+             camera_prompt: noLook ? "" : Guides.camera(cameraAngle.value, val("framing")), technical_prompt: noLook ? "" : technicalPrompt.value.trim() };
   }
 
   // Combinations of two library images with a saved result (backend/src/swaps.js): given at once, free.
@@ -110,7 +97,7 @@
     const s = state();
     placePrompt(s.swap);
 
-    // Images: the Reference tab shows the slots, and allows only Max (the quality before comes back after).
+    // Images: the tabs with images show their slots, and allow only Max (the quality before comes back after).
     const qualityInput = (v) => form.querySelector(`input[name="quality"][value="${v}"]`);
     if (s.reference && qualityBeforeRef === null) {
       qualityBeforeRef = val("quality");
@@ -122,23 +109,20 @@
     ["full", "turbo4"].forEach((q) => (qualityInput(q).disabled = s.reference));
     $("ref-quality-note").hidden = !s.reference;
     $("slots").hidden = !s.reference;
-    $("mode-desc").textContent = s.swap
-      ? "The character takes the place of the person in the scene. The prompt is written for you: you can change it in Advanced settings, below."
-      : s.reference
-      ? "The image keeps who or what is in them and puts it in the scene you describe."
-      : "No images: the picture is made from your prompt alone.";
+    $("mode-desc").textContent = MODE_DESC[s.mode];
     $("prompt-help").textContent = s.reference
-      ? "Say what to take from each image, calling them “image 1” and “image 2”, then describe the scene, the light and the style. In English if you can."
+      ? "Say what to take from the image, calling it “image 1”, then describe the scene, the light and the style. In English if you can."
       : "Describe the whole image: who or what is in it, the place, the light and the style. In English if you can.";
-    $("camera-block").hidden = s.noCamera; // not by the text, which can be empty: no angle, and "Nothing" as the framing
+    $("camera-block").hidden = s.noLook; // not by the text, which can be empty: no angle, and "Nothing" as the framing
     $("technical-block").hidden = s.noLook;
     $("framing-desc").textContent = Guides.FRAMING[val("framing")].desc;
-    prompt.placeholder = s.reference ? shown(REF_EXAMPLES[0]) : EXAMPLES[0];
+    prompt.placeholder = s.reference ? REF_EXAMPLES[0] : EXAMPLES[0];
     renderGuides(s);
     renderSentPrompt(s);
     slots.forEach((slot, n) => {
       const i = imagesNow()[n];
-      slot.querySelector(".slot-title").textContent = (s.swap ? ["Scene", "Character"] : ["Image 1", "Image 2 (optional)"])[n];
+      slot.hidden = n >= imagesNow().length;
+      slot.querySelector(".slot-title").textContent = s.swap ? ["Scene", "Character"][n] : "Image 1";
       slot.querySelector(".dz-empty").hidden = !!i;
       slot.querySelector(".dz-filled").hidden = !i;
       slot.querySelector('[data-act="mine"]').hidden = !API.currentUser();
@@ -191,42 +175,26 @@
   [cameraAngle, technicalPrompt].forEach((x) => x.addEventListener("input", () => render()));
 
   // ---------------------------------------------------------------- guided prompts
-  $("guides").addEventListener("change", (e) => {
-    guides.chosen[state().images.length] = e.target.value; // then the form's "change" renders
-    $("err-guide").hidden = $("err-prompt").hidden = true;
-  });
   $("guide-fields").addEventListener("input", (e) => {
     guides.fields[e.target.dataset.field] = e.target.value;
     $("err-guide").hidden = true;
     render();
   });
 
-  /** The choice of guide and its fields. Rebuilt only when they change, to keep the cursor in place. */
+  /** The guide's fields. Rebuilt only when they change, to keep the cursor in place. */
   function renderGuides(s) {
     const files = filesOf(s);
     const guide = guideFor(s);
-    $("guide-block").hidden = !s.images.length && !s.swap;
-    $("guide-choice").hidden = s.swap;
+    $("guide-block").hidden = !guide;
     $("own-prompt").hidden = !!guide;
-    if (!s.images.length && !s.swap) return;
-    const box = $("guides");
-    const filesShown = `${files.images}-${lone()}`;
-    if (box.dataset.n !== filesShown) {
-      box.dataset.n = filesShown;
-      box.innerHTML = [...Guides.available(files), { id: "own", title: "Write my own prompt", desc: "Free text, for anything else." }].map((g) =>
-        `<label class="option"><input type="radio" name="guide" value="${g.id}"><span class="option-body"><span class="option-title">${UI.esc(shown(g.stillTitle || g.title))}</span>` +
-        `<span class="muted small">${UI.esc(shown(g.stillDesc || g.desc))}</span></span></label>`).join("");
-    }
-    box.querySelector(`input[value="${guide?.id || "own"}"]`).checked = true;
+    if (!guide) return;
     // In a swap an image is the scene or the character by its slot, also while the other one is missing.
-    const given = s.swap ? imagesNow() : s.images;
-    if (guide) Guides.autofill(guides, guide, files, given.flatMap((i, n) => (i ? [{ file: n, name: `Image ${n + 1}`, text: i.description, own: !i.source?.library }] : [])));
+    Guides.autofill(guides, guide, files, imagesNow().flatMap((i, n) => (i ? [{ file: n, name: `Image ${n + 1}`, text: i.description, own: !i.source?.library }] : [])));
     const fields = $("guide-fields");
-    const key = `${guide?.id}-${files.images}-${lone()}`;
-    if (fields.dataset.key !== key) {
-      fields.dataset.key = key;
-      fields.innerHTML = (guide ? Guides.fieldsFor(guide, files) : []).map((x) =>
-        `<label class="field-label" for="g-${x.id}">${UI.esc(shown(Guides.label(x, files.images)))}${Guides.isOptional(x, files) ? ' <span class="muted small">Optional</span>' : ""}</label>` +
+    if (fields.dataset.key !== guide.id) {
+      fields.dataset.key = guide.id;
+      fields.innerHTML = Guides.fieldsFor(guide, files).map((x) =>
+        `<label class="field-label" for="g-${x.id}">${UI.esc(Guides.label(x, files.images))}${Guides.isOptional(x, files) ? ' <span class="muted small">Optional</span>' : ""}</label>` +
         (x.hint ? `<p class="muted small">${UI.esc(x.hint)}</p>` : "") +
         (Guides.warning(x, files) ? `<div class="hint warn small" id="w-${x.id}">${UI.esc(Guides.warning(x, files))}</div>` : "") +
         `<textarea id="g-${x.id}"${Guides.warning(x, files) ? ` aria-describedby="w-${x.id}"` : ""} data-field="${x.id}" rows="${x.long ? 3 : 2}" maxlength="${Guides.MAX_FIELD}" placeholder="${UI.esc(`For example: ${x.placeholder}`)}"></textarea>`).join("");
@@ -241,9 +209,9 @@
   function renderSentPrompt(s) {
     const files = filesOf(s);
     const guide = guideFor(s);
-    const ready = guide && !(s.swap && s.images.length < 2) && !Guides.problem(guide.id, guides.fields, files);
-    const text = ready || (!guide && s.prompt) ? Guides.modelPrompt({ prompt: sent(s.prompt), guide: guide && { task: guide.id, fields: sentFields(guides.fields) },
-      camera: sent(s.camera_prompt), technical: sent(s.technical_prompt), images: files.images, frames: 22 }) : "";
+    const ready = guide && s.images.length === files.images && !Guides.problem(guide.id, guides.fields, files);
+    const text = ready || (!guide && s.prompt) ? Guides.modelPrompt({ prompt: s.prompt, guide: guide && { task: guide.id, fields: guides.fields },
+      camera: s.camera_prompt, technical: s.technical_prompt, images: files.images, frames: 22 }) : "";
     $("sent-prompt").hidden = !text;
     $("sent-prompt").textContent = text;
     $("sent-prompt-empty").hidden = !!text;
@@ -251,7 +219,7 @@
   }
   $("example").addEventListener("click", () => {
     const list = val("mode") === "reference" ? REF_EXAMPLES : EXAMPLES;
-    prompt.value = shown(list[example++ % list.length]);
+    prompt.value = list[example++ % list.length];
     $("err-prompt").hidden = true;
     render();
   });
@@ -270,9 +238,9 @@
       UI.toast(err.message, "error");
     }
   }
-  /** The user's own images are described, to fill in the prompt. Image 2 is usually a person to put in image 1. */
-  const describeOwn = () => Object.values(sets).forEach((images) =>
-    images.forEach((i, n) => Refs.describe(i, n === 1 ? "character" : "scene", render)));
+  /** The user's own images are described, to fill in the guided prompts. A swap's image 2 is its character. */
+  const describeOwn = () => Object.keys(GUIDE).forEach((mode) =>
+    sets[mode].forEach((i, n) => Refs.describe(i, n === 1 ? "character" : "scene", render)));
   let untouched = true; // the swap's images are the page's own (startImages): the user hasn't removed any
   Refs.showUploads(form);
   slots.forEach((slot, n) => {
@@ -280,7 +248,7 @@
     const dz = slot.querySelector(".dropzone");
     slot.querySelector('[data-act="remove"]').addEventListener("click", (e) => { e.preventDefault(); imagesNow()[n] = null; untouched = false; render(); });
     slot.querySelector('[data-act="library"]').addEventListener("click", () => Refs.library((f, source, item) => loadFile(n, f, source, item.description),
-      n === 1 ? "character" : "scene")); // image 2 is usually the person to put in image 1
+      n === 1 ? "character" : "scene"));
     slot.querySelector('[data-act="mine"]').addEventListener("click", () => Refs.mine((f, source, r) => loadFile(n, f, source, Refs.madeFrom(r))));
     if (!UserUploads.ENABLED) return;
     input.addEventListener("change", () => { loadFile(n, input.files[0]); input.value = ""; });
@@ -387,18 +355,17 @@
     return true;
   }
 
-  /** Whether it's a character swap (in its tab, or the same with Reference) with just the texts the form wrote,
+  /** Whether it's a character swap with just the texts the form wrote,
    * and no seed of the user's: there may be a result saved for its images (backend/src/swaps.js). With their
    * own, they get what they ask for. */
   const asWritten = (guide, s) => !manual() && guide?.id === "person" && !SeedField.own
-    && (s.swap || technicalPrompt.value === technicalPrompt.defaultValue) // not shown nor sent in the swap tab
     && Guides.fieldsFor(guide, filesOf(s)).every((x) => (guides.fields[x.id] || "") === (guides.auto[x.id] || ""));
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const s = state();
-    const missing = s.swap ? s.images.length < 2 : s.reference && !s.images.length;
-    $("err-image").textContent = !s.swap ? "Please add an image, or choose Prompt only."
+    const missing = s.images.length < imagesNow().length;
+    $("err-image").textContent = !s.swap ? `Please add an image${s.mode === "reference" ? ", or choose Prompt only" : ""}.`
       : `Please add ${imagesNow()[0] ? "a character" : imagesNow()[1] ? "a scene" : "a scene and a character"}.`;
     $("err-image").hidden = !missing;
     if (missing) {
@@ -408,7 +375,7 @@
     const guide = manual() ? null : guideFor(s);
     const problem = guide && Guides.problem(guide.id, guides.fields, filesOf(s));
     $("err-guide").hidden = !problem;
-    $("err-guide").textContent = shown(problem || "");
+    $("err-guide").textContent = problem || "";
     if (problem) {
       if (s.swap) $("advanced").open = true;
       $("err-guide").scrollIntoView({ behavior: "smooth", block: "center" });
@@ -450,11 +417,10 @@
     btn.disabled = true;
     btn.textContent = "Sending…";
     try {
-      const { images, reference, swap: _swap, noCamera: _noCamera, noLook: _noLook, ...input } = s;
+      const { images, mode: _mode, reference: _reference, swap: _swap, noLook: _noLook, ...input } = s;
       input.seed = SeedField.value();
-      for (const k of ["prompt", "camera_prompt", "technical_prompt"]) input[k] = sent(input[k]);
       // With a guide the backend writes the prompt.
-      if (guide) Object.assign(input, { prompt: undefined, guide: { task: guide.id, fields: sentFields(Guides.pick(guide.id, guides.fields, filesOf(s))) } });
+      if (guide) Object.assign(input, { prompt: undefined, guide: { task: guide.id, fields: Guides.pick(guide.id, guides.fields, filesOf(s)) } });
       if (manual()) Object.assign(input, { prompt: manual(), manual_prompt: true, camera_prompt: undefined, technical_prompt: undefined });
       const r = user ? await API.createImage(input, images, asWritten(guide, s), free)
         : await API.guestImage({ ...input, prompt: Guides.describe(guide.id, input.guide.fields, true) }, images, saved.id);
@@ -490,10 +456,12 @@
   else if (kept) {
     prompt.value = kept.ui.prompt || "";
     manualPrompt.value = kept.ui.manual || "";
-    // A list: kept by the page from before Character swap, whose images were the Reference tab's.
-    const images = Array.isArray(kept.ui.images) ? { reference: kept.ui.images } : kept.ui.images || {};
-    for (const [k, set] of Object.entries(images)) set.forEach((i, n) => (sets[k][n] = Refs.allowed(i) ? { ...i, url: i.dataUrl } : null));
-    if (kept.ui.guides) Object.assign(guides, kept.ui.guides);
+    // By the tab's own slots: the page from before the Edit tab could keep two images for Reference.
+    for (const [k, set] of Object.entries(sets)) set.forEach((_, n) => {
+      const i = kept.ui.images?.[k]?.[n];
+      set[n] = i && Refs.allowed(i) ? { ...i, url: i.dataUrl } : null;
+    });
+    if (kept.ui.guides) Object.assign(guides, { fields: kept.ui.guides.fields, auto: kept.ui.guides.auto });
     SeedField.restore(kept.ui.seed);
     if (kept.ui.angle != null) cameraAngle.value = kept.ui.angle;
     if (kept.ui.technical != null) technicalPrompt.value = kept.ui.technical;
