@@ -369,7 +369,7 @@
     const files = filesOf(s);
     const guide = guideFor(s);
     const ready = guide && !Guides.problem(guide.id, guides.fields, files);
-    const text = ready || (!guide && s.prompt) ? Guides.modelPrompt({ prompt: sent(s.prompt), guide: guide && { task: guide.id, fields: sentFields(guides.fields) },
+    const text = !noFrame() && (ready || (!guide && s.prompt)) ? Guides.modelPrompt({ prompt: sent(s.prompt), guide: guide && { task: guide.id, fields: sentFields(guides.fields) },
       camera: sent(s.camera_prompt), technical: sent(s.technical_prompt), audio: sent(s.audio_prompt), images: files.images, video: s.withVideo, frames: s.frames }) : "";
     $("sent-prompt").hidden = !text;
     $("sent-prompt").textContent = text;
@@ -423,8 +423,19 @@
     return null;
   }
 
+  /** In First and last frame there is nothing to write nor to generate until there is a frame. */
+  const noFrame = () => val("use") === "frames" && !images.some(Boolean);
+  let sending = false; // the request is on its way: Generate stays disabled
+
   function render() {
     const s = state();
+
+    const wait = noFrame();
+    $("prompt-body").hidden = wait;
+    $("prompt-wait").hidden = $("submit-wait").hidden = !wait;
+    manualPrompt.disabled = wait;
+    $("submit").disabled = wait || sending;
+    $("images-optional").hidden = val("use") === "frames";
 
     const image = lead();
     const two = !!(images[0] && images[1]);
@@ -551,9 +562,9 @@
     // summary
     const given = images.filter(Boolean);
     const thumbs = s.withVideo ? [...given, video] : given;
-    $("sum-thumb").innerHTML = thumbs.map((i) => `<img src="${i.thumb}" alt="">`).join("") || '<span class="muted small">From the prompt alone</span>';
+    $("sum-thumb").innerHTML = thumbs.map((i) => `<img src="${i.thumb}" alt="">`).join("") || `<span class="muted small">${wait ? "No frame yet" : "From the prompt alone"}</span>`;
     $("sum-thumb").dataset.n = thumbs.length;
-    $("sum-images").textContent = UI.imagesLabel(s.imageUse, given.length, s.withVideo);
+    $("sum-images").textContent = wait ? "No frame yet" : UI.imagesLabel(s.imageUse, given.length, s.withVideo);
     let shape = UI.SHAPE[s.aspect_ratio];
     if (s.aspect_ratio === "image" && image) shape = `As the image (${Shapes.describe(image.width, image.height)})`;
     else if (s.aspect_ratio === "video") shape = `As the video (${Shapes.describe(video.width, video.height)})`;
@@ -691,6 +702,7 @@
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (noFrame() || sending) return;
     const s = state();
     if (preparing && s.imageUse !== "frames") return UI.toast("Your video is still being prepared. Please wait a moment.");
     const imagesOk = s.imageUse !== "frames" || !!images[0]; // a last frame needs a first one
@@ -744,7 +756,7 @@
       return;
     }
     const btn = $("submit");
-    btn.disabled = true;
+    btn.disabled = sending = true;
     btn.textContent = "Sending…";
     try {
       if (request.video) request.video = await RefVideo.trim(request.video, s.frames);
@@ -756,8 +768,9 @@
     } catch (err) {
       UI.toast(err.message || "Couldn't add the request.", "error");
       if (saved) loadFreeVideos(); // maybe it isn't any more
-      btn.disabled = false;
+      sending = false;
       btn.textContent = "Generate";
+      render();
     }
   });
 

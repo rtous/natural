@@ -69,7 +69,7 @@
 
         <!-- 1. Images -->
         <section class="card" id="images">
-          <h2><span class="step">1</span> Images <span class="tag">Optional</span></h2>
+          <h2><span class="step">1</span> Images <span class="tag" id="images-optional">Optional</span></h2>
           <p class="muted small">Make your video from your prompt alone, or add images to guide the result: from the library, or made with <a href="new-image.html">New image</a>.</p>
           <div class="segmented" id="use">
             <label><input type="radio" name="use" value="reference" checked><span>References</span></label>
@@ -165,6 +165,8 @@
         <!-- 2. Prompt -->
         <section class="card">
           <h2><span class="step">2</span> Prompt</h2>
+          <p class="muted small" id="prompt-wait" hidden>Add a first or a last frame above, and you'll be able to write your prompt here.</p>
+          <div id="prompt-body"><!-- not with First and last frame until there is one -->
           <p class="muted small">What do you want to make? The options depend on the images you added.</p>
           <div class="option-grid two" id="guides" role="radiogroup" aria-label="Kind of video"></div>
           <div class="hint small" id="guide-tip">The guided options write the prompt in the format recommended by the makers of the AI model, which usually gives much better results. Describe your images with some detail, in English if you can.</div>
@@ -216,6 +218,7 @@
           <label class="field-label" for="audio-prompt">Audio <span class="muted small">Optional</span></label>
           <p class="muted small">The music and sounds. It's added to your prompt. What people say goes above, with what happens.</p>
           <textarea id="audio-prompt" rows="2" maxlength="500" placeholder="For example: waves and distant seagulls, no music.">Atmospheric background music.</textarea>
+          </div>
         </section>
 
         <!-- 3. Length -->
@@ -412,7 +415,8 @@
             <dt>Wait</dt><dd id="sum-time">—</dd>
             <dt>Price</dt><dd id="sum-price">—</dd>
           </dl>
-          <button type="submit" class="btn btn-primary btn-block" id="submit">Generate</button>
+          <button type="submit" class="btn btn-primary btn-block" id="submit" aria-describedby="submit-wait">Generate</button>
+          <p class="muted small center" id="submit-wait" hidden>Add a first or a last frame to generate your video.</p>
           <p class="muted small center" id="sum-pay-note" hidden>Signing up is <b>free, and you get $10 of credit</b> when you confirm your email. Your account is where you follow your video's progress and download it.</p>
           <p class="muted small center">Requests are processed in order. You can cancel yours until it finishes.</p>
           <p class="muted small center">Your video is kept for <b>24 hours</b> after it's ready, then deleted with your prompt. The copies of the images you chose are deleted as soon as it's done.</p>
