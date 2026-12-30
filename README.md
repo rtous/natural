@@ -16,6 +16,7 @@ It runs [DiffSynth-Studio](https://github.com/modelscope/DiffSynth-Studio)'s `Mi
 | [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) | machine settings and tuning: `MODE`, `GPU_TYPE`, weights precision, memory and sampling options, LoRA formats |
 | [`docs/TECHNICAL_NOTES.md`](docs/TECHNICAL_NOTES.md) | why things are done this way: T4 workarounds, the turbo-LoRA fix, how each was verified |
 | [`docs/TESTS.md`](docs/TESTS.md) | test rounds, with results and previews |
+| [`docs/REDEPLOYING.md`](docs/REDEPLOYING.md) | setting up a similar service again: the order, what to change, lessons |
 | [`docs/PROGRESS.md`](docs/PROGRESS.md) | where development stands, next steps, and how to resume on a pod |
 
 ## Setup (Colab, once per runtime)

@@ -1,5 +1,7 @@
 # Progress
 
+> **The site was closed on 2026-12-30.** What follows is its history; some statuses and next steps were already out of date. To set up something similar, start at [`REDEPLOYING.md`](REDEPLOYING.md).
+
 Where development stands, to pick it up from anywhere. Update it at the end of each working session. Last update: **2026-12-12**.
 
 ## The project

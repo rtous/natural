@@ -111,4 +111,5 @@ cd /tmp && GPU_TYPE=t4 MODELS_DIR=/content/natural/image_generation/models LORA_
   | turbo4, large | 8 s |
 
   25.5 GB on the GPU. Whichever LoRA is loaded first takes ~150 s (attaching LoRA layers to the GGUF transformer), the next one ~40 s; reading the files takes seconds. Switching between `full` and `turbo4` costs nothing. Same images as when the LoRAs were loaded per job.
-- **Not tested yet:** the Docker image, a RunPod worker, `PRECISION=fp16`, the bucket upload.
+- **Tested (RunPod serverless, 2026-12-17):** the image built by RunPod, and the upload to R2. Full / medium: 54 s. The first cold start took ~13 min (models 303 s, LoRAs ~470 s), close to the 1200 s initialization timeout.
+- **Not tested yet:** `PRECISION=fp16`.
